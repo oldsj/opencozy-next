@@ -1,0 +1,336 @@
+# OpenCozy on Cloudflare: the plan
+
+Written 2026-12-24 against `main` at `ee5e174`. **Status: steps 1 to 3 of the
+[build order](#8-build-order) are approved and under way. Nothing is deployed.** Later steps still need the owner's yes
+where the table says "Ask".
+
+This repository is public. Anything about a real home (addresses, device names, networks, accounts, how the
+move goes on the day) is kept outside it.
+
+## In short
+
+- **OpenCozy becomes one Cloudflare Worker with one Durable Object per household.** The backend is Rust. The
+  Go server, Postgres and the Helm chart go.
+- **The React app, its design system and the iOS and Android apps stay.** Rust serves the same API contract,
+  so the screens barely change.
+- **Nothing in the cloud can call into a house.** The house asks; the server answers "yes, for up to five
+  minutes" or "no". No connector is needed for the first version.
+- **Parents sign in with Google, through Cloudflare Access.** It replaces our own passkeys. Children's iPads, the wall
+  and the house never meet it: they keep keys of their own.
+- **The wall screen keeps working without internet:** it shows the saved day and holds ticks to send later.
+- **A household moves all at once,** because points buy iPad and TV time. The old app stays ready as the way back.
+- **Cost:** about $5 a month, plus a domain.
+
+## 1. What is worth keeping
+
+All three versions were run with the same made-up family and compared screen by screen: the earlier app, this
+rewrite, and the rewrite with [#98](https://github.com/oldsj/opencozy-next/pull/98).
+
+| Screen | Start from | Bring over from the earlier app |
+|---|---|---|
+| Parent's phone, desktop | [#98](https://github.com/oldsj/opencozy-next/pull/98) | "Watching now" with Turn off, allowed hours on Children, the week of meals on one screen, the Routines page |
+| Child's iPad | The rewrite: the child's own color, big ticks | iPad time left on the first screen, iPad and TV icons on rewards |
+| Wall | The rewrite's board: larger ticks and text, finished chores stay visible | Meals, calendar and TVs under the board, every child's rewards at once, the completion sound |
+
+**Faults to fix while carrying the screens over.** They are in `main` and in #98:
+
+- A child can't scroll their page on a full-size iPad (`web/src/routes/kid.tsx`, `web/design/src/components/app-frame.css`).
+- A chore waiting for a parent looks finished (`checkFor` in `web/src/routes/today.tsx`).
+- No screen can add or change a routine, though the API can.
+- The wall has no meals or calendar, though the API lets a display read both. (These two can follow later, see section 6.)
+
+| Part | What happens |
+|---|---|
+| `web/`, `web/design/` | Kept, with the faults above fixed |
+| `api/src/*.yaml` and the TypeScript client | Kept. The contract stays the one source |
+| `ios/`, `android/` | Kept, with small changes |
+| Ledger, day, occurrence, screen time, TV, access rules | The rules are learned from the Go code and written new in Rust |
+| `docs/import.md` | Its mapping and checks are kept; the importer is written new and much smaller |
+| Database | Most tables carry over as SQLite. Job leases, single sign-on and passwords go |
+| Go server, Postgres, chart, database roles | Removed after the switch, with a tag on the last version |
+
+## 2. What stays at home
+
+| In the house | How it talks to the server |
+|---|---|
+| Whatever enforces TV time (a router, for example) | Asks every few seconds: which TVs may be online, and for how many seconds, at most 300 |
+| Whatever enforces game sites | Asks the same way: which children may play now |
+| A smart-home system | Reports "this TV is on" or "off", with a key that can do only that, so paid time stops when a TV is turned off |
+| Wall screen, iPads, phones | Ordinary clients of the server |
+
+- **The house decides what an answer means.** It keeps its own list of devices and matches made-up labels such
+  as `tv-1` to them, so the server never holds a hardware address. It applies its own caps and hours.
+- **The server never sends commands, addresses, links or code** to the equipment that enforces time.
+- **The server holds no smart-home key.**
+
+| Way to connect | Verdict |
+|---|---|
+| **The house calls out over HTTPS** | **Chosen.** It covers every current feature and opens no way in |
+| A small connector at home that dials out | Not needed yet. It would be worth it for replies within a second, or many kinds of question. Its list of allowed actions would live in the house |
+| A tunnel from the cloud to the smart-home system | No. Whoever holds the cloud account could then reach it |
+| Server at home, web page in the cloud | No. A home outage still takes the app down, and it needs a way in |
+| The wall screen or an iPad as the bridge | No. They sleep, and pages from the cloud would gain power in the house |
+
+### When the internet or Cloudflare is down
+
+| | What happens |
+|---|---|
+| **Wall screen** | Shows the saved day with "Offline since 5:40 PM", after a restart too. Ticks are held and sent later, each with its own ID and its day. A tick for today or the two days before counts once. A parent sees any that is refused |
+| **Celebration** | An offline tick says "Saved, will send". Points, sound and celebration wait for the server |
+| **Spending, starting time, approving** | Not possible offline. The button says why |
+| **iPad, time running** | Runs to the end the server already confirmed. If a parent ends it early and wants the unused time banked again, it is banked once the iPad confirms that it locked. Otherwise the child could use it twice |
+| **iPad, locked** | Stays locked |
+| **TVs and games** | The house follows its own setting, and a parent at home can override it |
+| **Phones away from home** | Keep working when only the home's internet is down |
+
+This changes three things in the rewrite:
+
+- It locks an iPad five minutes after the last answer (`locksWithinAllowance`), which would also interrupt a child
+  who is online but in another app. That goes.
+- A tick must name its day, which the API doesn't ask for yet.
+- An iPad locks on any 401 or 403. It should do so only when the answer is OpenCozy's own, because Cloudflare's error
+  pages can be a 403 too.
+
+**When the house and the server lose each other,** each side alerts the parents by itself, since either one can be the
+one that is down. Paid TV time doesn't start until they are back in touch. The Go server doesn't
+have this rule and `crates/rules` follows Go, so step 6 adds it.
+
+## 3. Design
+
+```text
+browser, wall, iPads, phones ──> Worker ──> Directory   which household a credential belongs to. No names
+the house (asks only) ─────────>   │
+                                   └──────> Household   one per family: SQLite, one alarm, live sockets
+                                               ├─> Apple push
+                                               ├─> Google Calendar (after the first version)
+                                               └─> R2: encrypted nightly backup
+```
+
+- **Static files** are served straight from Cloudflare. Only `/api` and `/.well-known` reach Rust.
+- **The household's object decides,** never the Worker alone. The household comes from the credential, never from
+  the request.
+- **One call at a time per household** replaces the locks, leases and savepoints of the Go server. The
+  `Idempotency-Key`, the recorded answers and "never below zero" stay.
+- **One alarm with a job table:** end of TV and iPad time, day change, notifications, backup, cleanup. No
+  repeating timers, because an object that can't sleep is billed all month.
+- **The contract stays the source.** A small tool generates the Rust types, the route table and the access table
+  from `api/openapi.yaml`. An operation without a rule for who may call it doesn't build.
+
+```text
+cloud/
+  crates/rules/    plain Rust: ledger, day, occurrence, chores, screen time, TV, access
+  crates/api/      generated from api/openapi.yaml
+  crates/worker/   the thin layer that touches Cloudflare
+```
+
+**Sign-in**
+
+| Who | How |
+|---|---|
+| Adults | Google, through Cloudflare Access, then an OpenCozy session: 30 days on the web, 90 on a phone. Details below |
+| Children's iPads | A key in the iPad's secure chip, bound to one child, signs every request. It can never act as an adult |
+| Wall screen | Shows a code that an adult enters. It can do only the listed family actions: no approvals, no opening a TV, no settings. Parents are told if it turns up on another network and can remove it with one tap |
+| The house | One key per caller, each with one permission, replaceable on its own |
+| Anyone else | The empty app and Cloudflare's sign-in page. No family names, no sign-up |
+
+**Where Cloudflare Access fits.** It guards one path, `/signin`, not the whole app:
+
+1. Access sends the parent to Google, then asks for Face ID, a fingerprint or a security key. It may remember that for 15
+   minutes or more and let a second visit through without asking. Step 3 measures it. If so, changes that need a fresh
+   sign-in, such as pairing a device, get a check of their own.
+2. **The Worker checks the Access token itself:** signature, issuer, expiry, that it was made for this path, that it is at
+   most two minutes old and that it wasn't used before. By default a token lasts a day, so an old one could pass as a fresh
+   sign-in. Then it looks for an adult with that address and starts an OpenCozy session.
+3. Every other call needs that session or a device's own key. A wrong route or a missing Access rule means nobody can sign
+   in, never that anyone can.
+
+- **It replaces our passkeys, passwords, single sign-on code and recovery codes.** We still write the token check, the
+  session, and the hand-over to the iPhone app.
+- **Two lists must agree:** exact addresses in Access (never "any Google account") and the adults in OpenCozy. Removing an adult in OpenCozy ends their sessions at once; removing them only in Access doesn't.
+- **Sensitive changes** (pairing a device, making a key) go through `/signin` again.
+- **Lost Google account:** the other adult still gets in and changes the address in OpenCozy; the operator changes it in Access.
+- **iPhone app:** Google [doesn't allow its sign-in inside an app's own web view](https://developers.google.com/identity/protocols/oauth2/policies),
+  so the app opens the system's sign-in sheet and gets back a code that works once. After that it uses its phone session.
+- **Test copies and previews** sit fully behind Access, unless a device has to reach them. The live Worker has no
+  `workers.dev` or preview address. An admin page, if there ever is one, gets its own rule for the operator alone.
+
+**Why not in front of everything?** Its sessions last [a month at most](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/),
+calls from a page fail when one runs out, and an Access or Google outage would lock out parents who are already signed in.
+Devices would need a way around it for most of the API anyway.
+
+| For iPads, the wall and the house | [Access service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/) | Our own pairing and keys (**chosen**) |
+|---|---|---|
+| What it is | An ID and a secret that anyone can copy | iPad: a key that can't leave its chip. Wall and house: a secret stored only as a hash |
+| Says who is calling | Which token, not which child or what it may do | The child or screen, and its few permissions |
+| Who adds or removes one | Whoever runs the Cloudflare account | A parent, in the app |
+| Runs out | After a year by default, and the caller is then cut off | When a parent removes it. The wall's also after 400 days, as the contract has it |
+| In the wall's browser | Can't be sent with live updates | Works |
+
+For the router and the smart-home system, a service token could be a second lock later. It isn't worth it now: an expired
+token would look like an outage.
+
+**Live updates** are small "today changed" messages over sockets that let the object sleep. Clients refetch, and
+refresh every five minutes as a backup.
+
+**Notifications** carry no names, because Apple can read them: "Something needs your OK". Later, the iPhone app can fetch
+the real text before showing it.
+
+**Photos:** neither app has any. None in the first version.
+
+## 4. Children's data
+
+Neither app stores surnames, birthdays or photos, and the apps picked on an iPad never leave it. Beyond that:
+
+| Data | Kept |
+|---|---|
+| First name or nickname, color, allowed hours, chores, routines, rewards | Until deleted |
+| Points, banked iPad and TV time | Balances always. Exact times become just the day after 30 days, titles go after a year |
+| What was done each day | Details 30 days, then done or not done for a year |
+| iPad and TV history | Details 30 days, then minutes per day for a year |
+| Recorded answers to commands | 7 days |
+| Calendar, once it is added | Title and time of the days shown. No descriptions, no past |
+| Adults' Google addresses | In Access's list and its sign-in log. Never a child's: children don't use Access |
+| Hardware addresses, internet addresses, names in logs | Never |
+
+Thinning isn't needed on the first day. It has to exist before the first data is 30 days old.
+
+**Who can see it:** the family, through the app. Technically also Cloudflare, the operator, and anyone who may
+deploy, because that right includes opening the database. Another family has to know this and agree before it joins.
+Encrypting names wouldn't change it, so only what opens other doors is encrypted (calendar sign-ins, push
+addresses), and backups.
+
+**Between families:** separate databases. One test calls every operation as every kind of caller, from the right
+family and from another. Export, and deleting a family, come before a second family joins. What is deleted is gone from
+backups within 30 days.
+
+**How far a thief gets**
+
+| Stolen | In the house | Children's data |
+|---|---|---|
+| Cloudflare login or deploy key | Can let TVs, games and iPads on or off, within the house's own limits, and change what the screens show. **Must not reach a lock, door, camera or light:** see below | All of it. This is the main risk, so use a separate Cloudflare account, passkeys on its login, and a key limited to this Worker |
+| An adult's session | What a parent can do. Sensitive changes need a fresh sign-in | What a parent sees |
+| An adult's Google account | Nothing without the second check at the door (Face ID or a key), which each adult sets up first | Same |
+| The wall screen | Tick, spend points, ask for a TV | First names, chores, points |
+| A key the house uses | At most a false "Who's watching?" or a TV session ended early | Which TV or child ID has time now. No names |
+
+**Three rules keep a stolen account out of the house.** The security review checks them before any real data goes in:
+
+- OpenCozy has a domain of its own, so its pages are never on the same site as anything in the house.
+- The wall screen runs pages from the cloud, so its app talks only to OpenCozy, on a network that can't reach other
+  devices.
+- An assistant that reads OpenCozy never also controls the home. Text from the cloud could steer it.
+
+## 5. Rust
+
+No reason against it. Sockets that sleep, alarms, iPad signatures, clock changes and the generated types all ran in a
+local Worker. Three things for whoever builds it:
+
+- Check the Access token from the `Cf-Access-Jwt-Assertion` header, with Access's current public keys. The shortcut,
+  `ctx.access`, [is missing in a Worker that also serves static files](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#ctxaccess-limitations),
+  and the `worker` crate (0.9.0) doesn't offer it.
+- `typify` ignores upper limits: it accepted a reward costing 900 million points. Limited numbers need our own type,
+  or bodies are checked with the `jsonschema` crate.
+- `calcard` reads calendar files well but expands repeating events wrongly. Use it only to read.
+
+**Not proven yet:** Apple push and the Access sign-in. Both can only be tried once something is deployed, so they are step 3.
+
+## 6. The first version
+
+| | |
+|---|---|
+| **Needed to switch** | Children, adults, sign-in through Access. Chores, routines, approvals, undo. Points, rewards. Banked iPad time, allowed hours, asking for more. TV time, game sites, blocked websites. Parents' notifications. The wall. Pairing. Alerts when the house stops asking, or an iPad hasn't been heard from for three days. A way for a parent to correct points and time |
+| **Soon after** | Google Calendar and meals on the wall, thinning old history, "5 minutes left" for children, muting notifications, real text in notifications |
+| **Before a second family** | One-time code to join, export, deleting a family |
+| **Later** | Assistant access (MCP), calendar links, recipes, e-ink displays, learning awards |
+| **Goes** | Dashboard editor, smart-home cards, iCloud calendars, passwords, our own passkeys and single sign-on code, Postgres, the chart |
+
+**One-off chores** ("do this on Saturday") exist in the earlier app but not in this contract. They, the calendar and the
+meals move up to "needed" if the family uses them.
+
+## 7. Moving over
+
+- **All at once, not in slices.** With points in one system and time in the other, there would be two totals and two
+  inboxes.
+- **A new address,** on OpenCozy's own domain. Adults sign in there with Google, and iPads and the wall pair again. All of
+  that can be done and tried in advance, while the old app keeps running.
+- **One switch.** The new server says "not started" until its data is in. Apps and devices that know both servers use the
+  old one until it says "started", and go back if it says "not started" again. An error never makes them change sides.
+  - That answer comes from something so small that it works when the rest is broken. A parent can also change sides by hand.
+  - While "not started", the server accepts only sign-in, pairing and the import: no ticks, approvals or spending.
+  - Only one server is ever live. The old app never starts again while the new one could still say "started".
+- **The iPad app is updated in place,** because Apple allows one parental-controls app at a time. The update keeps the old
+  pairing beside the new one, and parents' phones keep both sign-ins.
+- **The data goes over a one-way path:** a small export reads a restored backup and streams it into a household that has its
+  children, with their old IDs, but no points, time or history yet. It saves only if every child's points, iPad seconds
+  and TV seconds match, and otherwise keeps nothing.
+  The operator starts it. It prints counts and "match" or "no match", never names.
+- **It refuses to start while anything is in flight:** something in the inbox, or time running.
+- **A household has a first day,** the day after its data moved. Nothing dated earlier can be ticked, approved or paid,
+  late or not. Otherwise a chore could be paid once on each side.
+- **The way back:** the old app stays ready for a while. A "changed since the switch" page lists points, iPad and TV time
+  per child, and what was already done that day, so it can be entered by hand and nothing is paid twice.
+
+**Repository:** this one, in a new `cloud/` folder. The web app, design system and native apps are already here. The
+Go code stays as reference until the switch, then goes in one pull request. The earlier app's repository is archived
+when the old app retires.
+
+**Open pull requests:** [#98](https://github.com/oldsj/opencozy-next/pull/98) and the security updates are merged, on
+2026-12-24. [#106](https://github.com/oldsj/opencozy-next/pull/106) is mostly Go and can be closed; the rest opens again by
+itself. [#6](https://github.com/oldsj/opencozy-next/issues/6): carry the open points into the build steps, then close.
+
+## 8. Build order
+
+Each step is one or a few pull requests and ends with something to check. **S, M, L** are relative sizes.
+
+| # | Step | Size | Done when |
+|---|---|---|---|
+| 1 | #98, merged. A click-through with a made-up family and canned answers: wall, child's iPad page, parent's inbox, with the faults in section 1 fixed | M | It can be tried on a phone and on the real wall screen |
+| 2 | `crates/rules` | M | Random actions never go below zero or pay twice. Both clock changes are right |
+| | **Ask: a test deploy** | | |
+| 3 | A tiny Worker with made-up data | S | A notification arrives on a phone. A socket stays open for an hour and wakes. A parent signs in through Access on the web and from the iPhone app, and a missing or forged token is refused |
+| 4 | Worker, Directory, Household, generated API, the Access check and sessions; then chore, approval, points | L | That path works locally, for two made-up families that can't see each other |
+| 5 | Rewards, iPad time, notifications, and the iOS app that knows both servers | L | A simulator locks and unlocks against both, and an error page doesn't lock it |
+| 6 | TV and game answers, and the alerts | M | A stand-in for the house gets the right answers. Paid TV time can't start while it is out of touch. Cutting the line, from either end, sends an alert |
+| 7 | Wall pairing, live updates, offline day | M | A tick made offline counts once, on its own day |
+| 8 | Backup, restore, export, import, the first-day rule, "changed since the switch" | M | A made-up old household matches to the second. A wrong total is refused. A chore paid before the move can't be paid again |
+| | **Ask: first deploy of the app** | | |
+| 9 | A made-up family on spare devices for a few days, with one practice switch and one way back, the second with the new server broken | M | No points or time lost or doubled |
+| | **Ask: first real data.** A fresh reviewer reads sign-in, access, import and backups first | | |
+| 10 | A practice import, compared and then wiped | S | Real totals match |
+| | **Ask: changes at home, then the switch** | | |
+| 11 | Home changes and the iPad update, which work with both servers. Every adult signs in at the new address with Google, every device is paired. Then the switch | M | The checks pass |
+| | **Ask: retiring the old app** | | |
+| 12 | Remove the old app and the Go code | S | A quiet stretch, and a last backup kept |
+
+Steps 1 and 2 can start at once, side by side. Step 4 copies its setup from the owner's first Rust Worker, which is
+being built in another project, or from the template made from it.
+
+**Tests: the minimum, in about a minute.** Points and banked time, days and clock changes, every operation for every
+caller and two families, sign-in, the same command twice, backup and import totals, no names in the log, and the iPad
+lock. Plus one check that it builds and starts. No tests of screens or wording.
+
+**Releases** never run from this repository's CI, because the deploy key can read every family's data.
+
+**Backups:** Cloudflare can rewind an object up to 30 days. An encrypted file is also written every night and can't be
+deleted for 14 days, and a copy is kept outside Cloudflare. One real restore is practiced before real data goes in.
+
+## Cost
+
+| A month | One family | Ten families |
+|---|---|---|
+| Workers plan, with Durable Objects | $5.00 | $5.00 |
+| Requests over the allowance, with the house asking every 5 seconds | $0.15 | $2.25 |
+| Storage and backups | $0 | $0 |
+| Access: [free up to 50 users](https://www.cloudflare.com/plans/zero-trust-services/), and only adults count. Beyond that, $7 a user | $0 | $0 |
+| **Total** | **about $5.15** | **about $7.25** |
+
+Plus a domain, roughly $10 a year (price not checked). Request counts for phones and alarms are estimates. Set an alert
+rather than a tight spending limit: at the limit Cloudflare refuses every call, for every family.
+
+## Not confirmed
+
+- Apple push from our own Worker, and Access's own second check on the free plan and in the iPhone sign-in sheet. The docs
+  name no plan limit. Step 3 tests all of it.
+- Anything on Cloudflare itself. Everything so far ran locally.
+- That an iPad keeps its app list and PIN when the update is installed over the old app.
+- Which browser engine the wall screen has. Keeping the day offline depends on it. Step 1 checks it.
