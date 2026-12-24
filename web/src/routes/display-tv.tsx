@@ -1,21 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 
-import { Button, Countdown, EmptyState, List, ListRow, Notice, Section } from '@app/design';
+import { Button, Countdown, List, ListRow, Notice, Section } from '@app/design';
 
 import { client, errorMessage, useAttempts } from '../api/client';
 import { clockLabel, clockSkew, minutesLabel, secondsUntil, tvTitle, TV_REFRESH_MS, useTicking } from './tv';
 
-export const displayTvsKey = ['display', 'tvs'] as const;
+const displayTvsKey = ['display', 'tvs'] as const;
 
-/**
- * The wall display's TVs, or null when this display may not see them (no `tv` scope): then the
- * board shows no TV tab at all.
- */
-export function useDisplayTvs(enabled: boolean) {
+// The wall display's TVs, or null when this display may not see them (no `tv` scope).
+function useDisplayTvs() {
   return useQuery({
     queryKey: displayTvsKey,
-    enabled,
     queryFn: async () => {
       const { data, response } = await client.GET('/tvs/display');
       if (response.status === 403) return null;
@@ -27,15 +23,16 @@ export function useDisplayTvs(enabled: boolean) {
   });
 }
 
-// The wall display's TV tab: each TV and who is on it. A child asks for a TV here (a parent then
+// The TVs under the wall display's board: each one and who is on it. A child asks for a TV here (a parent then
 // answers "Who's watching?" on their phone, or the child on their own device) and says when
 // they're done. Nothing here spends anyone's time.
-export function DisplayTvs({ tvs }: { tvs: NonNullable<ReturnType<typeof useDisplayTvs>['data']> }) {
+export function DisplayTvs() {
+  const tvs = useDisplayTvs().data;
   const queryClient = useQueryClient();
   const attempts = useAttempts();
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const now = useTicking(tvs.tvs.some((t) => t.session?.endsAt));
+  const now = useTicking(tvs?.tvs.some((t) => t.session?.endsAt) ?? false);
 
   const act = async (tvId: string, what: 'ask' | 'done') => {
     const attempt = `${what}:${tvId}`;
@@ -54,9 +51,7 @@ export function DisplayTvs({ tvs }: { tvs: NonNullable<ReturnType<typeof useDisp
     }
   };
 
-  if (!tvs.tvs.length) {
-    return <EmptyState variant="surface" title="No TVs yet" description="A parent adds TVs on their phone, under TVs." />;
-  }
+  if (!tvs?.tvs.length) return null;
   return (
     <Section title="TVs" hideTitle>
       {problem && <Notice tone="error">{problem}</Notice>}
@@ -69,7 +64,7 @@ export function DisplayTvs({ tvs }: { tvs: NonNullable<ReturnType<typeof useDisp
             meta = s.watcher === 'parents' ? 'Parents are watching' : `${s.childName ?? 'A child'} is watching`;
             action = (
               <>
-                {s.endsAt && <Countdown size="large" seconds={secondsUntil(s.endsAt, tvs.skew, now)} />}
+                {s.endsAt && <Countdown seconds={secondsUntil(s.endsAt, tvs.skew, now)} />}
                 <Button variant="secondary" disabled={busy !== null} onClick={() => void act(tv.id, 'done')}>
                   Done watching
                 </Button>

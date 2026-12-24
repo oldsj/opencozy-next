@@ -36,7 +36,7 @@ function checkFor(item: TodayItem): TaskRowCheck {
   switch (item.state) {
     case 'complete':
     case 'pending':
-      return { status: 'complete', checked: true, label: item.title };
+      return { status: item.state, checked: true, label: item.title };
     case 'sending':
       return { status: 'sending', checked: true, label: item.title };
     case 'failed':

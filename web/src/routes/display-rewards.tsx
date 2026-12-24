@@ -1,18 +1,23 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Tablet, Tv } from 'lucide-react';
 import { useState } from 'react';
 
 import { Button, ChoiceGroup, Notice, PageHeader, PointsBadge, pointsLabel, RewardTile, Sheet } from '@app/design';
 
 import { client, errorMessage, useAttempts, type Today } from '../api/client';
 import { screenTimeChanged } from '../api/native';
+import type { components } from '../api/schema.gen';
 
-type Reward = { id: string; title: string; cost: number; available: boolean };
+type Reward = components['schemas']['Reward'];
 
 const rewardsKey = ['display', 'rewards'] as const;
 
+const screenIcon = (r: Reward) =>
+  r.kind !== 'screen_time' ? undefined : r.target === 'tv' ? <Tv size={28} strokeWidth={1.8} /> : <Tablet size={28} strokeWidth={1.8} />;
+
 // The wall display's Rewards: a child picks who they are, then a reward. The points are spent
-// at once and come back if an adult says no. On a child's own device (`childId`), there is no
-// choosing who.
+// at once and come back if an adult says no; screen time needs no yes and is banked at once. On a
+// child's own device (`childId`), there is no choosing who.
 export function DisplayRewards({ today, todayKey, childId: own }: { today: Today | undefined; todayKey: readonly unknown[]; childId?: string | undefined }) {
   const queryClient = useQueryClient();
   const [chosen, setChildId] = useState<string | null>(null);
@@ -108,9 +113,13 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
         }
       />
       {sent && (
-        <Notice tone="info" title={`Asked for ${sent.title}`}>
-          An adult will see it in the inbox. If they say no, you get {pointsLabel(sent.cost)} back.
-        </Notice>
+        sent.kind === 'screen_time' ? (
+          <Notice tone="success" title={`You got ${sent.title}`}>It’s added to your {sent.target === 'tv' ? 'TV' : 'iPad'} time.</Notice>
+        ) : (
+          <Notice tone="info" title={`Asked for ${sent.title}`}>
+            An adult will see it in the inbox. If they say no, you get {pointsLabel(sent.cost)} back.
+          </Notice>
+        )
       )}
       {problem && <Notice tone="error">{problem}</Notice>}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
@@ -120,6 +129,7 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
             name={reward.title}
             cost={reward.cost}
             balance={child.points}
+            icon={screenIcon(reward)}
             disabled={!reward.available || reward.cost > child.points}
             onSelect={() => { setChoosing(reward); }}
           />
@@ -133,7 +143,7 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
           choosing &&
           (short > 0
             ? `${child.name} needs ${pointsLabel(short)} more for this.`
-            : `This uses ${String(choosing.cost)} of ${child.name}’s ${pointsLabel(child.points)}. If an adult says no, the points come back.`)
+            : `This uses ${String(choosing.cost)} of ${child.name}’s ${pointsLabel(child.points)}.${choosing.kind === 'screen_time' ? '' : ' If an adult says no, the points come back.'}`)
         }
         footer={
           <>

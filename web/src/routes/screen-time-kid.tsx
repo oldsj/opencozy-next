@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { Tablet } from 'lucide-react';
 
-import { Button, ChoiceGroup, Countdown, Notice, Panel } from '@app/design';
+import { Button, ChoiceGroup, Countdown, Notice, Panel, Tag } from '@app/design';
 
 import { $api, errorMessage, useAttempts, type Child } from '../api/client';
 import { screenTimeChanged } from '../api/native';
@@ -8,14 +9,31 @@ import { minutesLabel, screenState, spendChoices, useServerNow, type ScreenTime 
 
 const clockTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
+function useKidScreenTime(kid: Child) {
+  const path = { params: { path: { childId: kid.id } } };
+  const query = $api.useQuery('get', '/children/{childId}/screen-time', path, { refetchInterval: 30_000 });
+  return { path, query, now: useServerNow(query.data?.serverTime, query.dataUpdatedAt) };
+}
+
+// The child's iPad time in a word, beside their points at the top of their page.
+export function KidTimeLeft({ kid }: { kid: Child }) {
+  const { query, now } = useKidScreenTime(kid);
+  if (!query.data) return null;
+  const s = screenState(query.data, now);
+  return (
+    <Tag tone={s.runningSeconds > 0 ? 'positive' : 'info'}>
+      <Tablet aria-hidden="true" size={16} />
+      {s.runningSeconds > 0 ? `iPad on, ${minutesLabel(Math.ceil(s.runningSeconds / 60))} left` : s.bankedMinutes > 0 ? `${minutesLabel(s.bankedMinutes)} of iPad` : 'No iPad time'}
+    </Tag>
+  );
+}
+
 // The kid view's iPad time: what is left, starting banked time in one tap, and asking a parent
 // for more. The iPad app unlocks itself from the same screen time (its allowance), so this only
 // asks; it never unlocks anything.
 export function KidScreenTime({ kid }: { kid: Child }) {
   const queryClient = useQueryClient();
-  const path = { params: { path: { childId: kid.id } } };
-  const query = $api.useQuery('get', '/children/{childId}/screen-time', path, { refetchInterval: 30_000 });
-  const now = useServerNow(query.data?.serverTime, query.dataUpdatedAt);
+  const { path, query, now } = useKidScreenTime(kid);
   const put = (st: ScreenTime) => { queryClient.setQueryData(['get', '/children/{childId}/screen-time', path], st); };
   const spend = $api.useMutation('post', '/children/{childId}/screen-time/spend', { onSuccess: (d) => { put(d.screenTime); screenTimeChanged(); } });
   const ask = $api.useMutation('post', '/children/{childId}/time-requests', { onSuccess: () => void query.refetch() });

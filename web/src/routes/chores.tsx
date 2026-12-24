@@ -14,7 +14,7 @@ type Child = components['schemas']['Child'];
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-function schedule(days: number[]): string {
+export function schedule(days: number[]): string {
   return days.length === 7 ? 'Every day' : days.map((d) => weekdays[d]).join(' · ');
 }
 

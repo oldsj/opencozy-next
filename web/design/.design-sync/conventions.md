@@ -36,7 +36,7 @@ placement such as margins or grid areas, not restyling).
   `peach`, `teal`, `sand`, and is always shown with the name.
 - **Today and rewards.** `PersonCard` (`name`, `color`, `points`, `completed`, `total`,
   `earnedToday`, `footer`; `TaskRow` children), `TaskRow` (`title`, `assignee`, `points`, `metadata`,
-  `status`, `onAction` or `action`, or `check` for the 56px `CheckCircle`; `error`, `celebrate`),
+  `status`, `onAction` or `action`, or `check` for the 56px `CheckCircle`, whose `pending` is a tick waiting for an adult; `error`, `celebrate`),
   `RewardTile` (`name`, `cost`, `balance`, `onSelect`).
 - **Screen time and pairing.** `Countdown` (`seconds` left, `size="inline" | "large"`: "24:59 left",
   announced in whole minutes), `QrCode` (`modules`, the QR matrix as rows of booleans; `label`).
