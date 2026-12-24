@@ -1,0 +1,34 @@
+name: Cloud
+
+# Checks the Rust in cloud/ (`make cloud`), only when it changes. It deploys nothing.
+#
+# Public repository: GitHub-hosted runners only, never self-hosted.
+
+on:
+  push:
+    branches: [main]
+    paths: [cloud/**, .github/workflows/cloud.yml]
+  pull_request:
+    paths: [cloud/**, .github/workflows/cloud.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Format, clippy, tests and wasm build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner has rustup; this installs what cloud/rust-toolchain.toml pins.
+      - run: rustup toolchain install --no-self-update
+        working-directory: cloud
+      - run: make cloud
