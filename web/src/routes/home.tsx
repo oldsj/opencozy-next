@@ -1,14 +1,14 @@
 import { Link } from '@tanstack/react-router';
 import { Inbox, Tv, Users } from 'lucide-react';
 
-import { Countdown, EmptyState, List, ListRow, Notice, PageHeader, PointsBadge, ProfileAvatar, ProgressBar, Section, Tag } from '@app/design';
+import { Button, Countdown, EmptyState, List, ListRow, Notice, PageHeader, PointsBadge, ProfileAvatar, profileClass, ProgressBar, Section, Tag } from '@app/design';
 
 import { $api, errorMessage, type Child, type Me } from '../api/client';
 import { RouterButtonLink } from '../link';
 import { useWaiting } from '../shell';
 import { minutesLabel as screenMinutes, screenState, useServerNow } from './screen-time-logic';
 import { clockLabel, minutesLabel, secondsUntil, tvTitle, useTicking, watcherLabel, type TvState } from './tv';
-import { useTvs } from './tvs';
+import { useTurnOff, useTvs } from './tvs';
 
 const longDate = (at: Date, timeZone: string) => new Intl.DateTimeFormat(undefined, { timeZone, weekday: 'long', month: 'long', day: 'numeric' }).format(at);
 
@@ -20,6 +20,10 @@ export function HomePage({ me }: { me: Me }) {
   const live = children.data?.items.filter((c) => !c.archived) ?? [];
   const { tvs, skew } = useTvs();
   const tvList = tvs.data?.tvs ?? [];
+  const watched = tvList.filter((t) => t.session);
+  const others = tvList.filter((t) => !t.session);
+  const off = useTurnOff();
+  const manageTvs = tvList.length > 0 && <RouterButtonLink to="/tvs">Manage TVs</RouterButtonLink>;
   const date = longDate(today.data ? new Date(today.data.serverTime) : new Date(), me.household.timeZone);
 
   return (
@@ -45,6 +49,17 @@ export function HomePage({ me }: { me: Me }) {
         )}
       </Section>
 
+      {off.error && <Notice tone="error">{errorMessage(off.error)}</Notice>}
+      {watched.length > 0 && (
+        <Section title="Watching now" count={watched.length} actions={others.length === 0 && manageTvs}>
+          <List aria-label="Watching now">
+            {watched.map((tv) => (
+              <Watching key={tv.id} tv={tv} skew={skew} busy={off.isPending} onTurnOff={() => { off.turnOff(tv.id); }} />
+            ))}
+          </List>
+        </Section>
+      )}
+
       <Section title="Today" count={today.data?.children.length}>
         {today.isError && <Notice tone="error">{errorMessage(today.error)}</Notice>}
         {today.data &&
@@ -65,7 +80,7 @@ export function HomePage({ me }: { me: Me }) {
                   trailing={<PointsBadge points={child.points} />}
                 >
                   {child.total > 0 && (
-                    <ProgressBar className="mt-2" value={child.completed} max={child.total} label={`${child.name}: ${String(child.completed)} of ${String(child.total)} done`} />
+                    <ProgressBar className={`mt-2 ${profileClass(child.color)}`} value={child.completed} max={child.total} label={`${child.name}: ${String(child.completed)} of ${String(child.total)} done`} />
                   )}
                 </ListRow>
               ))}
@@ -91,25 +106,27 @@ export function HomePage({ me }: { me: Me }) {
         </Section>
       )}
 
-      <Section title="TVs" count={tvs.data ? tvList.length : undefined} actions={tvList.length > 0 && <RouterButtonLink to="/tvs">Manage TVs</RouterButtonLink>}>
-        {tvs.isError && <Notice tone="error">{errorMessage(tvs.error)}</Notice>}
-        {tvs.data &&
-          (tvList.length ? (
-            <List aria-label="TVs now">
-              {tvList.map((tv) => (
-                <TvNow key={tv.id} tv={tv} skew={skew} />
-              ))}
-            </List>
-          ) : (
-            <EmptyState
-              variant="surface"
-              icon={Tv}
-              title="No TVs yet"
-              description="Add a TV to keep it offline until someone is watching."
-              action={<RouterButtonLink to="/tvs">Set up TVs</RouterButtonLink>}
-            />
-          ))}
-      </Section>
+      {(others.length > 0 || watched.length === 0) && (
+        <Section title={watched.length ? 'Other TVs' : 'TVs'} count={tvs.data ? others.length : undefined} actions={manageTvs}>
+          {tvs.isError && <Notice tone="error">{errorMessage(tvs.error)}</Notice>}
+          {tvs.data &&
+            (tvList.length ? (
+              <List aria-label="TVs now">
+                {others.map((tv) => (
+                  <TvNow key={tv.id} tv={tv} />
+                ))}
+              </List>
+            ) : (
+              <EmptyState
+                variant="surface"
+                icon={Tv}
+                title="No TVs yet"
+                description="Add a TV to keep it offline until someone is watching."
+                action={<RouterButtonLink to="/tvs">Set up TVs</RouterButtonLink>}
+              />
+            ))}
+        </Section>
+      )}
     </>
   );
 }
@@ -140,27 +157,32 @@ function ChildScreens({ child, tvSeconds }: { child: Child; tvSeconds: number | 
   );
 }
 
-function TvNow({ tv, skew }: { tv: TvState; skew: number }) {
+function Watching({ tv, skew, busy, onTurnOff }: { tv: TvState; skew: number; busy: boolean; onTurnOff: () => void }) {
   const now = useTicking(!!tv.session?.endsAt);
   const s = tv.session;
+  if (!s) return null;
+  return (
+    <ListRow
+      title={watcherLabel(s)}
+      meta={tvTitle(tv)}
+      trailing={
+        <>
+          {s.endsAt && <Countdown seconds={secondsUntil(s.endsAt, skew, now)} />}
+          <Button variant="danger" disabled={busy} aria-label={`Turn off ${tv.name}`} onClick={onTurnOff}>
+            Turn off
+          </Button>
+        </>
+      }
+    />
+  );
+}
+
+function TvNow({ tv }: { tv: TvState }) {
   let tag;
   let meta: string;
   if (tv.prompt) {
     tag = <Tag tone="attention">Asking who’s watching</Tag>;
     meta = 'Offline until you choose, in the inbox';
-  } else if (s) {
-    tag = (
-      <Tag tone="positive">
-        {watcherLabel(s)} watching
-        {s.endsAt && (
-          <>
-            {' · '}
-            <Countdown seconds={secondsUntil(s.endsAt, skew, now)} />
-          </>
-        )}
-      </Tag>
-    );
-    meta = s.watcher === 'child' ? 'On their TV time' : 'Parents are watching';
   } else if (tv.open && tv.openClosesAt) {
     tag = <Tag tone="info">Open</Tag>;
     meta = `Open until ${clockLabel(tv.openClosesAt)}${tv.openReason === 'parent' ? '' : ' (open hours)'}`;

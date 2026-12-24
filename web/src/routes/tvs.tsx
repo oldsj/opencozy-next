@@ -57,6 +57,20 @@ export function useTvs() {
   return { tvs, skew };
 }
 
+/** Turning off a TV someone is watching, from the TVs page or the overview. */
+export function useTurnOff() {
+  const queryClient = useQueryClient();
+  const refresh = () => Promise.all([queryClient.invalidateQueries(tvsKey), queryClient.invalidateQueries({ queryKey: ['get', '/tvs/history'] })]);
+  // The key is kept until the server answers: a tap retried after a lost answer is the same command.
+  const attempts = useAttempts();
+  const end = $api.useMutation('post', '/tvs/{tvId}/session/end', { onSettled: refresh });
+  const turnOff = (tvId: string) => {
+    const attempt = `end:${tvId}`;
+    end.mutate({ params: { ...attempts.params(attempt), path: { tvId } } }, { onSettled: attempts.settleIfAnswered(attempt) });
+  };
+  return { turnOff, isPending: end.isPending, error: end.error };
+}
+
 /**
  * "Who's watching?" for one TV that is asking: Parents, a child (their time left, or why not),
  * Open 1 hour, Not now. One tap answers; the first answer anywhere wins.
@@ -158,7 +172,7 @@ export function TvsPage() {
   // above all) is the same command, not a second one.
   const attempts = useAttempts();
   const keyed = (attempt: string) => ({ params: attempts.params(attempt), settled: { onSettled: attempts.settleIfAnswered(attempt) } });
-  const end = $api.useMutation('post', '/tvs/{tvId}/session/end', { onSettled: refresh });
+  const end = useTurnOff();
   const extend = $api.useMutation('post', '/tvs/extend', { onSettled: refresh });
   const close = $api.useMutation('post', '/tvs/close', { onSettled: refresh });
   const open = $api.useMutation('post', '/tvs/open', { onSettled: refresh });
@@ -237,7 +251,7 @@ export function TvsPage() {
         trailing: (
           <>
             {left !== null && <Countdown seconds={left} />}
-            <Button variant="danger" disabled={busy} aria-label={`Turn off ${tv.name}`} onClick={() => { const k = keyed(`end:${tv.id}`); end.mutate({ params: { ...k.params, path: { tvId: tv.id } } }, k.settled); }}>
+            <Button variant="danger" disabled={busy} aria-label={`Turn off ${tv.name}`} onClick={() => { end.turnOff(tv.id); }}>
               Turn off
             </Button>
           </>

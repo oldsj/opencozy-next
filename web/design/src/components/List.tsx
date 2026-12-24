@@ -2,11 +2,14 @@ import type { ElementType, HTMLAttributes, LiHTMLAttributes, ReactNode } from 'r
 
 import { cx } from '../cx';
 
-export type ListProps = HTMLAttributes<HTMLUListElement>;
+export interface ListProps extends HTMLAttributes<HTMLUListElement> {
+  /** Rows side by side where they fit, for a short band such as the TVs on the wall display. */
+  columns?: boolean;
+}
 
 /** One quiet surface holding rows divided by hairlines. Never nest cards inside it. */
-export function List({ className, ...props }: ListProps) {
-  return <ul {...props} className={cx('oc-list', className)} />;
+export function List({ className, columns = false, ...props }: ListProps) {
+  return <ul {...props} className={cx('oc-list', columns && 'oc-list--columns', className)} />;
 }
 
 export interface ListRowProps extends Omit<LiHTMLAttributes<HTMLLIElement>, 'title'> {

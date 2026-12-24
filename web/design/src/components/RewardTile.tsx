@@ -11,6 +11,7 @@ export interface RewardTileProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
   /** The child's current balance: drives the progress and the Ready state. */
   balance: number;
   onSelect?: () => void;
+  /** In place of the gift, e.g. a tablet for iPad time. */
   icon?: ReactNode;
 }
 

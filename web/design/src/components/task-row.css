@@ -94,6 +94,9 @@
   text-align: right;
 }
 
+/* Under the title, in a row with a check circle. */
+.oc-task-row__content .oc-task-row__status { margin: 0; font-size: var(--font-size-meta); text-align: left; }
+
 .oc-task-row__status--pending,
 .oc-task-row__status--sending { color: var(--attention-ink); }
 

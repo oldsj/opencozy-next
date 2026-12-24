@@ -3,16 +3,15 @@
 .oc-task-group__header svg { flex: none; color: var(--profile-ink, var(--muted-foreground)); }
 .oc-task-group__title {
   flex: 1;
-  min-width: 0;
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   font-family: var(--heading-font);
   font-variation-settings: var(--heading-variation);
   font-size: 1.0625rem;
   font-weight: var(--font-weight-heading);
 }
 .oc-task-group__status { color: var(--muted-foreground); font-size: var(--font-size-meta); white-space: nowrap; }
-.oc-task-group__status--pending { display: inline-flex; align-items: center; gap: 0.25rem; color: var(--attention-ink); font-weight: var(--font-weight-label); }
+.oc-task-group__status--pending { display: inline-flex; align-items: center; gap: 0.25rem; color: var(--attention-ink); font-weight: var(--font-weight-label); white-space: normal; }
 .oc-task-group__status--earned { display: inline-flex; align-items: center; gap: 0.25rem; color: var(--positive-ink); font-weight: var(--font-weight-label); }
 .oc-task-group--done .oc-task-group__header { margin-bottom: 0; }
 .oc-task-group--done .oc-task-group__title { color: var(--muted-foreground); }
