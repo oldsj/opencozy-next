@@ -1,3 +1,4 @@
 @import 'tailwindcss';
+@source not '../demo';
 /* Tokens, the Tailwind theme and the components' classes: web/design (README there). */
 @import '@app/design/styles.css';
