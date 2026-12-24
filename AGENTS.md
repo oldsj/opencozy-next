@@ -29,6 +29,8 @@ web/design/             OpenCozy's design system (@app/design): tokens, componen
 web/*.go                Go package that embeds web/dist (build tag embedweb) and serves it
 ios/                    iOS app (XcodeGen, Swift): its own README; CI in .github/workflows/ios.yml
 android/                The wall display's WebView shell (Gradle, Java): its own README; CI in .github/workflows/android.yml
+cloud/                  Rust for the Cloudflare version. crates/rules: points and time rules, no I/O;
+                        `make cloud`; CI in .github/workflows/cloud.yml
 charts/<app>/           Helm chart, published to oci://ghcr.io/oldsj/charts
 tools/go.mod            Pinned Go tools (oapi-codegen, sqlc, golangci-lint, govulncheck, air)
 ```
