@@ -13,6 +13,8 @@ move goes on the day) is kept outside it.
   so the screens barely change.
 - **Nothing in the cloud can call into a house.** The house asks; the server answers "yes, for up to five
   minutes" or "no". No connector is needed for the first version.
+- **Parents sign in with Google, through Cloudflare Access.** It replaces our own passkeys. Children's iPads, the wall
+  and the house never meet it: they keep keys of their own.
 - **The wall screen keeps working without internet:** it shows the saved day and holds ticks to send later.
 - **A household moves all at once,** because points buy iPad and TV time. The old app stays ready as the way back.
 - **Cost:** about $5 a month, plus a domain.
@@ -122,11 +124,45 @@ cloud/
 
 | Who | How |
 |---|---|
-| Adults | Passkeys only. Each adult adds a second one. Lost both: the other adult makes a one-time link, or the operator does |
+| Adults | Google, through Cloudflare Access, then an OpenCozy session: 30 days on the web, 90 on a phone. Details below |
 | Children's iPads | A key in the iPad's secure chip, bound to one child, signs every request. It can never act as an adult |
 | Wall screen | Shows a code that an adult enters. It can do only the listed family actions: no approvals, no opening a TV, no settings. Parents are told if it turns up on another network and can remove it with one tap |
 | The house | One key per caller, each with one permission, replaceable on its own |
-| Anyone else | A sign-in page. No family names, no sign-up |
+| Anyone else | The empty app and Cloudflare's sign-in page. No family names, no sign-up |
+
+**Where Cloudflare Access fits.** It guards one path, `/signin`, not the whole app:
+
+1. Access sends the parent to Google, then asks for Face ID, a fingerprint or a security key, every time.
+2. **The Worker checks the Access token itself:** signature, issuer, expiry, that it was made for this path, that it is at
+   most two minutes old and that it wasn't used before. By default a token lasts a day, so an old one could pass as a fresh
+   sign-in. Then it looks for an adult with that address and starts an OpenCozy session.
+3. Every other call needs that session or a device's own key. A wrong route or a missing Access rule means nobody can sign
+   in, never that anyone can.
+
+- **It replaces our passkeys, passwords, single sign-on code and recovery codes.** We still write the token check, the
+  session, and the hand-over to the iPhone app.
+- **Two lists must agree:** exact addresses in Access (never "any Google account") and the adults in OpenCozy. Removing an adult in OpenCozy ends their sessions at once; removing them only in Access doesn't.
+- **Sensitive changes** (pairing a device, making a key) go through `/signin` again.
+- **Lost Google account:** the other adult still gets in and changes the address in OpenCozy; the operator changes it in Access.
+- **iPhone app:** Google [doesn't allow its sign-in inside an app's own web view](https://developers.google.com/identity/protocols/oauth2/policies),
+  so the app opens the system's sign-in sheet and gets back a code that works once. After that it uses its phone session.
+- **Test copies and previews** sit fully behind Access, unless a device has to reach them. The live Worker has no
+  `workers.dev` or preview address. An admin page, if there ever is one, gets its own rule for the operator alone.
+
+**Why not in front of everything?** Its sessions last [a month at most](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/),
+calls from a page fail when one runs out, and an Access or Google outage would lock out parents who are already signed in.
+Devices would need a way around it for most of the API anyway.
+
+| For iPads, the wall and the house | [Access service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/) | Our own pairing and keys (**chosen**) |
+|---|---|---|
+| What it is | An ID and a secret that anyone can copy | iPad: a key that can't leave its chip. Wall and house: a secret stored only as a hash |
+| Says who is calling | Which token, not which child or what it may do | The child or screen, and its few permissions |
+| Who adds or removes one | Whoever runs the Cloudflare account | A parent, in the app |
+| Runs out | After a year by default, and the caller is then cut off | When a parent removes it. The wall's also after 400 days, as the contract has it |
+| In the wall's browser | Can't be sent with live updates | Works |
+
+For the router and the smart-home system, a service token could be a second lock later. It isn't worth it now: an expired
+token would look like an outage.
 
 **Live updates** are small "today changed" messages over sockets that let the object sleep. Clients refetch, and
 refresh every five minutes as a backup.
@@ -148,6 +184,7 @@ Neither app stores surnames, birthdays or photos, and the apps picked on an iPad
 | iPad and TV history | Details 30 days, then minutes per day for a year |
 | Recorded answers to commands | 7 days |
 | Calendar, once it is added | Title and time of the days shown. No descriptions, no past |
+| Adults' Google addresses | In Access's list and its sign-in log. Never a child's: children don't use Access |
 | Hardware addresses, internet addresses, names in logs | Never |
 
 Thinning isn't needed on the first day. It has to exist before the first data is 30 days old.
@@ -167,6 +204,7 @@ backups within 30 days.
 |---|---|---|
 | Cloudflare login or deploy key | Can let TVs, games and iPads on or off, within the house's own limits, and change what the screens show. **Must not reach a lock, door, camera or light:** see below | All of it. This is the main risk, so use a separate Cloudflare account, passkeys on its login, and a key limited to this Worker |
 | An adult's session | What a parent can do. Sensitive changes need a fresh sign-in | What a parent sees |
+| An adult's Google account | Nothing without the second check at the door (Face ID or a key), which each adult sets up first | Same |
 | The wall screen | Tick, spend points, ask for a TV | First names, chores, points |
 | A key the house uses | At most a false "Who's watching?" or a TV session ended early | Which TV or child ID has time now. No names |
 
@@ -179,26 +217,27 @@ backups within 30 days.
 
 ## 5. Rust
 
-No reason against it. Sockets that sleep, alarms, passkeys, iPad signatures, clock changes and the generated types
-all ran in a local Worker. Three things for whoever builds it:
+No reason against it. Sockets that sleep, alarms, iPad signatures, clock changes and the generated types all ran in a
+local Worker. Three things for whoever builds it:
 
-- `webauthn-rs` 0.6.3 crashes on registration in a Worker, because it asks the system for the time. One changed line
-  fixes it.
+- Check the Access token from the `Cf-Access-Jwt-Assertion` header, with Access's current public keys. The shortcut,
+  `ctx.access`, [is missing in a Worker that also serves static files](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#ctxaccess-limitations),
+  and the `worker` crate (0.9.0) doesn't offer it.
 - `typify` ignores upper limits: it accepted a reward costing 900 million points. Limited numbers need our own type,
   or bodies are checked with the `jsonschema` crate.
 - `calcard` reads calendar files well but expands repeating events wrongly. Use it only to read.
 
-**Not proven yet:** Apple push from a Worker. It can only be tried once something is deployed, so it is step 3.
+**Not proven yet:** Apple push and the Access sign-in. Both can only be tried once something is deployed, so they are step 3.
 
 ## 6. The first version
 
 | | |
 |---|---|
-| **Needed to switch** | Children, adults, passkeys. Chores, routines, approvals, undo. Points, rewards. Banked iPad time, allowed hours, asking for more. TV time, game sites, blocked websites. Parents' notifications. The wall. Pairing. Alerts when the house stops asking, or an iPad hasn't been heard from for three days. A way for a parent to correct points and time |
+| **Needed to switch** | Children, adults, sign-in through Access. Chores, routines, approvals, undo. Points, rewards. Banked iPad time, allowed hours, asking for more. TV time, game sites, blocked websites. Parents' notifications. The wall. Pairing. Alerts when the house stops asking, or an iPad hasn't been heard from for three days. A way for a parent to correct points and time |
 | **Soon after** | Google Calendar and meals on the wall, thinning old history, "5 minutes left" for children, muting notifications, real text in notifications |
 | **Before a second family** | One-time code to join, export, deleting a family |
 | **Later** | Assistant access (MCP), calendar links, recipes, e-ink displays, learning awards |
-| **Goes** | Dashboard editor, smart-home cards, iCloud calendars, passwords, single sign-on, Postgres, the chart |
+| **Goes** | Dashboard editor, smart-home cards, iCloud calendars, passwords, our own passkeys and single sign-on code, Postgres, the chart |
 
 **One-off chores** ("do this on Saturday") exist in the earlier app but not in this contract. They, the calendar and the
 meals move up to "needed" if the family uses them.
@@ -207,8 +246,8 @@ meals move up to "needed" if the family uses them.
 
 - **All at once, not in slices.** With points in one system and time in the other, there would be two totals and two
   inboxes.
-- **A new address,** on OpenCozy's own domain. Passkeys belong to an address, so adults add new ones and iPads pair
-  again. In return, all of that can be done and tried in advance, while the old app keeps running.
+- **A new address,** on OpenCozy's own domain. Adults sign in there with Google, and iPads and the wall pair again. All of
+  that can be done and tried in advance, while the old app keeps running.
 - **One switch.** The new server says "not started" until its data is in. Apps and devices that know both servers use the
   old one until it says "started", and go back if it says "not started" again. An error never makes them change sides.
   - That answer comes from something so small that it works when the rest is broken. A parent can also change sides by hand.
@@ -248,8 +287,8 @@ Each step is one or a few pull requests and ends with something to check. **S, M
 | 1 | Merge #98. A click-through with a made-up family and canned answers: wall, child's iPad page, parent's inbox, with the faults in section 1 fixed | M | It can be tried on a phone and on the real wall screen |
 | 2 | `crates/rules` | M | Random actions never go below zero or pay twice. Both clock changes are right |
 | | **Ask: a test deploy** | | |
-| 3 | A tiny Worker with made-up data | S | A notification arrives on a phone, and a socket stays open for an hour and wakes |
-| 4 | Worker, Directory, Household, generated API, passkeys; then chore, approval, points | L | That path works locally, for two made-up families that can't see each other |
+| 3 | A tiny Worker with made-up data | S | A notification arrives on a phone. A socket stays open for an hour and wakes. A parent signs in through Access on the web and from the iPhone app, and a missing or forged token is refused |
+| 4 | Worker, Directory, Household, generated API, the Access check and sessions; then chore, approval, points | L | That path works locally, for two made-up families that can't see each other |
 | 5 | Rewards, iPad time, notifications, and the iOS app that knows both servers | L | A simulator locks and unlocks against both, and an error page doesn't lock it |
 | 6 | TV and game answers, and the alerts | M | A stand-in for the house gets the right answers. Cutting the line, from either end, sends an alert |
 | 7 | Wall pairing, live updates, offline day | M | A tick made offline counts once, on its own day |
@@ -259,7 +298,7 @@ Each step is one or a few pull requests and ends with something to check. **S, M
 | | **Ask: first real data.** A fresh reviewer reads sign-in, access, import and backups first | | |
 | 10 | A practice import, compared and then wiped | S | Real totals match |
 | | **Ask: changes at home, then the switch** | | |
-| 11 | Home changes and the iPad update, which work with both servers. Every adult signs in at the new address with a passkey, every device is paired. Then the switch | M | The checks pass |
+| 11 | Home changes and the iPad update, which work with both servers. Every adult signs in at the new address with Google, every device is paired. Then the switch | M | The checks pass |
 | | **Ask: retiring the old app** | | |
 | 12 | Remove the old app and the Go code | S | A quiet stretch, and a last backup kept |
 
@@ -282,6 +321,7 @@ deleted for 14 days, and a copy is kept outside Cloudflare. One real restore is 
 | Workers plan, with Durable Objects | $5.00 | $5.00 |
 | Requests over the allowance, with the house asking every 5 seconds | $0.15 | $2.25 |
 | Storage and backups | $0 | $0 |
+| Access: [free up to 50 users](https://www.cloudflare.com/plans/zero-trust-services/), and only adults count. Beyond that, $7 a user | $0 | $0 |
 | **Total** | **about $5.15** | **about $7.25** |
 
 Plus a domain, roughly $10 a year (price not checked). Request counts for phones and alarms are estimates. Set an alert
@@ -289,7 +329,8 @@ rather than a tight spending limit: at the limit Cloudflare refuses every call, 
 
 ## Not confirmed
 
-- Apple push from our own Worker. Step 3 tests it.
+- Apple push from our own Worker, and Access's own second check on the free plan and in the iPhone sign-in sheet. The docs
+  name no plan limit. Step 3 tests all of it.
 - Anything on Cloudflare itself. Everything so far ran locally.
 - That an iPad keeps its app list and PIN when the update is installed over the old app.
 - Which browser engine the wall screen has. Keeping the day offline depends on it. Step 1 checks it.
