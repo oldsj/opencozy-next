@@ -167,6 +167,13 @@ chart: ## helm lint, kubeconform -strict on every ci/ values file, chart version
 	done
 	scripts/check-chart-version.sh $(CHART)
 
+.PHONY: cloud
+cloud: ## The Rust in cloud/ (needs rustup; not in `make ci`, its own workflow runs it): format, clippy, tests, wasm build
+	cd cloud && cargo fmt --all --check
+	cd cloud && cargo clippy --locked --workspace --all-targets -- -D warnings
+	cd cloud && cargo test --locked --workspace
+	cd cloud && cargo build --locked --release --target wasm32-unknown-unknown
+
 .PHONY: ci
 ci: gen-check lint design test security chart e2e image ## Everything CI runs, in order
 	@echo 'make ci: all checks passed'
