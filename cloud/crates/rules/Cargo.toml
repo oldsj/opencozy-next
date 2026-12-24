@@ -1,0 +1,16 @@
+[package]
+name = "rules"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# The time zone data is built in: a Worker has no files to read it from.
+jiff = { version = "=1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+uuid = { version = "=1.29.3", default-features = false, features = ["v5"] }
+
+[dev-dependencies]
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true
