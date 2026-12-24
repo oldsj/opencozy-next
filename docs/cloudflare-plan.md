@@ -1,8 +1,8 @@
 # OpenCozy on Cloudflare: the plan
 
-Written 2026-12-24 against `main` at `ee5e174`. **Status: steps 1 to 3 of the
-[build order](#8-build-order) are approved and under way. Nothing is deployed.** Later steps still need the owner's yes
-where the table says "Ask".
+Written 2026-12-24 against `main` at `ee5e174`. **Status: steps 1 and 2 of the
+[build order](#8-build-order) are done, and step 3 is approved. Nothing is deployed.** Later steps still need the owner's
+yes where the table says "Ask".
 
 This repository is public. Anything about a real home (addresses, device names, networks, accounts, how the
 move goes on the day) is kept outside it.
@@ -37,7 +37,7 @@ rewrite, and the rewrite with [#98](https://github.com/oldsj/opencozy-next/pull/
 - A child can't scroll their page on a full-size iPad (`web/src/routes/kid.tsx`, `web/design/src/components/app-frame.css`).
 - A chore waiting for a parent looks finished (`checkFor` in `web/src/routes/today.tsx`).
 - No screen can add or change a routine, though the API can.
-- The wall has no meals or calendar, though the API lets a display read both. (These two can follow later, see section 6.)
+- The wall has no meals or calendar, though the API lets a display read both.
 
 | Part | What happens |
 |---|---|
@@ -55,13 +55,15 @@ rewrite, and the rewrite with [#98](https://github.com/oldsj/opencozy-next/pull/
 |---|---|
 | Whatever enforces TV time (a router, for example) | Asks every few seconds: which TVs may be online, and for how many seconds, at most 300 |
 | Whatever enforces game sites | Asks the same way: which children may play now |
-| A smart-home system | Reports "this TV is on" or "off", with a key that can do only that, so paid time stops when a TV is turned off |
+| A smart-home system | Reports "this TV is on" or "off", with a key that can do only that, so paid time stops when a TV is turned off. With a second key, it sends the values of the few home tiles a parent picked, such as a temperature |
+| Something that can read iCloud calendars | Sends titles and times of the days shown, with a key of its own |
 | Wall screen, iPads, phones | Ordinary clients of the server |
 
 - **The house decides what an answer means.** It keeps its own list of devices and matches made-up labels such
   as `tv-1` to them, so the server never holds a hardware address. It applies its own caps and hours.
 - **The server never sends commands, addresses, links or code** to the equipment that enforces time.
-- **The server holds no smart-home key.**
+- **The server holds no smart-home key and no Apple password.** Home tiles only show values, as they do in the
+  earlier app. A tile can't switch anything in the house.
 
 | Way to connect | Verdict |
 |---|---|
@@ -102,7 +104,7 @@ browser, wall, iPads, phones ──> Worker ──> Directory   which household 
 the house (asks only) ─────────>   │
                                    └──────> Household   one per family: SQLite, one alarm, live sockets
                                                ├─> Apple push
-                                               ├─> Google Calendar (after the first version)
+                                               ├─> Google Calendar and calendar links
                                                └─> R2: encrypted nightly backup
 ```
 
@@ -188,7 +190,8 @@ Neither app stores surnames, birthdays or photos, and the apps picked on an iPad
 | What was done each day | Details 30 days, then done or not done for a year |
 | iPad and TV history | Details 30 days, then minutes per day for a year |
 | Recorded answers to commands | 7 days |
-| Calendar, once it is added | Title and time of the days shown. No descriptions, no past |
+| Calendar | Title and time of the days shown. No descriptions, no past |
+| Home tiles | The last value only. Never a camera, a lock or who is home |
 | Adults' Google addresses | In Access's list and its sign-in log. Never a child's: children don't use Access |
 | Hardware addresses, internet addresses, names in logs | Never |
 
@@ -238,14 +241,26 @@ local Worker. Three things for whoever builds it:
 
 | | |
 |---|---|
-| **Needed to switch** | Children, adults, sign-in through Access. Chores, routines, approvals, undo. Points, rewards. Banked iPad time, allowed hours, asking for more. TV time, game sites, blocked websites. Parents' notifications. The wall. Pairing. Alerts when the house stops asking, or an iPad hasn't been heard from for three days. A way for a parent to correct points and time |
-| **Soon after** | Google Calendar and meals on the wall, thinning old history, "5 minutes left" for children, muting notifications, real text in notifications |
+| **Needed to switch** | Children, adults, sign-in through Access. Chores, one-off chores, routines, approvals, undo. Points, rewards, points from learning apps. Banked iPad time, allowed hours, asking for more. TV time, game sites, blocked websites. Parents' notifications. The wall, with the calendar (Google, iCloud and calendar links), meals and recipes. Dashboard views. Home tiles. Pairing. Alerts when the house stops asking, or an iPad hasn't been heard from for three days. A way for a parent to correct points and time |
+| **Soon after** | Assistant access (MCP), thinning old history, "5 minutes left" for children, muting notifications, real text in notifications |
 | **Before a second family** | One-time code to join, export, deleting a family |
-| **Later** | Assistant access (MCP), calendar links, recipes, e-ink displays, learning awards |
-| **Goes** | Dashboard editor, smart-home cards, iCloud calendars, passwords, our own passkeys and single sign-on code, Postgres, the chart |
+| **Later** | E-ink displays, weather. Neither works in the earlier app |
+| **Goes** | Passwords, our own passkeys and single sign-on code, Postgres, the chart |
 
-**One-off chores** ("do this on Saturday") exist in the earlier app but not in this contract. They, the calendar and the
-meals move up to "needed" if the family uses them.
+**The owner decided on 2026-12-24 to keep nearly everything** the earlier app does. What each part still needs:
+
+| | In this repository | Still to do |
+|---|---|---|
+| Meals and recipes, learning points, Google Calendar, calendar links | The contract and parents' screens | The Rust side; meals and calendar on the wall |
+| One-off chores ("do this on Saturday") | Nothing | A date on a chore, in the contract, the rules and the form |
+| Dashboard views | Nothing | Saved layouts of the same cards, and an editor simpler than the old one |
+| Home tiles | Nothing | A list of allowed tiles, and a call by which the house sends their values |
+| iCloud calendars | Nothing | A call by which the house sends events |
+
+**iCloud calendars change how they work.** [Apple's app-specific password](https://support.apple.com/en-us/102654) signs an
+app in to the Apple Account, not only to its calendars, so it stays in the house. Something there reads the calendars and
+sends titles and times. If the house is offline, the wall shows the last ones with their age. What reads them is chosen in
+step 9; nothing has been tried yet.
 
 ## 7. Moving over
 
@@ -263,6 +278,8 @@ meals move up to "needed" if the family uses them.
 - **The data goes over a one-way path:** a small export reads a restored backup and streams it into a household that has its
   children, with their old IDs, but no points, time or history yet. It saves only if every child's points, iPad seconds
   and TV seconds match, and otherwise keeps nothing.
+  Recipes, the meal plan, dashboard views and learning links go with it, and so do the IDs of learning awards already
+  paid, so none is paid twice. Calendars are connected again.
   The operator starts it. It prints counts and "match" or "no match", never names.
 - **It refuses to start while anything is in flight:** something in the inbox, or time running.
 - **A household has a first day,** the day after its data moved. Nothing dated earlier can be ticked, approved or paid,
@@ -293,14 +310,15 @@ Each step is one or a few pull requests and ends with something to check. **S, M
 | 6 | TV and game answers, and the alerts | M | A stand-in for the house gets the right answers. Paid TV time can't start while it is out of touch. Cutting the line, from either end, sends an alert |
 | 7 | Wall pairing, live updates, offline day | M | A tick made offline counts once, on its own day |
 | 8 | Backup, restore, export, import, the first-day rule, "changed since the switch" | M | A made-up old household matches to the second. A wrong total is refused. A chore paid before the move can't be paid again |
+| 9 | The rest of what the earlier app does (section 6): one-off chores, meals and recipes, calendars, learning points, dashboard views, home tiles | L | A made-up family has all of it on the wall. A stand-in for the house sends tiles and calendar events, and its keys can do nothing else |
 | | **Ask: first deploy of the app** | | |
-| 9 | A made-up family on spare devices for a few days, with one practice switch and one way back, the second with the new server broken | M | No points or time lost or doubled |
+| 10 | A made-up family on spare devices for a few days, with one practice switch and one way back, the second with the new server broken | M | No points or time lost or doubled |
 | | **Ask: first real data.** A fresh reviewer reads sign-in, access, import and backups first | | |
-| 10 | A practice import, compared and then wiped | S | Real totals match |
+| 11 | A practice import, compared and then wiped | S | Real totals match |
 | | **Ask: changes at home, then the switch** | | |
-| 11 | Home changes and the iPad update, which work with both servers. Every adult signs in at the new address with Google, every device is paired. Then the switch | M | The checks pass |
+| 12 | Home changes and the iPad update, which work with both servers. Every adult signs in at the new address with Google, every device is paired. Then the switch | M | The checks pass |
 | | **Ask: retiring the old app** | | |
-| 12 | Remove the old app and the Go code | S | A quiet stretch, and a last backup kept |
+| 13 | Remove the old app and the Go code | S | A quiet stretch, and a last backup kept |
 
 Steps 1 and 2 can start at once, side by side. Step 4 copies its setup from the owner's first Rust Worker, which is
 being built in another project, or from the template made from it.
