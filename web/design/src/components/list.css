@@ -73,6 +73,10 @@
   color: var(--muted-foreground);
 }
 
+/* Side by side, each at least 22rem; the gap shows the border color as a hairline. */
+.oc-list--columns { display: flex; flex-wrap: wrap; gap: 1px; overflow: hidden; background: var(--border); }
+.oc-list--columns > .oc-list-row { min-width: min(100%, 22rem); flex: 1 1 22rem; border-top: 0; background: var(--surface); }
+
 @container (max-width: 32.5rem) {
   .oc-list-row {
     padding: 0.75rem 1rem;

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ClipboardCheck, Gift, House, Sunrise, Tv } from 'lucide-react';
+import { ClipboardCheck, Gift, House, Sunrise } from 'lucide-react';
 import { useState } from 'react';
 
 import {
@@ -21,8 +21,8 @@ import type { TaskRowCheck } from '@app/design';
 
 import { client, useAttempts, type Child, type TodayGroup, type TodayItem } from '../api/client';
 import { DisplayRewards } from './display-rewards';
-import { DisplayTvs, KidTv, useDisplayTvs } from './display-tv';
-import { KidScreenTime } from './screen-time-kid';
+import { DisplayTvs, KidTv } from './display-tv';
+import { KidScreenTime, KidTimeLeft } from './screen-time-kid';
 
 export const todayKey = ['display', 'today'] as const;
 
@@ -33,7 +33,7 @@ function checkFor(item: TodayItem, local: 'sending' | 'failed' | undefined, onCl
   if (local === 'sending') return { status: 'sending', checked: true, label: item.title };
   if (local === 'failed') return { status: 'failed', label: `Try again: ${item.title}`, onClick };
   if (item.state === 'open') return { status: 'open', checked: false, label: item.title, onClick };
-  return { status: 'complete', checked: true, label: item.title };
+  return { status: item.state, checked: true, label: item.title };
 }
 
 function clock(at: Date, timeZone: string) {
@@ -66,21 +66,20 @@ export function TodayBoard({
   const queryClient = useQueryClient();
   const [local, setLocal] = useState<Local>({});
   const attempts = useAttempts();
-  type Tab = 'today' | 'rewards' | 'tv';
-  const [tab, setTab] = useState<Tab>(window.location.hash === '#rewards' ? 'rewards' : window.location.hash === '#tv' ? 'tv' : 'today');
+  type Tab = 'today' | 'rewards';
+  const [tab, setTab] = useState<Tab>(window.location.hash === '#rewards' ? 'rewards' : 'today');
   const show = (t: Tab) => (e: { preventDefault: () => void }) => {
     e.preventDefault();
     window.history.replaceState(null, '', t === 'today' ? '#' : `#${t}`);
     setTab(t);
   };
-  // The wall display's TV tab, only for a display allowed to see TVs (its `tv` scope).
+  // The TVs under the wall's board, only for a display allowed to see them (its `tv` scope).
   const scopes = useQuery({
     queryKey: ['display', 'session'],
     enabled: !kid,
     queryFn: async () => (await client.GET('/display/session')).data?.scopes ?? [],
     staleTime: 5 * 60_000,
   }).data;
-  const tvs = useDisplayTvs(!kid && (scopes?.includes('tv') ?? false)).data ?? null;
   const today = useQuery({
     queryKey: todayKey,
     queryFn: async () => {
@@ -124,7 +123,7 @@ export function TodayBoard({
         key={group.id}
         title={group.title}
         icon={group.kind === 'routine' ? Sunrise : ClipboardCheck}
-        status={group.status}
+        status={group.pending ? undefined : group.status}
         done={group.done}
         earned={group.done}
         pending={group.pending}
@@ -147,6 +146,7 @@ export function TodayBoard({
   return (
     <AppFrame
       person={kid?.color}
+      contentClassName={kid ? 'flex flex-col gap-4' : ''}
       aria-busy={today.isPending || undefined}
       topBar={<TopBar time={now.time} date={now.date} householdName={kid ? `${kid.name}’s day` : household.name} />}
       tabBar={
@@ -154,7 +154,6 @@ export function TodayBoard({
           items={[
             { href: '#today', label: 'Today', icon: House, current: tab === 'today', onClick: show('today') },
             { href: '#rewards', label: 'Rewards', icon: Gift, current: tab === 'rewards', onClick: show('rewards') },
-            ...(tvs ? [{ href: '#tv', label: 'TV', icon: Tv, current: tab === 'tv', onClick: show('tv') }] : []),
           ]}
         />
       }
@@ -166,13 +165,11 @@ export function TodayBoard({
           actions={<Button variant="secondary" onClick={() => void today.refetch()}>Try again</Button>}
         />
       )}
-      {tab === 'tv' && tvs ? (
-        <DisplayTvs tvs={tvs} />
-      ) : tab === 'rewards' ? (
+      {tab === 'rewards' ? (
         <DisplayRewards today={today.data} todayKey={todayKey} childId={kid?.id} />
       ) : kid ? (
         <>
-          <PageHeader title={`${greeting(at, household.timeZone)}, ${kid.name}`} actions={<PointsBadge points={mine?.child.points ?? 0} />} />
+          <PageHeader title={`${greeting(at, household.timeZone)}, ${kid.name}`} actions={<><KidTimeLeft kid={kid} /><PointsBadge points={mine?.child.points ?? 0} /></>} />
           {today.isPending ? (
             <p className="m-0 text-muted-foreground">Getting {kid.name}’s day…</p>
           ) : mine && mine.groups.length > 0 ? (
@@ -184,25 +181,28 @@ export function TodayBoard({
           <KidScreenTime kid={kid} />
         </>
       ) : (
-      <PeopleBoard>
-        {today.data?.children.map(({ child, groups }) => (
-          <PersonCard
-            key={child.id}
-            name={child.name}
-            color={child.color}
-            points={child.points}
-            earnedToday={child.earnedToday}
-            completed={child.completed}
-            total={child.total}
-          >
-            {groups.length === 0 ? (
-              <EmptyState title="Nothing on the list today" description="When a routine or chore is ready, it will appear here." />
-            ) : (
-              groupsOf(groups)
-            )}
-          </PersonCard>
-        ))}
-      </PeopleBoard>
+        <>
+          <PeopleBoard>
+            {today.data?.children.map(({ child, groups }) => (
+              <PersonCard
+                key={child.id}
+                name={child.name}
+                color={child.color}
+                points={child.points}
+                earnedToday={child.earnedToday}
+                completed={child.completed}
+                total={child.total}
+              >
+                {groups.length === 0 ? (
+                  <EmptyState title="Nothing on the list today" description="When a routine or chore is ready, it will appear here." />
+                ) : (
+                  groupsOf(groups)
+                )}
+              </PersonCard>
+            ))}
+          </PeopleBoard>
+          {scopes?.includes('tv') && <DisplayTvs />}
+        </>
       )}
     </AppFrame>
   );

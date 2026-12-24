@@ -187,13 +187,12 @@ test('a household’s day: chores, approval, points, rewards, screen time, TV', 
   await wall.goto('/display');
   await expect(card.locator('.oc-points-badge')).toHaveText('1 point');
 
-  // The TV is turned on: the wall's TV tab asks for it, the child starts their time on their
+  // The TV is turned on: the wall asks for it under its board, the child starts their time on their
   // iPad, and stops it when they're done. The TV is online only in between.
   const session = async () => {
     const r = (await (await adult.request.get('/api/tvs')).json()) as { tvs: { name: string; session: unknown }[] };
     return r.tvs.find((t) => t.name === tvName)?.session ?? null;
   };
-  await wall.getByRole('link', { name: 'TV' }).click();
   await wall.getByRole('listitem').filter({ hasText: tvName }).getByRole('button', { name: 'Ask for this TV' }).click();
   await expect(wall.getByText('Asking who’s watching. Answer on your iPad, or ask a parent.')).toBeVisible();
   await kid.goto('/kid');
