@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { Inbox, Tv, Users } from 'lucide-react';
 
-import { Button, Countdown, EmptyState, List, ListRow, Notice, PageHeader, PointsBadge, ProfileAvatar, ProgressBar, Section, Tag } from '@app/design';
+import { Button, Countdown, EmptyState, List, ListRow, Notice, PageHeader, PointsBadge, ProfileAvatar, profileClass, ProgressBar, Section, Tag } from '@app/design';
 
 import { $api, errorMessage, type Child, type Me } from '../api/client';
 import { RouterButtonLink } from '../link';
@@ -80,7 +80,7 @@ export function HomePage({ me }: { me: Me }) {
                   trailing={<PointsBadge points={child.points} />}
                 >
                   {child.total > 0 && (
-                    <ProgressBar className="mt-2" value={child.completed} max={child.total} label={`${child.name}: ${String(child.completed)} of ${String(child.total)} done`} />
+                    <ProgressBar className={`mt-2 ${profileClass(child.color)}`} value={child.completed} max={child.total} label={`${child.name}: ${String(child.completed)} of ${String(child.total)} done`} />
                   )}
                 </ListRow>
               ))}

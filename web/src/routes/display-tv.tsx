@@ -55,7 +55,7 @@ export function DisplayTvs() {
   return (
     <Section title="TVs" hideTitle>
       {problem && <Notice tone="error">{problem}</Notice>}
-      <List aria-label="TVs">
+      <List columns aria-label="TVs">
         {tvs.tvs.map((tv) => {
           const s = tv.session;
           let meta: string;

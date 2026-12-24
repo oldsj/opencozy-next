@@ -84,7 +84,7 @@ export function KioskToday() {
                   key={group.id}
                   title={group.title}
                   icon={group.kind === 'routine' ? Sunrise : ClipboardCheck}
-                  status={group.status}
+                  status={group.pending ? undefined : group.status}
                   done={group.done}
                   earned={group.done}
                   pending={group.pending}

@@ -16,10 +16,12 @@
 .oc-check-circle:hover:not(:disabled) { border-color: var(--primary); transform: scale(1.04); }
 .oc-check-circle:active:not(:disabled) { transform: scale(0.96); }
 .oc-check-circle:disabled { cursor: not-allowed; opacity: 0.58; }
+/* Ticked, not unavailable: full strength although it can't be tapped. */
+.oc-check-circle--pending:disabled, .oc-check-circle--complete:disabled { opacity: 1; }
 .oc-check-circle--sending { border-color: var(--attention-line); color: var(--attention-ink); }
 .oc-check-circle--sending svg { animation: oc-check-spin 800ms linear infinite; }
-.oc-check-circle--pending { border-color: var(--attention-line); background: var(--surface-raised); color: var(--attention-ink); opacity: 1; }
-.oc-check-circle--complete { border-color: var(--positive-ink); background: var(--positive-ink); color: var(--surface-raised); opacity: 1; }
+.oc-check-circle--pending { border-color: var(--attention-line); background: var(--surface-raised); color: var(--attention-ink); }
+.oc-check-circle--complete { border-color: var(--positive-ink); background: var(--positive-ink); color: var(--surface-raised); }
 .oc-check-circle--failed { border-color: var(--danger-line); background: var(--danger-soft); color: var(--danger-ink); }
 
 @keyframes oc-check-spin { to { transform: rotate(1turn); } }

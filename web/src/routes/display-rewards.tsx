@@ -104,7 +104,7 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
     <section className="flex flex-col gap-6">
       <PageHeader
         title={own ? 'Rewards' : `${child.name}’s rewards`}
-        description="Choose one, then an adult says yes."
+        description="Choose something to spend your points on."
         actions={
           <>
             <PointsBadge points={child.points} />
