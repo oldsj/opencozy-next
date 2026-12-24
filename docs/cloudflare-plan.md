@@ -274,14 +274,9 @@ meals move up to "needed" if the family uses them.
 Go code stays as reference until the switch, then goes in one pull request. The earlier app's repository is archived
 when the old app retires.
 
-**Open pull requests:**
-
-| | What to do |
-|---|---|
-| [#98](https://github.com/oldsj/opencozy-next/pull/98) | Merge first. It is the base for the adult screens |
-| [#104](https://github.com/oldsj/opencozy-next/pull/104), [#105](https://github.com/oldsj/opencozy-next/pull/105), [#106](https://github.com/oldsj/opencozy-next/pull/106) | Close. Mostly Go; the rest opens again by itself |
-| [#107](https://github.com/oldsj/opencozy-next/pull/107) | Take with the first web change |
-| [#6](https://github.com/oldsj/opencozy-next/issues/6) | Carry the open points into the build steps, then close |
+**Open pull requests:** [#98](https://github.com/oldsj/opencozy-next/pull/98) and the security updates are merged, on
+2026-12-24. [#106](https://github.com/oldsj/opencozy-next/pull/106) is mostly Go and can be closed; the rest opens again by
+itself. [#6](https://github.com/oldsj/opencozy-next/issues/6): carry the open points into the build steps, then close.
 
 ## 8. Build order
 
@@ -289,7 +284,7 @@ Each step is one or a few pull requests and ends with something to check. **S, M
 
 | # | Step | Size | Done when |
 |---|---|---|---|
-| 1 | Merge #98. A click-through with a made-up family and canned answers: wall, child's iPad page, parent's inbox, with the faults in section 1 fixed | M | It can be tried on a phone and on the real wall screen |
+| 1 | #98, merged. A click-through with a made-up family and canned answers: wall, child's iPad page, parent's inbox, with the faults in section 1 fixed | M | It can be tried on a phone and on the real wall screen |
 | 2 | `crates/rules` | M | Random actions never go below zero or pay twice. Both clock changes are right |
 | | **Ask: a test deploy** | | |
 | 3 | A tiny Worker with made-up data | S | A notification arrives on a phone. A socket stays open for an hour and wakes. A parent signs in through Access on the web and from the iPhone app, and a missing or forged token is refused |
