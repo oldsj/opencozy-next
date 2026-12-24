@@ -16,7 +16,7 @@ const STATUS_LABELS: Record<TaskRowStatus, string | null> = {
 };
 
 export interface TaskRowCheck extends Pick<CheckCircleProps, 'checked' | 'disabled' | 'label' | 'onClick'> {
-  status: 'open' | 'sending' | 'complete' | 'failed';
+  status: 'open' | 'sending' | 'pending' | 'complete' | 'failed';
 }
 
 export interface TaskRowProps extends Omit<HTMLAttributes<HTMLElement>, 'title'> {
@@ -108,6 +108,8 @@ export function TaskRow({
             {metadata}
           </p>
         )}
+        {/* Beside a check circle there is no room for a status, and only this one needs words. */}
+        {check?.status === 'pending' && <p className="oc-task-row__status oc-task-row__status--pending">{STATUS_LABELS.pending}</p>}
       </div>
       {statusLabel && <span className={cx('oc-task-row__status', `oc-task-row__status--${effective}`)}>{statusLabel}</span>}
       {trailing}

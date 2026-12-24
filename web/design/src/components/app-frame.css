@@ -47,9 +47,9 @@
 :root[data-surface='kiosk'] .oc-app-frame__content { display: flex; min-height: 0; flex-direction: column; gap: var(--space-lg); }
 :root[data-surface='kiosk'] .oc-app-frame__content > .oc-people-board { flex: 1 1 auto; }
 
-/* A narrow display (a small tablet upright, a phone): the board is one column of whole cards, so
-   the page scrolls instead; the tab bar stays in reach at the bottom (it is sticky). */
-@media (max-width: 760px) {
+/* A narrow display (a small tablet upright, a phone) or a short one (a tablet on its side): one
+   screen would leave the board no room, so the page scrolls instead; the tab bar stays in reach at the bottom (it is sticky). */
+@media (max-width: 760px), (max-height: 900px) {
   :root[data-surface='kiosk'] .oc-app-frame { height: auto; overflow: visible; }
   :root[data-surface='kiosk'] .oc-app-frame__content > .oc-people-board { flex: none; }
 }

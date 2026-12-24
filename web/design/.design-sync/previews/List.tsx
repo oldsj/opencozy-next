@@ -163,3 +163,13 @@ export function Redemptions() {
     </div>
   );
 }
+
+export function Columns() {
+  return (
+    <List columns aria-label="TVs">
+      <ListRow stackOnNarrow title="Den TV" meta="Ezra is watching" trailing={<Button>Done watching</Button>} />
+      <ListRow stackOnNarrow title="Playroom TV" meta="Off" trailing={<Button variant="primary">Ask for this TV</Button>} />
+      <ListRow stackOnNarrow title="Bedroom TV" meta="Off" trailing={<Button variant="primary">Ask for this TV</Button>} />
+    </List>
+  );
+}
