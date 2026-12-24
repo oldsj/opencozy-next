@@ -7,6 +7,7 @@ import {
   createRouter,
   redirect,
   useMatches,
+  type RouterHistory,
 } from '@tanstack/react-router';
 
 import { meQuery, onSignedOut } from './api/client';
@@ -332,8 +333,9 @@ const routeTree = rootRoute.addChildren([
   deviceExpiredRoute,
 ]);
 
-export function createAppRouter(queryClient: QueryClient) {
-  const router = createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent' });
+/** `history` only for the click-through (web/demo), which keeps its address elsewhere. */
+export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {
+  const router = createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent', ...(history ? { history } : {}) });
   // A 401 on a signed-in page: forget the session and sign in again.
   onSignedOut(() => {
     if (queryClient.getQueryData(meQuery.queryKey) === null) return;

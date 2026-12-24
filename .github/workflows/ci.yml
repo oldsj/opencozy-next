@@ -49,6 +49,8 @@ jobs:
       - run: make lint
       # The web unit tests need no database, so they run here rather than in the Go test job.
       - run: make test-web
+      # The click-through still builds, and none of it is in the app's build.
+      - run: make demo
 
   test:
     name: Tests (Go -race on Postgres)

@@ -94,6 +94,13 @@ design: ## Design system (web/design): build the previews, then check tokens, @d
 	$(PNPM) build:design
 	$(PNPM) check:design
 
+.PHONY: demo
+demo: ## The click-through (web/demo) in web/demo/dist, and a check that none of it is in the app's build
+	$(PNPM) build:demo
+	$(PNPM) build
+	@grep -rqF 'Made-up family' web/demo/dist
+	@! grep -rlF -e 'Made-up family' -e 'demo-strip' -e 'Maple House' web/dist
+
 .PHONY: test
 test: test-go test-web ## Go (race, against real Postgres) and web unit tests
 
