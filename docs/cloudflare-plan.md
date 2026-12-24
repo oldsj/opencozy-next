@@ -255,7 +255,7 @@ local Worker. Three things for whoever builds it:
 | One-off chores ("do this on Saturday") | Nothing | A date on a chore, in the contract, the rules and the form |
 | Dashboard views | Nothing | Saved layouts of the same cards, and an editor simpler than the old one |
 | Home tiles | Nothing | A list of allowed tiles, and a call by which the house sends their values |
-| iCloud calendars | Nothing | A call by which the house sends events |
+| iCloud calendars | Only their name, as a kind of calendar | A call by which the house sends events |
 
 **iCloud calendars change how they work.** [Apple's app-specific password](https://support.apple.com/en-us/102654) signs an
 app in to the Apple Account, not only to its calendars, so it stays in the house. Something there reads the calendars and
