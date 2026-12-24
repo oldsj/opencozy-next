@@ -1,6 +1,8 @@
 # OpenCozy on Cloudflare: the plan
 
-Written 2026-12-24 against `main` at `ee5e174`. **Status: a proposal. Nothing here is built or approved yet.**
+Written 2026-12-24 against `main` at `ee5e174`. **Status: steps 1 to 3 of the
+[build order](#8-build-order) are approved and under way. Nothing is deployed.** Later steps still need the owner's yes
+where the table says "Ask".
 
 This repository is public. Anything about a real home (addresses, device names, networks, accounts, how the
 move goes on the day) is kept outside it.
@@ -76,7 +78,7 @@ rewrite, and the rewrite with [#98](https://github.com/oldsj/opencozy-next/pull/
 | **Wall screen** | Shows the saved day with "Offline since 5:40 PM", after a restart too. Ticks are held and sent later, each with its own ID and its day. A tick for today or the two days before counts once. A parent sees any that is refused |
 | **Celebration** | An offline tick says "Saved, will send". Points, sound and celebration wait for the server |
 | **Spending, starting time, approving** | Not possible offline. The button says why |
-| **iPad, time running** | Runs to the end the server already confirmed |
+| **iPad, time running** | Runs to the end the server already confirmed. If a parent ends it early and wants the unused time banked again, it is banked once the iPad confirms that it locked. Otherwise the child could use it twice |
 | **iPad, locked** | Stays locked |
 | **TVs and games** | The house follows its own setting, and a parent at home can override it |
 | **Phones away from home** | Keep working when only the home's internet is down |
@@ -90,7 +92,8 @@ This changes three things in the rewrite:
   pages can be a 403 too.
 
 **When the house and the server lose each other,** each side alerts the parents by itself, since either one can be the
-one that is down. Paid TV time doesn't start until they are back in touch.
+one that is down. Paid TV time doesn't start until they are back in touch. The Go server doesn't
+have this rule and `crates/rules` follows Go, so step 6 adds it.
 
 ## 3. Design
 
@@ -132,7 +135,9 @@ cloud/
 
 **Where Cloudflare Access fits.** It guards one path, `/signin`, not the whole app:
 
-1. Access sends the parent to Google, then asks for Face ID, a fingerprint or a security key, every time.
+1. Access sends the parent to Google, then asks for Face ID, a fingerprint or a security key. It may remember that for 15
+   minutes or more and let a second visit through without asking. Step 3 measures it. If so, changes that need a fresh
+   sign-in, such as pairing a device, get a check of their own.
 2. **The Worker checks the Access token itself:** signature, issuer, expiry, that it was made for this path, that it is at
    most two minutes old and that it wasn't used before. By default a token lasts a day, so an old one could pass as a fresh
    sign-in. Then it looks for an adult with that address and starts an OpenCozy session.
@@ -290,7 +295,7 @@ Each step is one or a few pull requests and ends with something to check. **S, M
 | 3 | A tiny Worker with made-up data | S | A notification arrives on a phone. A socket stays open for an hour and wakes. A parent signs in through Access on the web and from the iPhone app, and a missing or forged token is refused |
 | 4 | Worker, Directory, Household, generated API, the Access check and sessions; then chore, approval, points | L | That path works locally, for two made-up families that can't see each other |
 | 5 | Rewards, iPad time, notifications, and the iOS app that knows both servers | L | A simulator locks and unlocks against both, and an error page doesn't lock it |
-| 6 | TV and game answers, and the alerts | M | A stand-in for the house gets the right answers. Cutting the line, from either end, sends an alert |
+| 6 | TV and game answers, and the alerts | M | A stand-in for the house gets the right answers. Paid TV time can't start while it is out of touch. Cutting the line, from either end, sends an alert |
 | 7 | Wall pairing, live updates, offline day | M | A tick made offline counts once, on its own day |
 | 8 | Backup, restore, export, import, the first-day rule, "changed since the switch" | M | A made-up old household matches to the second. A wrong total is refused. A chore paid before the move can't be paid again |
 | | **Ask: first deploy of the app** | | |
