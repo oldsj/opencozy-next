@@ -1,5 +1,6 @@
 **/node_modules
 web/dist
+web/demo
 web/design/dist
 web/design/.preview-build
 bin
