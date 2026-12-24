@@ -9,8 +9,9 @@ strictPeerDependencies: false
 
 # Security overrides. Remove each once the packages that pull it in depend on a fixed version.
 overrides:
-  # GHSA-g3hv-75wg-m249 (moderate, ReDoS): eslint and typescript-eslint ship minimatch 10.
-  minimatch@>=7.0.0 <11.0.1: ^11.0.3
+  # GHSA-g3hv-75wg-m249 and three later ones, up to GHSA-hqmv-qgp3-jx75 (ReDoS): eslint and
+  # typescript-eslint ship minimatch 10.
+  minimatch@>=7.0.0 <11.0.8: ^11.0.8
 
 # The design system (tokens, base components, previews) is its own package: design/README.md.
 packages:
