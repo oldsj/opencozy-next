@@ -36,12 +36,18 @@ type Decide = fn(&Change, &Caller, Uuid, &Decision) -> Result<Option<Answer>, Fa
 /// Everybody who asks parents something. One line per area.
 const AREAS: &[(Waiting, Decide)] = &[(today::waiting, today::decide)];
 
-pub fn read(look: &Look, caller: &Caller, wanted: InboxRead) -> Result<Answer, Fault> {
-    let InboxRead::GetInbox = wanted;
+/// All that waits, whoever asks.
+pub fn waiting(look: &Look) -> Result<Vec<InboxItem>, Fault> {
     let mut items = Vec::new();
     for (waiting, _) in AREAS {
         items.extend(waiting(look)?);
     }
+    Ok(items)
+}
+
+pub fn read(look: &Look, caller: &Caller, wanted: InboxRead) -> Result<Answer, Fault> {
+    let InboxRead::GetInbox = wanted;
+    let mut items = waiting(look)?;
     items.retain(|item| caller.may_act_for(item.child.id));
     items.sort_by_key(|item| item.submitted_at);
     items.truncate(SHOWN);

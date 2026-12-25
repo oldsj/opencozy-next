@@ -1,7 +1,7 @@
 //! What a household does by itself at a certain time. It has one alarm, set to the job that is due
 //! next, and sleeps until then.
 use super::{
-    Household, commands, credentials, sessions,
+    Household, commands, credentials, push, sessions,
     work::{Change, Look},
 };
 use crate::fault::Fault;
@@ -35,19 +35,17 @@ pub const STEPS: &[&str] = &["
 pub enum Kind {
     CleanUp,
     SendDoors,
-    TellParents,
-    WakeDevice,
+    SendPush,
 }
 
 /// Does a job. One that changes something does it in `household.change`. One that asks the outside
 /// world stores first that it will, because other calls run while it waits. It may well run twice:
 /// the household can stop between the work and the note that it is done.
-async fn run(household: &Household, kind: Kind, _key: &str) -> Result<(), Fault> {
+async fn run(household: &Household, kind: Kind, key: &str) -> Result<(), Fault> {
     match kind {
         Kind::CleanUp => household.change(&household.now()?, clean_up),
         Kind::SendDoors => credentials::send_doors(household).await,
-        // Nothing is sent yet. Apple comes with the next change to `push.rs`.
-        Kind::TellParents | Kind::WakeDevice => Ok(()),
+        Kind::SendPush => push::send(household, key).await,
     }
 }
 

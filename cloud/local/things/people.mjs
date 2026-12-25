@@ -3,5 +3,6 @@ export const make = async ({ home }) => ({ phoneSessionId: (await home.as("phone
 
 export const bodies = {
   updateChild: (_, body) => ({ ...body, expectedVersion: 1 }),
+  setPushMute: () => ({ until: new Date(Date.now() + 86_400_000).toISOString() }),
   updateHousehold: (_, body) => ({ ...body, expectedVersion: 1 }),
 };

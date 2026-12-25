@@ -36,7 +36,9 @@
   // application in front of /signin. While they are empty nobody gets in. The secret ADDRESS_KEY is the
   // key under which the directory knows parents' addresses: 32 random bytes. The secret SEAL_KEY encrypts
   // what opens other doors, and backups: 32 random bytes in base64. Whoever loses it loses both.
-  "vars": { "HOST": "", "ACCESS_TEAM": "", "ACCESS_AUDIENCE": "" },
+  // Notifications need Apple's key, the secret APNS_KEY (the text of the .p8 file), its ID, the team's ID and
+  // the app's bundle ID. Without all four none is sent.
+  "vars": { "HOST": "", "ACCESS_TEAM": "", "ACCESS_AUDIENCE": "", "APNS_KEY_ID": "", "APNS_TEAM_ID": "", "APNS_TOPIC": "" },
   // Only our own log lines. Cloudflare's line for each request would keep the sender's address.
   "observability": {
     "enabled": true,

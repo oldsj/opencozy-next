@@ -3,7 +3,9 @@
 use super::credentials;
 use super::{
     credentials::Caller,
+    inbox,
     live::Topic,
+    push::{self, What},
     work::{Change, Look},
 };
 #[cfg(feature = "local")]
@@ -213,6 +215,14 @@ pub fn change_children(
             }
             if before.archived && !body.archived {
                 room_for_one(change)?;
+            }
+            if body.archived && !before.archived {
+                // The inbox doesn't show an archived child's things.
+                for item in inbox::waiting(change)? {
+                    if item.child.id == child_id {
+                        push::parents(change, What::Answered(item.id))?;
+                    }
+                }
             }
             change.run(
                 "UPDATE child SET name = ?1->>'name', version = version + 1,

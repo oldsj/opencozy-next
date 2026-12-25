@@ -39,6 +39,27 @@ pub fn seal_key(env: &Env) -> Option<[u8; 32]> {
     Base64::decode_vec(text.trim()).ok()?.try_into().ok()
 }
 
+/// What Apple gave for sending notifications to the app. Its key is a secret.
+pub struct Apple {
+    pub key: String,
+    pub key_id: String,
+    pub team: String,
+    /// The app's bundle ID.
+    pub topic: String,
+}
+
+impl Apple {
+    /// `None` unless all of it is there: then no notification is sent.
+    pub fn from(env: &Env) -> Option<Self> {
+        Some(Self {
+            key: env.secret("APNS_KEY").ok()?.to_string(),
+            key_id: text(env, "APNS_KEY_ID")?,
+            team: text(env, "APNS_TEAM_ID")?,
+            topic: text(env, "APNS_TOPIC")?,
+        })
+    }
+}
+
 fn text(env: &Env, name: &str) -> Option<String> {
     let text = env.var(name).ok()?.to_string();
     Some(text).filter(|text| !text.is_empty())
