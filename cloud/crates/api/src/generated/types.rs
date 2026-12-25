@@ -663,6 +663,7 @@ pub struct CreateCredentialBody {
     pub child_ids: Option<Vec<Uuid>>,
     pub kind: CreateCredentialBodyKind,
     pub name: String,
+    /// One for a service, any number for an assistant
     pub scopes: Vec<String>,
 }
 
@@ -678,6 +679,7 @@ impl Limits for CreateCredentialBody {
             unique("childIds", one)?;
         }
         length("name", &self.name, 1, 80)?;
+        pattern("name", &self.name, "\\S")?;
         count("scopes", &self.scopes, 1, 32)?;
         unique("scopes", &self.scopes)?;
         for one in &self.scopes {
