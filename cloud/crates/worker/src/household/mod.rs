@@ -18,6 +18,7 @@ mod push;
 mod restore;
 mod rewards;
 pub mod sessions;
+mod tiles;
 mod today;
 mod views;
 mod work;
@@ -62,6 +63,7 @@ const AREAS: &[Area] = &[
     ("push", push::STEPS),
     ("rewards", rewards::STEPS),
     ("sessions", sessions::STEPS),
+    ("tiles", tiles::STEPS),
     ("views", views::STEPS),
 ];
 
@@ -79,6 +81,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
         Wanted::PhonesRead(wanted) => sessions::read(look, caller, wanted),
         Wanted::PointsRead(wanted) => points::read(look, caller, wanted),
         Wanted::RewardsRead(wanted) => rewards::read(look, caller, wanted),
+        Wanted::TilesRead(wanted) => tiles::read(look, caller, wanted),
         Wanted::TodayRead(wanted) => today::read(look, caller, wanted),
         Wanted::ViewsRead(wanted) => views::read(look, caller, wanted),
         _ => not_ready(),
@@ -103,6 +106,7 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
         Wanted::PhonesChange(wanted) => sessions::change(change, caller, wanted),
         Wanted::PointsChange(wanted) => points::change(change, caller, wanted),
         Wanted::RewardsChange(wanted) => rewards::change(change, caller, wanted),
+        Wanted::TilesChange(wanted) => tiles::change(change, caller, wanted),
         Wanted::TodayChange(wanted) => today::change(change, caller, wanted),
         Wanted::ViewsChange(wanted) => views::change(change, caller, wanted),
         _ => not_ready(),
@@ -171,12 +175,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::GetWebFilter,
     Operation::SetWebFilter,
     Operation::GetGamesAllowances,
-    // tiles
-    Operation::ListHomeTiles,
-    Operation::AllowHomeTile,
-    Operation::UpdateHomeTile,
-    Operation::RemoveHomeTile,
-    Operation::ReportHomeTiles,
     // tvs
     Operation::ListTvs,
     Operation::CreateTv,
