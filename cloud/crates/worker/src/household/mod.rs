@@ -142,6 +142,7 @@ pub const NOT_READY: &[Operation] = &[
     Operation::GetRecipe,
     Operation::UpdateRecipe,
     // phones
+    Operation::CreatePhoneWebSession,
     Operation::RegisterPhonePush,
     Operation::UnregisterPhonePush,
     Operation::GetPushMute,
