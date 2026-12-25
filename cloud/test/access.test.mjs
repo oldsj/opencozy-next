@@ -127,7 +127,7 @@ test("what is open to everybody gives nothing away", async () => {
   const open = operations.filter((operation) => operation.actors.length === 0);
   for (const operation of open) {
     const answer = await ask(operation, nobody, { ids: {} });
-    const expected = notReady.has(operation.id) ? 501 : { logout: 204, phoneSignIn: 401 }[operation.id];
+    const expected = notReady.has(operation.id) ? 501 : { logout: 204, phoneSignIn: 401, startDisplayPairing: 201, claimDisplayPairing: 404 }[operation.id];
     assert.equal(answer.status, expected, `${operation.id}: ${answer.text}`);
   }
   for (const [method, path, status, why] of [

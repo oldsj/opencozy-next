@@ -162,7 +162,7 @@ async function family(world, { name, adults, children, zone = "America/New_York"
         adult: ["adult", "phone", "assistant"].includes(kind) ? adult : null,
         device: device ?? null,
         children: ["device", "device-web"].includes(kind) ? (children ?? [made.children[0]]) : children,
-        scopes,
+        scopes: kind === "display" ? scopes.filter((scope) => !scope.includes(":")) : scopes, // the others are for programs
         name: label,
         public_key: key ? point(key.publicKey) : null,
       },

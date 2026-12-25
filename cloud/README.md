@@ -88,7 +88,8 @@ delete what they have saved), and a command sent again later, also with a child'
 
 ## What isn't here yet
 
-- Limits on how often somebody may ask. Needed before the first deploy, at least for `/signin` and pairing.
+- Limits on how often somebody may try to sign in, needed before the first deploy. Pairing a wall has one
+  (`limit::tries`).
 - Adding a household, and parents to it. Only tests do it now (`household/local.rs`, `people::add_adult`).
 - Live updates. `openLive` keeps a socket open while the household sleeps: answer the text `ping` with `pong` by the
   runtime's automatic answer, which wakes nobody, and close the socket when its credential ends.

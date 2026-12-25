@@ -95,7 +95,7 @@ async fn let_in(request: &Request, env: &Env, gives: Gives) -> Result<String, No
     let store = match objects::directory(env, &call).await? {
         directory::Reply::Leads(leads) => leads.store,
         directory::Reply::Nowhere => return Err(No::Adult),
-        directory::Reply::Used | directory::Reply::Done => return Err(No::Proof),
+        _ => return Err(No::Proof),
     };
     let call = household::Call::Enter { address, gives };
     let secret: Option<String> = objects::household(env, &store, &call).await?;
@@ -103,8 +103,7 @@ async fn let_in(request: &Request, env: &Env, gives: Gives) -> Result<String, No
 }
 
 pub fn session_cookie(value: &str, seconds: i64) -> String {
-    let name = door::SESSION;
-    format!("{name}={value}; Path=/; Max-Age={seconds}; HttpOnly; Secure; SameSite=Lax")
+    door::set_cookie(door::SESSION, value, seconds)
 }
 
 /// A page of this app to go on to. Nothing else, so that a link can't use our sign-in to lead
