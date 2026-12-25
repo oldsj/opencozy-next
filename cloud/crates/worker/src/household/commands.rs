@@ -75,7 +75,8 @@ pub fn once(
     }
 
     let keep = |work: &Change, answer: &Answer| {
-        let secret = !rule.recorded && answer.code.is_none();
+        // A cookie is a secret too, whatever the contract says about the rest.
+        let secret = (!rule.recorded && answer.code.is_none()) || answer.cookie.is_some();
         let answer = (!secret).then_some(answer);
         work.run(
             "INSERT INTO command (key, request, answer, at)

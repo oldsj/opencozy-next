@@ -136,24 +136,15 @@ pub fn sign_out(change: &Change, door: &str) -> Result<Answer, Fault> {
          WHERE door = ?1->>'door' AND kind = 'adult' AND device IS NOT NULL",
         json!({"door": door}),
     )?;
-    match phone {
-        Some(phone) => remove_phone(change, phone)?,
-        None => credentials::remove(change, &[Kind::Adult], door)?,
-    };
+    let of = phone.map_or_else(|| door.to_owned(), |phone| phone.to_string());
+    credentials::remove(change, &[Kind::Adult, Kind::Phone], &of)?;
     nothing()
-}
-
-/// Ends a phone's session, and with it the one of its web view. Says whether there was any.
-fn remove_phone(change: &Change, phone: Uuid) -> Result<bool, Fault> {
-    let phone = phone.to_string();
-    credentials::remove(change, &[Kind::Adult], &phone)?;
-    credentials::remove(change, &[Kind::Phone], &phone)
 }
 
 /// A session for the web view of this phone's app, in place of the one it had. It ends with the phone's at
 /// the latest, and the parent proved who they are when the phone signed in, not now.
 fn open_web_view(change: &Change, phone: &Caller) -> Result<Answer, Fault> {
-    credentials::remove(change, &[Kind::Adult], &phone.id.to_string())?;
+    credentials::close_pages(change, phone.id)?;
     let until: Option<i64> = change.one(
         "SELECT CAST(until AS TEXT) AS json FROM credential WHERE id = ?1->>'id'",
         json!({"id": phone.id}),
@@ -204,7 +195,7 @@ pub fn change(change: &Change, caller: &Caller, wanted: PhonesChange) -> Result<
         PhonesChange::SetPushMute { body } => return push::mute(change, caller, &body),
         PhonesChange::PhoneSignIn { .. } => return Err(not_found()), // the Worker asks for it: `swap`
     };
-    if remove_phone(change, phone)? {
+    if credentials::remove(change, &[Kind::Phone], &phone.to_string())? {
         nothing()
     } else {
         Err(not_found())

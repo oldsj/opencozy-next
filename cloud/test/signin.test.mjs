@@ -227,6 +227,13 @@ test("a phone's web view has a session that is the phone's own: no younger, no l
     assert.equal((await end(other)).status, 204);
     assert.equal(await status(web), 401);
   }
+  // An ID that isn't a phone's or a wall's ends nothing.
+  const wall = await home.as("display", { scopes: ["today"] });
+  for (const path of ["phones", "displays"]) {
+    assert.equal((await parent.send("DELETE", `/${path}/${home.adults[0]}`)).status, 404, path);
+  }
+  assert.equal((await parent.send("DELETE", `/phones/${wall.id}`)).status, 404);
+  assert.deepEqual([await status(parent), await status(stays), (await wall.get("/household")).status], [200, 200, 200]);
   // And the other way round: signing out in the web view signs the phone out.
   const other = await home.as("phone");
   const web = await open(other);

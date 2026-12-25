@@ -234,7 +234,7 @@ async fn verify(key: &[u8], signature: &[u8], text: &str) -> Result<bool, JsValu
 pub struct New<'a> {
     pub kind: Kind,
     pub adult: Option<Uuid>,
-    /// The device or phone that opened this page. It has to be removed together with it.
+    /// The device or phone that opened this page. It ends together with it.
     pub device: Option<Uuid>,
     pub scopes: &'a [String],
     /// Those it may act for; `None` is all of them.
@@ -279,9 +279,38 @@ pub fn add(change: &Change, id: Uuid, new: &New, door: &str) -> Result<(), Fault
     open_door(change, door, until)
 }
 
-/// Ends every credential with this ID or door, of this parent, or opened by this device. Whoever holds
-/// one is out with their next request, and their live updates end. Says whether there was any.
+/// Ends the credential with this ID or door, if it is of one of these kinds, and what was opened by it.
+/// Whoever holds one is out with their next request, and their live updates end. Says whether there was any.
 pub fn remove(change: &Change, kinds: &[Kind], of: &str) -> Result<bool, Fault> {
+    let one = change.rows(
+        "SELECT json_quote(id) AS json FROM credential
+         WHERE ?1->>'of' IN (id, door) AND kind IN (SELECT value FROM json_each(?1->'kinds'))",
+        json!({"of": of, "kinds": kinds}),
+    )?;
+    end(change, &one)
+}
+
+/// Ends everything that this parent has or that acts for them.
+#[cfg(feature = "local")]
+pub fn remove_all_of(change: &Change, adult: Uuid) -> Result<bool, Fault> {
+    let theirs = change.rows(
+        "SELECT json_quote(id) AS json FROM credential WHERE adult = ?1->>'adult'",
+        json!({"adult": adult}),
+    )?;
+    end(change, &theirs)
+}
+
+/// Ends the pages that this device or phone has opened, and not itself.
+pub fn close_pages(change: &Change, of: Uuid) -> Result<bool, Fault> {
+    let pages = change.rows(
+        "SELECT json_quote(id) AS json FROM credential WHERE device = ?1->>'of'",
+        json!({"of": of}),
+    )?;
+    end(change, &pages)
+}
+
+/// Whatever was opened by one of them goes with it, so nobody who removes one has to think of that.
+fn end(change: &Change, those: &[Uuid]) -> Result<bool, Fault> {
     #[derive(Deserialize)]
     struct Ended {
         id: Uuid,
@@ -289,9 +318,9 @@ pub fn remove(change: &Change, kinds: &[Kind], of: &str) -> Result<bool, Fault> 
     }
     let ended: Vec<Ended> = change.returning(
         "DELETE FROM credential
-         WHERE ?1->>'of' IN (id, door, adult, device) AND kind IN (SELECT value FROM json_each(?1->'kinds'))
+         WHERE id IN (SELECT value FROM json_each(?1->'those')) OR device IN (SELECT value FROM json_each(?1->'those'))
          RETURNING json_object('id', id, 'door', door) AS json",
-        json!({"of": of, "kinds": kinds}),
+        json!({"those": those}),
     )?;
     for Ended { id, door } in &ended {
         close_door(change, door)?;

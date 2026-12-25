@@ -12,7 +12,7 @@ pub struct Answer {
     pub code: Option<String>,
     /// The first answer to the same command, given again.
     pub replayed: bool,
-    /// A session for the browser. Only for what isn't a command: a command's answer is stored.
+    /// A session for the browser. It is never stored (`commands.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cookie: Option<String>,
 }
