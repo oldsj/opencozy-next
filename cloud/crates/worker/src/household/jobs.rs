@@ -37,6 +37,7 @@ pub const STEPS: &[&str] = &["
 pub enum Kind {
     Backup,
     CleanUp,
+    DeviceSilent,
     SendDoors,
     SendPush,
 }
@@ -48,6 +49,9 @@ async fn run(household: &Household, kind: Kind, key: &str) -> Result<(), Fault> 
     match kind {
         Kind::Backup => backup::nightly(household).await,
         Kind::CleanUp => household.change(&household.now()?, clean_up),
+        Kind::DeviceSilent => {
+            household.change(&household.now()?, |change| devices::silent(change, key))
+        }
         Kind::SendDoors => credentials::send_doors(household).await,
         Kind::SendPush => push::send(household, key).await,
     }
