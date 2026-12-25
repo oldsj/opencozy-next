@@ -64,9 +64,12 @@ export async function answer(request) {
   const id = /^\/calendar\/v3\/calendars\/([^/]+)\/events$/.exec(pathname)?.[1];
   const calendar = calendars.find((one) => one.id === decodeURIComponent(id ?? ""));
   if (!calendar || searchParams.get("singleEvents") !== "true") return no(404, { error: { code: 404 } });
+  // Nothing is asked about the guests: Google answers with one, whose calendar it is.
+  if (searchParams.get("maxAttendees") !== "1" || !searchParams.get("fields").includes("attendees(self,responseStatus)")) return no(400, {});
+  const invited = ({ attendees, ...event }) => ({ ...event, attendees: attendees?.filter((one) => one.self) });
   const [from, to] = ["timeMin", "timeMax"].map((name) => Date.parse(searchParams.get(name)));
   const at = ({ date, dateTime }) => Date.parse(date ?? dateTime);
-  return Response.json({ items: calendar.events.filter(({ start, end }) => !start || (at(end) > from && at(start) < to)) });
+  return Response.json({ items: calendar.events.filter(({ start, end }) => !start || (at(end) > from && at(start) < to)).map(invited) });
 }
 
 function token(form) {

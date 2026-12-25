@@ -204,7 +204,7 @@ impl Google {
     }
 
     /// What is on in a calendar from `from` to before `to`, in the form that a calendar file has too. Google
-    /// is only asked for what is kept, so places, descriptions and guests never come here.
+    /// is only asked for what is needed, so places, descriptions and guests never come here.
     pub async fn events(
         &self,
         access: &str,
@@ -224,9 +224,10 @@ impl Google {
             ("singleEvents", "true"), // each time that something repeats
             ("orderBy", "startTime"),
             ("maxResults", "2000"),
+            ("maxAttendees", "1"), // of more than one, only whose calendar it is
             (
                 "fields",
-                "nextPageToken,items(id,status,summary,visibility,recurringEventId,start,end,originalStartTime)",
+                "nextPageToken,items(id,status,summary,visibility,recurringEventId,start,end,originalStartTime,attendees(self,responseStatus))",
             ),
         ]);
         let (all, too_much) = match self.pages(access, &address, MOST_EVENTS).await? {
@@ -372,6 +373,18 @@ struct Item {
     end: Option<Time>,
     /// When this time was first meant to start. It stays when it is moved.
     original_start_time: Option<Time>,
+    #[serde(default)]
+    attendees: Vec<Attendee>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Attendee {
+    /// Whose calendar it is.
+    #[serde(rename = "self", default)]
+    own: bool,
+    #[serde(default)]
+    response_status: String,
 }
 
 /// A day or a time.
@@ -389,9 +402,12 @@ impl Time {
     }
 }
 
-/// `None` for one that was canceled, or whose time isn't clear.
+/// `None` for one that was canceled, or whose time isn't clear, and for an invitation that they said no to or
+/// haven't answered: anybody can send one.
 fn event(item: Item) -> Option<Event> {
-    if item.status == "cancelled" {
+    let not_theirs =
+        |one: &Attendee| one.own && ["declined", "needsAction"].contains(&&*one.response_status);
+    if item.status == "cancelled" || item.attendees.iter().any(not_theirs) {
         return None;
     }
     let end = item.end.as_ref().and_then(Time::when);

@@ -1436,6 +1436,9 @@ pub struct GoogleConnection {
     pub calendars: i64,
     pub email: String,
     pub id: Uuid,
+    /// Who connected it last. Only they see the list of its calendars.
+    #[serde(rename = "madeBy")]
+    pub made_by: Maker,
     /// Google no longer accepts the token; connect the account again.
     #[serde(rename = "needsReconnect")]
     pub needs_reconnect: bool,

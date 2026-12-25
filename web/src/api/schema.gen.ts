@@ -1754,17 +1754,21 @@ export interface paths {
         };
         /**
          * The calendars a connected Google account can read
-         * @description Asks Google. 422 `reconnect_needed` when Google no longer accepts the account's token;
-         *     502 `google_unavailable` when Google could not be reached.
+         * @description Only for the parent who connected the account last (`madeBy`): 403 `not_yours` for another one,
+         *     who sees the followed ones under `GET /calendars`. Asks Google. 422 `reconnect_needed` when
+         *     Google no longer accepts the account's token; 502 `google_unavailable` when Google could not be
+         *     reached.
          */
         get: operations["listGoogleCalendars"];
         put?: never;
         /**
          * Follow one of a connected account's calendars
-         * @description The first refresh runs within a minute. Of an event that is private in Google only the time is
-         *     kept, without its title. 409 `calendar_exists` when the household already
-         *     follows it; 422 `too_many_calendars` past 50, `reconnect_needed` when the account must be
-         *     connected again.
+         * @description Only the parent who connected the account last (`madeBy`) picks from it: 403 `not_yours` for
+         *     another one, who can still change or remove what is followed. The first refresh runs within a
+         *     minute. Of an event that is private in Google only the time is kept, without its title. An
+         *     invitation that the account declined, or hasn't answered, isn't kept. 409 `calendar_exists`
+         *     when the household already follows it; 422 `too_many_calendars` past 50, `reconnect_needed` when
+         *     the account must be connected again.
          */
         post: operations["followGoogleCalendar"];
         delete?: never;
@@ -3413,6 +3417,8 @@ export interface components {
         GoogleConnection: {
             id: components["schemas"]["Id"];
             email: string;
+            /** @description Who connected it last. Only they see the list of its calendars. */
+            madeBy: components["schemas"]["Maker"];
             /** @description Google no longer accepts the token; connect the account again. */
             needsReconnect: boolean;
             /** @description How many of its calendars the household follows */

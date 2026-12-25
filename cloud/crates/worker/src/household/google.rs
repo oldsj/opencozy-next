@@ -95,7 +95,7 @@ pub fn change(change: &Change, caller: &Caller, wanted: CalendarChange) -> Resul
         CalendarChange::FollowGoogleCalendar {
             connection_id,
             body,
-        } => follow(change, connection_id, &body),
+        } => follow(change, caller, connection_id, &body),
         _ => must(None),
     }
 }
@@ -165,7 +165,7 @@ pub async fn answer(household: &Household, asked: &Asked) -> Result<Answer, Faul
             )
         }
         Wanted::CalendarRead(CalendarRead::ListGoogleCalendars { connection_id }) => {
-            account(&Look::new(&household.store, &now), connection_id)?;
+            own(&Look::new(&household.store, &now), &caller, connection_id)?;
             let all = match open(household, connection_id).await? {
                 Ok((google, access)) => google.calendars(&access).await?,
                 Err(why) => Err(why),
@@ -304,8 +304,13 @@ pub async fn leave(household: &Household, key: &str) -> Result<(), Fault> {
     )
 }
 
-fn follow(change: &Change, account: Uuid, body: &NewGoogleCalendar) -> Result<Answer, Fault> {
-    if self::account(change, account)?.needs_reconnect {
+fn follow(
+    change: &Change,
+    caller: &Caller,
+    account: Uuid,
+    body: &NewGoogleCalendar,
+) -> Result<Answer, Fault> {
+    if own(change, caller, account)?.needs_reconnect {
         return reconnect();
     }
     calendar::room_for_one(change)?;
@@ -357,9 +362,20 @@ fn account(look: &Look, id: Uuid) -> Result<GoogleConnection, Fault> {
     all.find(|one| one.id == id).ok_or_else(not_found)
 }
 
+/// The same for who picks from its calendars. What else is in there isn't the other parent's to read.
+fn own(look: &Look, caller: &Caller, id: Uuid) -> Result<GoogleConnection, Fault> {
+    let account = account(look, id)?;
+    if caller.adult != Some(account.made_by.id) {
+        let words = "Only the parent who connected this account can choose its calendars.";
+        return refuse(403, "not_yours", words);
+    }
+    Ok(account)
+}
+
 fn accounts(look: &Look) -> Result<Vec<GoogleConnection>, Fault> {
     look.rows(
         "SELECT json_object('id', id, 'email', email, 'needsReconnect', json(iif(refused, 'true', 'false')),
+            'madeBy', json((SELECT json_object('id', adult.id, 'name', adult.name) FROM adult WHERE adult.id = google_account.adult)),
             'version', version,
             'calendars', (SELECT count(*) FROM google_calendar WHERE account = google_account.id)) AS json
          FROM google_account ORDER BY email COLLATE NOCASE, id",
