@@ -147,7 +147,7 @@ export function DevicesPage() {
                 meta={[
                   platformLabels[d.platform],
                   d.child ? `${d.child.name}’s` : 'Not assigned to a child',
-                  `paired ${date(d.pairedAt)}`,
+                  `paired ${date(d.pairedAt)}${d.madeBy ? ` by ${d.madeBy.name}` : ''}`,
                   d.lastSeenAt ? `seen ${time(d.lastSeenAt)}` : 'not seen yet',
                 ].join(' · ')}
                 trailing={

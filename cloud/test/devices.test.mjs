@@ -70,6 +70,25 @@ test("a code or its QR code pairs one device, once, and only for five minutes", 
   await unavailable(pair({ code: late.code }), "too late");
 });
 
+test("a removed parent's offers end, and what they made goes too when the other one says so", async () => {
+  const { home, robin, adult: olive } = await family();
+  const removed = async (name, query, before) => {
+    const { id } = await olive.made("/adults", { name, email: `${crypto.randomUUID()}@example.test` });
+    const them = await home.as("adult", { adult: id });
+    const key = caller(world, { kind: "service", secret: (await them.made("/credentials", { kind: "service", name: "House", scopes: ["children:read"], allChildren: true })).secret });
+    const [used, open] = [await them.made("/devices/pairings", { childId: robin }), await them.made("/devices/pairings", { childId: robin })];
+    assert.equal((await pair({ code: used.code })).body.device.madeBy.name, name);
+    assert.equal((await olive.send("DELETE", `/adults/${id}${query}`)).status, 204);
+    await unavailable(pair({ code: open.code }), "the code");
+    await unavailable(pair({ token: open.token }), "the token");
+    assert.equal((await key.get("/children")).status, before);
+  };
+  const made = async () => [(await olive.get("/devices")).body.devices, (await olive.get("/credentials")).body.items].flat().map(({ madeBy }) => madeBy.name);
+  await removed("Ash", "", 200);
+  await removed("Fern", "?withMade=true", 401);
+  assert.deepEqual(await made(), ["Ash", "Ash"], "a device and a key, and none of Fern's");
+});
+
 test("a link opens the child's page once, within a minute, and the page is theirs for a day", async () => {
   const { home, robin, adult } = await family();
   const ipad = await home.as("device");

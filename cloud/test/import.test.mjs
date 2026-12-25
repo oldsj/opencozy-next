@@ -21,6 +21,10 @@ const NOT_MOVED = {
   credential: "everybody signs in and pairs again",
   device: "paired again",
   door_change: "what the Directory hasn't heard yet",
+  google_account: "a parent connects it again",
+  google_calendar: "comes with its account",
+  google_leave: "a permission that Google hears is over",
+  google_start: "a parent is on Google's page",
   house: "when the house last asked",
   household: "made before",
   job: "what is to be done next",
@@ -32,6 +36,7 @@ const NOT_MOVED = {
   push_address: "a phone registers again",
   push_mute: "a parent mutes it again",
   push_proof: "what shows Apple that it is us",
+  screen_day: "how much time it was on each day there. The balance has moved",
   step: "the versions of the tables",
   tile: "new here",
   time_request: "nothing waits, and a yes is in the balance",
@@ -179,13 +184,50 @@ test("a family arrives with every point and second, and nothing from before can 
   assert.deepEqual(today.children.map(({ child }) => child.points), [20]);
   assert.ok(today.children[0].groups.some((group) => group.id === morning && group.items.length === 2));
 
+  // The way back: a parent enters in the app from before what is different here, also once this one has stopped.
+  const wall = await home.as("display", { scopes: ["today", "chores:complete"] });
+  assert.equal((await wall.post(`/today/chores/${cat}/complete`, { day: home.today(1) })).status, 200, "it waits for a parent");
+  const [ice] = (await later.get("/rewards")).body.rewards.filter(({ title }) => title === "Ice cream");
+  await later.made(`/children/${robin}/redemptions`, { rewardId: ice.id });
+  for (const startNow of [false, true]) assert.equal((await later.post(`/children/${robin}/screen-time/grant`, { minutes: 10, startNow })).status, 200);
+  const ash = await later.made("/children", { name: "Ash" });
+  await world.object("DIRECTORY", "directory", { Started: { household: home.household, started: false } });
+  const back = await home.as("adult");
+  assert.equal((await back.get("/children")).body.error.code, "not_started");
+  const same = { then: 0, now: 0 };
+  assert.deepEqual((await back.get("/household/since-switch")).body, {
+    firstDay: home.today(1),
+    children: [
+      {
+        id: robin, name: "Robin", isNew: false, running: true,
+        points: { then: 16, now: 16 }, ipadSeconds: { then: 90_001, now: 90_601 }, tvSeconds: { then: 59, now: 59 },
+        done: [
+          { day: home.today(2), title: "Return the books", kind: "chore", points: 2, paid: true },
+          { day: home.today(2), title: "Feed the cat", kind: "chore", points: 5, paid: true },
+          { day: home.today(1), title: "Feed the cat", kind: "chore", points: 5, paid: false },
+        ],
+        rewards: [{ title: "Ice cream", cost: 4 }],
+      },
+      { id: ash.id, name: "Ash", isNew: true, running: false, points: same, ipadSeconds: same, tvSeconds: same, done: [], rewards: [] },
+    ],
+  });
+
   const tables = await home.rows("SELECT json_quote(name) AS json FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name <> 'sqlite_sequence'");
   const all = await home.everything();
   assert.deepEqual(tables.filter((table) => !NOT_MOVED[table] && !(all[table]?.length > 0)), [], "a table that nobody thought of");
+
+  // A month later the parents' answers are thrown away. The chore with a date is still open in the app from before.
+  await home.rows("DELETE FROM finish WHERE decided IS NOT NULL");
+  const [first] = (await back.get("/household/since-switch")).body.children;
+  assert.deepEqual(first.done.map(({ title, points, paid }) => [title, points, paid]), [["Return the books", 2, true], ["Feed the cat", 5, true], ["Feed the cat", 5, false]]);
+  await home.pass(31 * 86_400);
+  const [month] = (await (await home.as("adult")).get("/household/since-switch")).body.children;
+  assert.deepEqual(month.done, [{ day: home.today(2), title: "Return the books", kind: "chore", points: 2, paid: true }]);
 });
 
 test("what doesn't add up leaves nothing", async () => {
   const home = await here("Willow House");
+  assert.equal((await (await home.as("adult")).get("/household/since-switch")).status, 404, "nothing to compare with");
   const empty = await home.everything();
   const whole = family(home);
   const [robin, wren] = home.children;

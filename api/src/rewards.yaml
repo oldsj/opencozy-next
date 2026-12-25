@@ -424,8 +424,10 @@ schemas:
         $ref: children.yaml#/schemas/ProfileColor
   RedemptionRow:
     type: object
-    description: A redemption as an adult sees it. approved is waiting to be given; fulfilled has been given.
-    required: [id, child, title, cost, status, requestedAt, refundedPoints, cancellable, version]
+    description: >-
+      A redemption as an adult sees it. approved is waiting to be given; fulfilled has been given.
+      30 days after it is over, only the `day` is left of its times.
+    required: [id, child, title, cost, status, refundedPoints, cancellable, version]
     properties:
       id:
         $ref: common.yaml#/schemas/Id
@@ -433,6 +435,7 @@ schemas:
         $ref: '#/schemas/RedemptionChild'
       title:
         type: string
+        description: A year after it is over only general words
       cost:
         type: integer
       status:
@@ -446,6 +449,10 @@ schemas:
       cancelledAt:
         type: string
         format: date-time
+      day:
+        type: string
+        format: date
+        description: The household's day of the last of these
       minutes:
         type: integer
         description: Screen time bought

@@ -5,8 +5,8 @@
 use jiff::Timestamp;
 use jiff::civil::Date;
 use rules::day::{
-    AllowedHours, HoursNow, OpenHours, TimeOfDay, Weekdays, Window, at, date_of, occurrence_id,
-    start_of, zone,
+    AllowedHours, HoursNow, OpenHours, TimeOfDay, Weekdays, Window, at, by_day, date_of,
+    occurrence_id, start_of, zone,
 };
 use rules::{Moment, Now};
 use uuid::Uuid;
@@ -117,6 +117,27 @@ fn hours_on_a_clock_change_day() {
         assert_eq!(hours.closes(opens, &zone), Some(closes));
         assert_eq!(hours.closes(closes + -1, &zone), Some(closes));
         assert_eq!(hours.closes(closes, &zone), None);
+    }
+}
+
+#[test]
+fn a_span_over_days_that_start_or_end_with_a_clock_change() {
+    // In Santiago September 6 starts at 01:00, and April 4 has its last hour twice.
+    for (from, to, days) in [
+        (
+            "2026-09-05T12:00:00-04:00",
+            "2026-09-07T12:00:00-03:00",
+            [("2026-09-05", 12), ("2026-09-06", 23), ("2026-09-07", 12)],
+        ),
+        (
+            "2026-04-04T12:00:00-03:00",
+            "2026-04-06T12:00:00-04:00",
+            [("2026-04-04", 13), ("2026-04-05", 24), ("2026-04-06", 12)],
+        ),
+    ] {
+        let days = days.map(|(day, hours)| (date(day), hours * 3600));
+        let found = by_day(moment(from), moment(to), &zone(SANTIAGO).unwrap());
+        assert_eq!(found, days);
     }
 }
 

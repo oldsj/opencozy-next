@@ -15,6 +15,7 @@ pub enum Operation {
     UpdateAdult,
     RemoveAdult,
     Logout,
+    LogoutOthers,
     GetMe,
     GetCalendar,
     GetCalendarEvent,
@@ -85,6 +86,7 @@ pub enum Operation {
     GetHousehold,
     UpdateHousehold,
     ExportHousehold,
+    GetSinceSwitch,
     GetWebFilter,
     SetWebFilter,
     GetInbox,
@@ -163,6 +165,7 @@ impl Operation {
         Self::UpdateAdult,
         Self::RemoveAdult,
         Self::Logout,
+        Self::LogoutOthers,
         Self::GetMe,
         Self::GetCalendar,
         Self::GetCalendarEvent,
@@ -233,6 +236,7 @@ impl Operation {
         Self::GetHousehold,
         Self::UpdateHousehold,
         Self::ExportHousehold,
+        Self::GetSinceSwitch,
         Self::GetWebFilter,
         Self::SetWebFilter,
         Self::GetInbox,
@@ -370,6 +374,19 @@ impl Operation {
                 recent_sign_in: false,
                 command: false,
                 recorded: false,
+                body_limit: 1,
+            },
+            Self::LogoutOthers => &Rule {
+                id: "logoutOthers",
+                method: "POST",
+                path: "/auth/logout-others",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
                 body_limit: 1,
             },
             Self::GetMe => &Rule {
@@ -1303,6 +1320,19 @@ impl Operation {
                 display_scopes: &[],
                 child: None,
                 recent_sign_in: true,
+                command: false,
+                recorded: false,
+                body_limit: 65536,
+            },
+            Self::GetSinceSwitch => &Rule {
+                id: "getSinceSwitch",
+                method: "GET",
+                path: "/household/since-switch",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
                 command: false,
                 recorded: false,
                 body_limit: 65536,
@@ -2302,9 +2332,17 @@ pub enum AdultsRead {
 /// `adults`, every other method.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdultsChange {
-    AddAdult { body: AdultEdit },
-    UpdateAdult { adult_id: Uuid, body: AdultEdit },
-    RemoveAdult { adult_id: Uuid },
+    AddAdult {
+        body: AdultEdit,
+    },
+    UpdateAdult {
+        adult_id: Uuid,
+        body: AdultEdit,
+    },
+    RemoveAdult {
+        adult_id: Uuid,
+        query: RemoveAdultQuery,
+    },
 }
 
 /// `auth`, GET.
@@ -2317,6 +2355,7 @@ pub enum AuthRead {
 #[derive(Clone, Debug, PartialEq)]
 pub enum AuthChange {
     Logout,
+    LogoutOthers,
 }
 
 /// `calendar`, GET.
@@ -2471,6 +2510,7 @@ pub enum DisplaysChange {
 pub enum HouseholdRead {
     GetHousehold,
     ExportHousehold,
+    GetSinceSwitch,
     GetStarted,
 }
 
@@ -2816,8 +2856,10 @@ pub fn read(
         }),
         Operation::RemoveAdult => Request::AdultsChange(AdultsChange::RemoveAdult {
             adult_id: parameters.read("adultId")?,
+            query: from_query(query, &[("withMade", Written::Flag)])?,
         }),
         Operation::Logout => Request::AuthChange(AuthChange::Logout),
+        Operation::LogoutOthers => Request::AuthChange(AuthChange::LogoutOthers),
         Operation::GetMe => Request::AuthRead(AuthRead::GetMe),
         Operation::GetCalendar => Request::CalendarRead(CalendarRead::GetCalendar {
             query: from_query(query, &[("from", Written::Text), ("to", Written::Text)])?,
@@ -3057,6 +3099,7 @@ pub fn read(
             body: from_body(body)?,
         }),
         Operation::ExportHousehold => Request::HouseholdRead(HouseholdRead::ExportHousehold),
+        Operation::GetSinceSwitch => Request::HouseholdRead(HouseholdRead::GetSinceSwitch),
         Operation::GetWebFilter => Request::ScreentimeRead(ScreentimeRead::GetWebFilter),
         Operation::SetWebFilter => Request::ScreentimeChange(ScreentimeChange::SetWebFilter {
             body: from_body(body)?,

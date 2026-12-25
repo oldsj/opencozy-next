@@ -143,6 +143,7 @@ fn pair(change: &Change, caller: &Caller, new: &NewDisplay) -> Result<Answer, Fa
     let new = New {
         kind: Kind::Display,
         adult: None,
+        maker: caller.adult,
         device: None,
         scopes: &scopes,
         children: None,
@@ -179,6 +180,7 @@ fn displays(look: &Look, only: Option<Uuid>) -> Result<Vec<Display>, Fault> {
     look.rows(
         // `json_patch` leaves out what is null.
         "SELECT json_patch('{}', json_object('id', id, 'name', name, 'scopes', json(scopes), 'viewId', view,
+            'madeBy', json((SELECT json_object('id', adult.id, 'name', adult.name) FROM adult WHERE adult.id = maker)),
             'createdAt', strftime('%FT%TZ', created, 'unixepoch'),
             'expiresAt', strftime('%FT%TZ', until, 'unixepoch'))) AS json
          FROM credential LEFT JOIN wall_view ON wall_view.wall = credential.id

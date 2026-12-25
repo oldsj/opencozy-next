@@ -10,6 +10,7 @@ mod credentials;
 pub mod devices;
 pub mod displays;
 mod export;
+mod google;
 mod house;
 mod import;
 mod inbox;
@@ -28,6 +29,8 @@ mod restore;
 mod rewards;
 mod screen_time;
 pub mod sessions;
+mod since_switch;
+mod thin;
 mod tiles;
 mod today;
 mod tvs;
@@ -48,7 +51,7 @@ use crate::{
 use api::{
     Found, Invalid, Operation, Parameters,
     access::{Kind, Refused, Rule},
-    requests::{Request as Wanted, TvsRead},
+    requests::{CalendarRead, Request as Wanted, TvsRead},
     types::DevicePairRequest,
 };
 use credentials::Caller;
@@ -72,6 +75,7 @@ const AREAS: &[Area] = &[
     ("credentials", credentials::STEPS),
     ("devices", devices::STEPS),
     ("displays", displays::STEPS),
+    ("google", google::STEPS),
     ("jobs", jobs::STEPS),
     ("learning", learning::STEPS),
     #[cfg(feature = "local")]
@@ -83,6 +87,8 @@ const AREAS: &[Area] = &[
     ("rewards", rewards::STEPS),
     ("screen_time", screen_time::STEPS),
     ("sessions", sessions::STEPS),
+    ("since_switch", since_switch::STEPS),
+    ("thin", thin::STEPS),
     ("tiles", tiles::STEPS),
     ("tvs", tvs::STEPS),
     ("views", views::STEPS),
@@ -121,6 +127,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
 fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
     match wanted {
         Wanted::AdultsChange(wanted) => adults::change(change, caller, wanted),
+        Wanted::AuthChange(wanted) => sessions::change_browsers(change, caller, wanted),
         Wanted::CalendarChange(wanted) => calendar::change(change, caller, wanted),
         Wanted::ChildrenChange(wanted) => people::change_children(change, caller, wanted),
         Wanted::ChoresChange(wanted) => chores::change(change, caller, wanted),
@@ -146,13 +153,6 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
 /// What the contract has and nobody has written yet: 501 `not_ready`. Whoever writes one takes its
 /// line out. The list is empty at the end of step 9 of the plan.
 pub const NOT_READY: &[Operation] = &[
-    // calendar
-    Operation::ConnectGoogle,
-    Operation::GoogleCallback,
-    Operation::ListGoogleConnections,
-    Operation::DisconnectGoogle,
-    Operation::ListGoogleCalendars,
-    Operation::FollowGoogleCalendar,
     // mcp
     Operation::CallMcp,
 ];
@@ -390,11 +390,15 @@ impl Household {
         if !credentials::signature_fits(&self.store, asked, self.at()?).await? {
             return Err(sign_in_first());
         }
-        if let Found::Operation(Operation::AddAdult | Operation::UpdateAdult, _) =
-            api::find(&asked.method, &asked.path)
-        {
-            let (operation, parameters, _) = self.admit(asked, &self.now()?)?;
-            adults::claim_for(self, &wanted(asked, operation, &parameters)?).await?;
+        match api::find(&asked.method, &asked.path) {
+            Found::Operation(Operation::AddAdult | Operation::UpdateAdult, _) => {
+                let (operation, parameters, _) = self.admit(asked, &self.now()?)?;
+                adults::claim_for(self, &wanted(asked, operation, &parameters)?).await?;
+            }
+            Found::Operation(Operation::GoogleCallback | Operation::ListGoogleCalendars, _) => {
+                return google::answer(self, asked).await;
+            }
+            _ => {}
         }
         // From here to the end of `decide` nothing waits, so nothing else happens in this household
         // between the check and the change. Whoever was in before `claim` can be out by now.
@@ -445,6 +449,10 @@ impl Household {
                 }),
             // That the house asked is noted.
             ("GET", Wanted::TvsRead(TvsRead::TvAllowances)) => self.change(&now, house::allowances),
+            // Whether Google is set up is in the settings.
+            ("GET", Wanted::CalendarRead(CalendarRead::ListGoogleConnections)) => {
+                self.change(&now, google::list)
+            }
             ("GET", wanted) => read(&look, &caller, wanted),
             (_, wanted) => self.change(&now, |work| change(work, &caller, wanted)),
         }

@@ -76,6 +76,8 @@ pub enum What {
     BackupFailed,
     /// The operator added this parent.
     ParentAdded(Uuid),
+    /// Google doesn't let us read the calendars of this account any more.
+    GoogleRefused(Uuid),
 }
 
 /// A notification on its way: the key of its job.
@@ -163,6 +165,11 @@ fn words(what: Option<What>) -> Words {
             "A parent was added",
             "Whoever runs OpenCozy for you did this. If you don’t know about it, ask them.",
             format!("parent/{parent}"),
+        ),
+        Some(What::GoogleRefused(account)) => notice(
+            "Google wants you to sign in again",
+            "Until then its calendars don’t update. Open Calendars in OpenCozy.",
+            format!("google/{account}"),
         ),
     }
 }

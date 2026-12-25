@@ -760,6 +760,13 @@ pub struct Credential {
     pub expires_at: Option<Timestamp>,
     pub id: Uuid,
     pub kind: CredentialKind,
+    #[serde(
+        rename = "madeBy",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub made_by: Option<Maker>,
     pub name: String,
     pub scopes: Vec<String>,
 }
@@ -862,6 +869,13 @@ pub struct Device {
         skip_serializing_if = "Option::is_none"
     )]
     pub last_seen_at: Option<Timestamp>,
+    #[serde(
+        rename = "madeBy",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub made_by: Option<Maker>,
     pub name: String,
     #[serde(rename = "pairedAt")]
     pub paired_at: Timestamp,
@@ -1028,6 +1042,13 @@ pub struct Display {
     #[serde(rename = "expiresAt")]
     pub expires_at: Timestamp,
     pub id: Uuid,
+    #[serde(
+        rename = "madeBy",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub made_by: Option<Maker>,
     pub name: String,
     pub scopes: Vec<DisplayScope>,
     /// The view it shows; missing for the standard wall
@@ -1121,6 +1142,24 @@ pub enum DisplayTvSessionWatcher {
     Parents,
     #[serde(rename = "child")]
     Child,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DoneHere {
+    pub day: Date,
+    pub kind: DoneHereKind,
+    /// False while it waits for a parent
+    pub paid: bool,
+    pub points: i64,
+    pub title: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DoneHereKind {
+    #[serde(rename = "chore")]
+    Chore,
+    #[serde(rename = "routine")]
+    Routine,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1447,9 +1486,15 @@ pub struct History {
     pub entries: Vec<HistoryEntry>,
 }
 
+/// Until it is 30 days old it has `at`, and from then on only the `day`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HistoryEntry {
-    pub at: Timestamp,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub at: Option<Timestamp>,
     /// The adult who decided it, by name
     #[serde(
         default,
@@ -1457,6 +1502,13 @@ pub struct HistoryEntry {
         skip_serializing_if = "Option::is_none"
     )]
     pub by: Option<String>,
+    /// The household's day it was on
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub day: Option<Date>,
     /// The device it happened on, by name
     #[serde(
         default,
@@ -1488,6 +1540,7 @@ pub struct HistoryEntry {
         skip_serializing_if = "Option::is_none"
     )]
     pub reverses: Option<Uuid>,
+    /// After a year only general words, and no reason
     pub title: String,
 }
 
@@ -1998,6 +2051,13 @@ pub struct ListRedemptionsQuery {
         skip_serializing_if = "Option::is_none"
     )]
     pub status: Option<RedemptionStatus>,
+}
+
+/// The parent who paired or made it, also one who was removed. Missing when nobody noted it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Maker {
+    pub id: Uuid,
+    pub name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2791,7 +2851,7 @@ pub struct RedemptionChild {
     pub name: String,
 }
 
-/// A redemption as an adult sees it. approved is waiting to be given; fulfilled has been given.
+/// A redemption as an adult sees it. approved is waiting to be given; fulfilled has been given. 30 days after it is over, only the `day` is left of its times.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct RedemptionRow {
@@ -2806,6 +2866,13 @@ pub struct RedemptionRow {
     pub cancelled_at: Option<Timestamp>,
     pub child: RedemptionChild,
     pub cost: i64,
+    /// The household's day of the last of these
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub day: Option<Date>,
     #[serde(
         rename = "fulfilledAt",
         default,
@@ -2824,8 +2891,13 @@ pub struct RedemptionRow {
     /// Points given back (a rejection or a cancellation)
     #[serde(rename = "refundedPoints")]
     pub refunded_points: i64,
-    #[serde(rename = "requestedAt")]
-    pub requested_at: Timestamp,
+    #[serde(
+        rename = "requestedAt",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub requested_at: Option<Timestamp>,
     pub status: RedemptionStatus,
     /// For screen time, which screen
     #[serde(
@@ -2834,6 +2906,7 @@ pub struct RedemptionRow {
         skip_serializing_if = "Option::is_none"
     )]
     pub target: Option<Target>,
+    /// A year after it is over only general words
     pub title: String,
     /// iPad time used so far, rounded up
     #[serde(
@@ -2888,6 +2961,13 @@ impl Limits for RejectInboxItemBody {
         }
         Ok(())
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RemoveAdultQuery {
+    /// Also remove the wall displays, children's devices and keys that they paired or made (`madeBy`)
+    #[serde(rename = "withMade", default)]
+    pub with_made: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -3233,6 +3313,41 @@ pub struct SetPushMuteBody {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SinceSwitch {
+    /// Without those who were archived and have the same as before
+    pub children: Vec<SinceSwitchChild>,
+    /// The first household day that counts here
+    #[serde(rename = "firstDay")]
+    pub first_day: Date,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SinceSwitchChild {
+    /// Chores and routines finished here, the newest day first: of the last seven days, and those with a date of their own however old they are, because they are still open in the app from before
+    pub done: Vec<DoneHere>,
+    pub id: Uuid,
+    #[serde(rename = "ipadSeconds")]
+    pub ipad_seconds: ThenAndNow,
+    /// Added here, so the app from before doesn't know them
+    #[serde(rename = "isNew")]
+    pub is_new: bool,
+    pub name: String,
+    pub points: ThenAndNow,
+    /// Rewards that were paid for here and not handed over yet
+    pub rewards: Vec<SinceSwitchChildRewardsItem>,
+    /// iPad or TV time runs right now, so the numbers still change
+    pub running: bool,
+    #[serde(rename = "tvSeconds")]
+    pub tv_seconds: ThenAndNow,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SinceSwitchChildRewardsItem {
+    pub cost: i64,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Spend {
     /// Allowed hours cut it short; the rest stays banked
     pub clipped: bool,
@@ -3304,6 +3419,13 @@ pub enum Target {
     Ipad,
     #[serde(rename = "tv")]
     Tv,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ThenAndNow {
+    pub now: i64,
+    /// What they brought along
+    pub then: i64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

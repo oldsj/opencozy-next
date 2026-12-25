@@ -397,7 +397,7 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
         open={form !== null}
         onClose={close}
         title={form?.id ? `Edit ${form.name}` : form?.key === undefined ? 'Add a calendar link' : 'Add a calendar from home'}
-        description={form?.id ? undefined : form?.key === undefined ? 'Paste the private address from the calendar’s sharing settings.' : 'For a calendar only your home can read, such as iCloud. Something there sends its titles and times, with a key of its own from Connections.'}
+        description={form?.id ? undefined : form?.key === undefined ? 'Paste the private address from the calendar’s sharing settings. Events marked private there show as “Busy”.' : 'For a calendar only your home can read, such as iCloud. Something there sends its titles and times, with a key of its own from Connections.'}
         footer={
           <>
             {form?.id && (

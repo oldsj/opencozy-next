@@ -104,7 +104,110 @@ export:
       default:
         $ref: common.yaml#/responses/Error
 
+sinceSwitch:
+  get:
+    operationId: getSinceSwitch
+    summary: What has changed since the family moved to this server
+    description: >
+      For the way back to the app from before: what each child brought along, what they have now, and what
+      was done here. A parent enters that there by hand, so nothing is lost or paid twice. It answers also
+      while the household hasn't started, because that is when it is needed. 404 for a family that never moved.
+    tags: [household]
+    x-actors: [adult]
+    responses:
+      '200':
+        description: Every child, the oldest first
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/SinceSwitch'
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '404':
+        $ref: common.yaml#/responses/NotFound
+      default:
+        $ref: common.yaml#/responses/Error
+
 schemas:
+  SinceSwitch:
+    type: object
+    required: [firstDay, children]
+    properties:
+      firstDay:
+        type: string
+        format: date
+        description: The first household day that counts here
+      children:
+        type: array
+        description: Without those who were archived and have the same as before
+        items:
+          $ref: '#/schemas/SinceSwitchChild'
+  SinceSwitchChild:
+    type: object
+    required: [id, name, isNew, running, points, ipadSeconds, tvSeconds, done, rewards]
+    properties:
+      id:
+        $ref: common.yaml#/schemas/Id
+      name:
+        type: string
+      isNew:
+        type: boolean
+        description: Added here, so the app from before doesn't know them
+      running:
+        type: boolean
+        description: iPad or TV time runs right now, so the numbers still change
+      points:
+        $ref: '#/schemas/ThenAndNow'
+      ipadSeconds:
+        $ref: '#/schemas/ThenAndNow'
+      tvSeconds:
+        $ref: '#/schemas/ThenAndNow'
+      done:
+        type: array
+        description: >
+          Chores and routines finished here, the newest day first: of the last seven days, and those with a
+          date of their own however old they are, because they are still open in the app from before
+        items:
+          $ref: '#/schemas/DoneHere'
+      rewards:
+        type: array
+        description: Rewards that were paid for here and not handed over yet
+        items:
+          type: object
+          required: [title, cost]
+          properties:
+            title:
+              type: string
+            cost:
+              type: integer
+  ThenAndNow:
+    type: object
+    required: [then, now]
+    properties:
+      then:
+        type: integer
+        description: What they brought along
+      now:
+        type: integer
+  DoneHere:
+    type: object
+    required: [day, title, kind, points, paid]
+    properties:
+      day:
+        type: string
+        format: date
+      title:
+        type: string
+      kind:
+        type: string
+        enum: [chore, routine]
+      points:
+        type: integer
+      paid:
+        type: boolean
+        description: False while it waits for a parent
   Household:
     type: object
     required: [id, name, timeZone, version]

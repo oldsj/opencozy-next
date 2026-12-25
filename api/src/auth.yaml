@@ -20,6 +20,28 @@ logout:
         $ref: common.yaml#/responses/Forbidden
       default:
         $ref: common.yaml#/responses/Error
+logoutOthers:
+  post:
+    operationId: logoutOthers
+    summary: Sign out everywhere else
+    description: |
+      Ends all other browser sessions of this adult, and their live connections. This one stays, and so do
+      their phones, which have a list of their own (`GET /phones`).
+    tags: [auth]
+    x-actors: [adult]
+    x-command: true
+    x-body-limit: 1
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    responses:
+      '204':
+        description: Signed out there (also when there was no other session)
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      default:
+        $ref: common.yaml#/responses/Error
 me:
   get:
     operationId: getMe

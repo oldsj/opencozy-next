@@ -95,6 +95,8 @@ tags:
 paths:
   /auth/logout:
     $ref: auth.yaml#/logout
+  /auth/logout-others:
+    $ref: auth.yaml#/logoutOthers
   /auth/me:
     $ref: auth.yaml#/me
   /started:
@@ -103,6 +105,8 @@ paths:
     $ref: household.yaml#/household
   /household/export:
     $ref: household.yaml#/export
+  /household/since-switch:
+    $ref: household.yaml#/sinceSwitch
   /adults:
     $ref: adults.yaml#/adults
   /adults/{adultId}:
