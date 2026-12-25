@@ -962,7 +962,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel an approved reward, or the unused rest of given screen time, and give the points back
-         * @description iPad time refunds the unused share of its cost, rounded down: 409 `already_used` when none is left, `no_credit` when OpenCozy has no record of the time (so it can't tell how much was used).
+         * @description iPad time refunds the unused share of its cost, rounded down: 409 `already_used` when none is left, `no_credit` when OpenCozy has no record of the time (so it can't tell how much was used), `waiting_for_ipad` while a parent wants some of it back and the iPad hasn't locked yet.
          */
         post: operations["cancelRedemption"];
         delete?: never;
@@ -1033,7 +1033,7 @@ export interface paths {
         put?: never;
         /**
          * Answer a child's "Ask for more time"
-         * @description 30 minutes, an hour, all day (until the end of today's allowed hours, or midnight), or no. A yes is given at once, after anything already queued and regardless of allowed hours. Only for `time_request` items: 422 `not_a_time_request` otherwise. Approving a time request without a choice is 422 `choice_required`; rejecting it is "no". 409 `already_decided`, or `already_until` when "all day" would add nothing.
+         * @description 30 minutes, an hour, all day (until the end of today's allowed hours, or midnight), or no. A yes is given at once, after anything already queued and regardless of allowed hours. Only for `time_request` items: 422 `not_a_time_request` otherwise. Approving a time request without a choice is 422 `choice_required`; rejecting it is "no". 409 `already_decided`, `already_until` when "all day" would add nothing, or `waiting_for_ipad` while time that a parent ended waits for the iPad.
          */
         post: operations["answerInboxItem"];
         delete?: never;
@@ -1073,7 +1073,7 @@ export interface paths {
         put?: never;
         /**
          * Start some of the child's banked time
-         * @description Spends up to `minutes` (what is left, when less), starting when the child's queue ends. On the child's own device it must be within their allowed hours and stops at their end (`clipped`), the rest staying banked. 409 `nothing_banked`, `outside_hours` or `hours_full`, with a message to show the child.
+         * @description Spends up to `minutes` (what is left, when less), starting when the child's queue ends. On the child's own device it must be within their allowed hours and stops at their end (`clipped`), the rest staying banked. 409 `nothing_banked`, `outside_hours`, `hours_full` or `waiting_for_ipad`, with a message to show the child.
          */
         post: operations["spendScreenTime"];
         delete?: never;
@@ -1093,7 +1093,7 @@ export interface paths {
         put?: never;
         /**
          * Give a child screen time
-         * @description Banks `minutes` for the child, free. With `startNow` (iPad only) it is also started at once, after anything already queued and regardless of allowed hours. TV time (`target: tv`) is added to the child's TV time, spent when they watch a TV; `startNow` is 422 with it.
+         * @description Banks `minutes` for the child, free. With `startNow` (iPad only) it is also started at once, after anything already queued and regardless of allowed hours. TV time (`target: tv`) is added to the child's TV time, spent when they watch a TV; `startNow` is 422 with it. 409 `waiting_for_ipad` for `startNow` while time that a parent ended waits for the iPad.
          */
         post: operations["grantScreenTime"];
         delete?: never;
@@ -1133,7 +1133,7 @@ export interface paths {
         put?: never;
         /**
          * Take back the unused rest of a parent's grant or "yes"
-         * @description The credit keeps what was already spent; the rest leaves the child's bank. Time already started or queued isn't touched (end it with `end`). A reward's time is taken back by cancelling the reward, which refunds its points: 409 `cancel_the_reward`. 409 `nothing_left` when it is all used.
+         * @description The credit keeps what was already spent; the rest leaves the child's bank. Time already started or queued isn't touched (end it with `end`). A reward's time is taken back by cancelling the reward, which refunds its points: 409 `cancel_the_reward`. 409 `nothing_left` when it is all used, `waiting_for_ipad` while some of it may still come back.
          */
         post: operations["forfeitScreenTimeCredit"];
         delete?: never;
@@ -6342,6 +6342,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             413: components["responses"]["TooLarge"];
             422: components["responses"]["UnprocessableEntity"];
             default: components["responses"]["Error"];

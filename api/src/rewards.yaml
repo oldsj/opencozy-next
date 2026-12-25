@@ -276,7 +276,7 @@ cancel:
     description: >
       iPad time refunds the unused share of its cost, rounded down: 409 `already_used` when none is
       left, `no_credit` when OpenCozy has no record of the time (so it can't tell how much was
-      used).
+      used), `waiting_for_ipad` while a parent wants some of it back and the iPad hasn't locked yet.
     tags: [rewards]
     x-actors: [adult]
     x-command: true
