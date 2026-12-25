@@ -47,8 +47,8 @@ spend:
     description: >
       Spends up to `minutes` (what is left, when less), starting when the child's queue ends. On
       the child's own device it must be within their allowed hours and stops at their end
-      (`clipped`), the rest staying banked. 409 `nothing_banked`, `outside_hours` or
-      `hours_full`, with a message to show the child.
+      (`clipped`), the rest staying banked. 409 `nothing_banked`, `outside_hours`,
+      `hours_full` or `waiting_for_ipad`, with a message to show the child.
     tags: [screentime]
     x-actors: [adult, phone, device, device-web]
     x-child-param: childId
@@ -98,6 +98,7 @@ grant:
       Banks `minutes` for the child, free. With `startNow` (iPad only) it is also started at
       once, after anything already queued and regardless of allowed hours. TV time (`target: tv`)
       is added to the child's TV time, spent when they watch a TV; `startNow` is 422 with it.
+      409 `waiting_for_ipad` for `startNow` while time that a parent ended waits for the iPad.
     tags: [screentime]
     x-actors: [adult, phone, assistant]
     x-scopes: [screentime:grant]
@@ -139,6 +140,8 @@ grant:
         $ref: common.yaml#/responses/Forbidden
       '404':
         $ref: common.yaml#/responses/NotFound
+      '409':
+        $ref: common.yaml#/responses/Conflict
       '413':
         $ref: common.yaml#/responses/TooLarge
       '422':
@@ -421,7 +424,7 @@ forfeit:
       The credit keeps what was already spent; the rest leaves the child's bank. Time already
       started or queued isn't touched (end it with `end`). A reward's time is taken back by
       cancelling the reward, which refunds its points: 409 `cancel_the_reward`. 409
-      `nothing_left` when it is all used.
+      `nothing_left` when it is all used, `waiting_for_ipad` while some of it may still come back.
     tags: [screentime]
     x-actors: [adult, phone]
     x-child-param: childId

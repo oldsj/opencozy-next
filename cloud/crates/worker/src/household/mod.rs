@@ -18,6 +18,7 @@ mod points;
 mod push;
 mod restore;
 mod rewards;
+mod screen_time;
 pub mod sessions;
 mod tiles;
 mod today;
@@ -35,7 +36,7 @@ use crate::{
 };
 use api::{
     Found, Invalid, Operation, Parameters,
-    access::{Refused, Rule},
+    access::{Kind, Refused, Rule},
     requests::Request as Wanted,
     types::DevicePairRequest,
 };
@@ -65,6 +66,7 @@ const AREAS: &[Area] = &[
     ("points", points::STEPS),
     ("push", push::STEPS),
     ("rewards", rewards::STEPS),
+    ("screen_time", screen_time::STEPS),
     ("sessions", sessions::STEPS),
     ("tiles", tiles::STEPS),
     ("views", views::STEPS),
@@ -85,6 +87,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
         Wanted::PhonesRead(wanted) => sessions::read(look, caller, wanted),
         Wanted::PointsRead(wanted) => points::read(look, caller, wanted),
         Wanted::RewardsRead(wanted) => rewards::read(look, caller, wanted),
+        Wanted::ScreentimeRead(wanted) => screen_time::read(look, caller, wanted),
         Wanted::TilesRead(wanted) => tiles::read(look, caller, wanted),
         Wanted::TodayRead(wanted) => today::read(look, caller, wanted),
         Wanted::ViewsRead(wanted) => views::read(look, caller, wanted),
@@ -105,6 +108,7 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
         Wanted::PhonesChange(wanted) => sessions::change(change, caller, wanted),
         Wanted::PointsChange(wanted) => points::change(change, caller, wanted),
         Wanted::RewardsChange(wanted) => rewards::change(change, caller, wanted),
+        Wanted::ScreentimeChange(wanted) => screen_time::change(change, caller, wanted),
         Wanted::TilesChange(wanted) => tiles::change(change, caller, wanted),
         Wanted::TodayChange(wanted) => today::change(change, caller, wanted),
         Wanted::ViewsChange(wanted) => views::change(change, caller, wanted),
@@ -150,15 +154,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::GetRecipe,
     Operation::UpdateRecipe,
     // screentime
-    Operation::GetScreenTime,
-    Operation::SpendScreenTime,
-    Operation::GrantScreenTime,
-    Operation::EndScreenTime,
-    Operation::ForfeitScreenTimeCredit,
-    Operation::SetAllowedHours,
-    Operation::AskForTime,
-    Operation::RecordScreenTimeEvents,
-    Operation::ConfirmScreenTimeLocked,
     Operation::GetWebFilter,
     Operation::SetWebFilter,
     Operation::GetGamesAllowances,
@@ -449,9 +444,13 @@ impl Household {
         if rule.command {
             return commands::once(self, &now, &caller, asked, rule, wanted);
         }
-        match asked.method.as_str() {
-            "GET" => read(&look, &caller, wanted),
-            _ => self.change(&now, |work| change(work, &caller, wanted)),
+        match (asked.method.as_str(), wanted) {
+            ("GET", Wanted::ScreentimeRead(wanted)) if caller.kind == Kind::Device => self
+                .change(&now, |work| {
+                    screen_time::read_as_device(work, &caller, wanted)
+                }),
+            ("GET", wanted) => read(&look, &caller, wanted),
+            (_, wanted) => self.change(&now, |work| change(work, &caller, wanted)),
         }
     }
 }

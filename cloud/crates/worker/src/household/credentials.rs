@@ -9,7 +9,7 @@ use super::{
 use crate::{
     directory::{self, Door},
     door::{self, Shown, Signed},
-    fault::Fault,
+    fault::{Fault, must},
     objects,
     runtime::{self, object, subtle},
     store::Store,
@@ -100,6 +100,15 @@ impl Caller {
         self.children
             .as_ref()
             .is_none_or(|children| children.contains(&child))
+    }
+
+    /// The one child of a device or of the page on it.
+    pub fn child(&self) -> Result<Uuid, Fault> {
+        must(
+            self.children
+                .as_ref()
+                .and_then(|children| children.first().copied()),
+        )
     }
 
     /// Who gets the recorded answer to a command. A child's page has a new session every day, and may

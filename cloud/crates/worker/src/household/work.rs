@@ -27,7 +27,7 @@ impl<'a> Look<'a> {
 
     /// The time as the contract writes it.
     pub fn time(&self) -> Result<jiff::Timestamp, Fault> {
-        must(jiff::Timestamp::from_second(self.now.at.0).ok())
+        timestamp(self.now.at)
     }
 
     /// The rows of one SELECT, each as one JSON text named `json` (`Store::rows`).
@@ -44,6 +44,11 @@ impl<'a> Look<'a> {
     pub fn one<T: DeserializeOwned>(&self, sql: &str, values: Value) -> Result<Option<T>, Fault> {
         Ok(self.rows(sql, values)?.pop())
     }
+}
+
+/// A moment as the contract writes it.
+pub fn timestamp(at: Moment) -> Result<jiff::Timestamp, Fault> {
+    must(jiff::Timestamp::from_second(at.0).ok())
 }
 
 /// One change. All of it is stored, together with the recorded answer, or nothing is.
