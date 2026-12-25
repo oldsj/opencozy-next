@@ -80,6 +80,8 @@ tags:
     description: Parent phones (the iOS parent app) and their pushes
   - name: tvs
     description: The TV gate - TVs, sessions, "Who's watching?", open hours, the router and Home Assistant
+  - name: tiles
+    description: Home tiles - values the house sends, such as a temperature, only to show
   - name: views
     description: Dashboard views - which cards a wall display shows, in what order
   - name: mcp
@@ -229,6 +231,8 @@ paths:
     $ref: calendar.yaml#/eventChildren
   /calendars:
     $ref: calendar.yaml#/calendars
+  /calendars/house:
+    $ref: calendar.yaml#/houseCalendars
   /calendars/{calendarId}:
     $ref: calendar.yaml#/calendarSource
   /calendar/google/connect:
@@ -241,6 +245,14 @@ paths:
     $ref: google.yaml#/connection
   /calendar/google/connections/{connectionId}/calendars:
     $ref: google.yaml#/connectionCalendars
+  /home/tiles:
+    $ref: tiles.yaml#/tiles
+  /home/tiles/{tileId}:
+    $ref: tiles.yaml#/tile
+  /house/tiles:
+    $ref: tiles.yaml#/houseTiles
+  /house/calendar:
+    $ref: calendar.yaml#/houseEvents
   /learning/rules:
     $ref: learning.yaml#/rules
   /learning/rules/{ruleId}:

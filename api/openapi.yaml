@@ -80,6 +80,8 @@ tags:
     description: Parent phones (the iOS parent app) and their pushes
   - name: tvs
     description: The TV gate - TVs, sessions, "Who's watching?", open hours, the router and Home Assistant
+  - name: tiles
+    description: Home tiles - values the house sends, such as a temperature, only to show
   - name: views
     description: Dashboard views - which cards a wall display shows, in what order
   - name: mcp
@@ -3395,7 +3397,7 @@ paths:
         message is `{"topic": "...", "childId": "..."}` (childId when the change is about one
         child), or `{"topic": "resync"}` when the server may have missed changes and the client
         should refetch everything. Messages carry no names or values. Topics: resync, household,
-        children, credentials, today, tv, calendar, meals, dashboard, views (a view, or which one a display
+        children, credentials, today, tv, calendar, meals, home (a home tile), views (a view, or which one a display
         shows, changed; every display gets it).
 
         A cookie-authenticated upgrade must carry an Origin equal to the app's own origin; the
@@ -3936,6 +3938,54 @@ paths:
           $ref: '#/components/responses/UnprocessableEntity'
         default:
           $ref: '#/components/responses/Error'
+  /calendars/house:
+    post:
+      operationId: addHouseCalendar
+      summary: Allow the house to send one calendar, such as an iCloud one
+      description: |
+        For calendars that only something in the house can read. It stays empty until the house sends
+        events for `key` (replaceHouseEvents); the house can't add a calendar itself. 409
+        `calendar_exists` when another one has that key; 422 `too_many_calendars` past 50.
+      tags:
+        - calendar
+      x-actors:
+        - adult
+      x-command: true
+      x-body-limit: 1024
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewHouseCalendar'
+            example:
+              name: Family
+              key: family
+              color: teal
+              showOnDisplay: true
+      responses:
+        '201':
+          description: Added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalendarSource'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        default:
+          $ref: '#/components/responses/Error'
   /calendars/{calendarId}:
     parameters:
       - name: calendarId
@@ -4252,6 +4302,274 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        default:
+          $ref: '#/components/responses/Error'
+  /home/tiles:
+    get:
+      operationId: listHomeTiles
+      summary: The home tiles a parent allowed, each with its last value
+      description: |
+        In the order they were added. Values are only for showing: nothing here, or anywhere in this API,
+        switches anything in the house.
+      tags:
+        - tiles
+      x-actors:
+        - adult
+        - display
+      x-display-scopes:
+        - home
+      responses:
+        '200':
+          description: The tiles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HomeTiles'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: allowHomeTile
+      summary: Allow the house to send one value, and show it
+      description: |
+        Only an adult adds a tile; the house can't, and can't ask to. 409 `key_taken` when another tile has
+        that key; 422 `too_many_tiles` past 24.
+      tags:
+        - tiles
+      x-actors:
+        - adult
+      x-command: true
+      x-body-limit: 1024
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewHomeTile'
+            example:
+              key: kitchen-temperature
+              label: Kitchen
+              kind: fahrenheit
+      responses:
+        '201':
+          description: Allowed; it has no value until the house sends one
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HomeTile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        default:
+          $ref: '#/components/responses/Error'
+  /home/tiles/{tileId}:
+    parameters:
+      - name: tileId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+    put:
+      operationId: updateHomeTile
+      summary: Change a tile
+      description: |
+        A new `key` or `kind` also forgets the value, because it was something else's. 409 `key_taken`, or
+        `version_conflict` when the tile changed since `expectedVersion`: fetch it again.
+      tags:
+        - tiles
+      x-actors:
+        - adult
+      x-command: true
+      x-body-limit: 1024
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HomeTileEdit'
+            example:
+              key: back-door
+              label: Back door
+              kind: door
+              expectedVersion: 1
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HomeTile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: removeHomeTile
+      summary: Remove a tile with its value; what the house sends for it is dropped from now on
+      tags:
+        - tiles
+      x-actors:
+        - adult
+      x-command: true
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        default:
+          $ref: '#/components/responses/Error'
+  /house/tiles:
+    post:
+      operationId: reportHomeTiles
+      summary: The house sends the current values of allowed tiles
+      description: |
+        Send when something changes, and everything at least every 10 minutes: a value counts as old 30
+        minutes after it came, by the server's clock. Leave out what can't be read right now, so that its
+        age shows. Only the last value is kept.
+
+        A key no tile has, or a value that doesn't fit its tile's kind, is dropped and named in `ignored`;
+        the rest counts. Nothing about a dropped one is stored or logged, and it never makes a tile. The
+        answer says nothing else, so this scope can't read the household. Send a new UUID as the
+        Idempotency-Key each time. The same key twice in one request is 422 `repeated_key`.
+      tags:
+        - tiles
+      x-actors:
+        - service
+      x-scopes:
+        - home:report
+      x-command: true
+      x-body-limit: 4096
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HomeTileReport'
+            example:
+              values:
+                - key: kitchen-temperature
+                  value: '70.5'
+                - key: back-door
+                  value: closed
+      responses:
+        '200':
+          description: Taken
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HomeTileReportResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        default:
+          $ref: '#/components/responses/Error'
+  /house/calendar:
+    post:
+      operationId: replaceHouseEvents
+      summary: The house sends every event of one calendar for a span of days
+      description: |
+        Replaces what that calendar has on the household days [`from`, `to`): events that touch those days
+        and aren't sent again are gone. Two empty lists mean there is nothing on. Events on later days
+        stay; those that ended before yesterday are deleted. All of it counts, or nothing.
+
+        Send titles and times only, for the days shown, at least once an hour: the calendar counts as out
+        of date 3 hours after the last call, by the server's clock.
+
+        Only a calendar added with addHouseCalendar can be written: any other `calendar` is 404
+        `unknown_calendar`, the same whether or not it exists. 422 `invalid_span` when `from` is before
+        yesterday, `to` isn't after `from`, or it is more than 42 days; 422 `invalid_event` for an event
+        that doesn't touch the span, ends before it starts, or has the uid and start of another. Send a
+        new UUID as the Idempotency-Key each time.
+      tags:
+        - calendar
+      x-actors:
+        - service
+      x-scopes:
+        - calendar:report
+      x-command: true
+      x-body-limit: 262144
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HouseEvents'
+            example:
+              calendar: family
+              from: '2026-12-24'
+              to: '2027-01-07'
+              timed:
+                - uid: a1f0c2
+                  title: Swimming
+                  start: '2026-12-26T16:00:00-05:00'
+                  end: '2026-12-26T17:00:00-05:00'
+              allDay:
+                - uid: b7d3e9
+                  title: Winter break
+                  start: '2026-12-24'
+                  end: '2027-01-02'
+      responses:
+        '204':
+          description: Replaced
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -5659,7 +5977,7 @@ components:
         - tv
         - calendar
         - meals
-        - dashboard
+        - home
     Display:
       type: object
       required:
@@ -5705,6 +6023,7 @@ components:
         - tvs
         - calendar
         - meals
+        - home
     CardSize:
       type: string
       description: The whole width or half of it. Two halves in a row sit side by side. `today` is always shown full.
@@ -7627,6 +7946,17 @@ components:
           type: string
         color:
           $ref: '#/components/schemas/ProfileColor'
+    OutdatedCalendar:
+      type: object
+      required:
+        - calendar
+      properties:
+        calendar:
+          $ref: '#/components/schemas/CalendarRef'
+        lastSyncAt:
+          type: string
+          format: date-time
+          description: When its events were last brought up to date; missing when never
     CalendarEvent:
       type: object
       required:
@@ -7671,7 +8001,14 @@ components:
       type: object
       required:
         - events
+        - outdated
       properties:
+        outdated:
+          type: array
+          description: Calendars whose events may be old, to say so beside them. No update for 3 hours.
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/OutdatedCalendar'
         events:
           type: array
           items:
@@ -7739,6 +8076,7 @@ components:
             - occurrence
     CalendarErrorCode:
       type: string
+      description: '`house_silent`: the house sent nothing for 3 hours (its calendars only)'
       enum:
         - timeout
         - not_found
@@ -7748,6 +8086,13 @@ components:
         - too_many_events
         - rate_limited
         - token_expired
+        - house_silent
+    HouseKey:
+      type: string
+      description: The name that a parent and whatever sends it from the house agreed on
+      minLength: 1
+      maxLength: 64
+      pattern: ^[a-z0-9][a-z0-9_.-]*$
     CalendarSource:
       type: object
       required:
@@ -7765,10 +8110,11 @@ components:
           type: string
         provider:
           type: string
+          description: '`house`: sent by something in the house (replaceHouseEvents)'
           enum:
             - ics
             - google
-            - icloud
+            - house
         color:
           $ref: '#/components/schemas/ProfileColor'
         showOnDisplay:
@@ -7787,6 +8133,9 @@ components:
         googleConnectionId:
           $ref: '#/components/schemas/Id'
           description: For a Google calendar, the account it is followed through
+        houseKey:
+          $ref: '#/components/schemas/HouseKey'
+          description: For a calendar the house sends, the name it sends it under
         version:
           type: integer
     CalendarList:
@@ -7819,6 +8168,23 @@ components:
           minLength: 1
           maxLength: 2048
           description: https, http or webcal
+        color:
+          $ref: '#/components/schemas/ProfileColor'
+        showOnDisplay:
+          type: boolean
+    NewHouseCalendar:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - key
+        - color
+        - showOnDisplay
+      properties:
+        name:
+          $ref: '#/components/schemas/CalendarName'
+        key:
+          $ref: '#/components/schemas/HouseKey'
         color:
           $ref: '#/components/schemas/ProfileColor'
         showOnDisplay:
@@ -7929,6 +8295,208 @@ components:
           $ref: '#/components/schemas/ProfileColor'
         showOnDisplay:
           type: boolean
+    HomeTileKind:
+      type: string
+      description: |
+        What a tile shows, and the only values it takes: `celsius` and `fahrenheit` a number with at most
+        one decimal, `humidity` 0 to 100 (percent), `door` (or a window) `open` or `closed`, `appliance`
+        `on` or `off`. There is no kind for a camera, a lock or who is home, on purpose.
+      enum:
+        - celsius
+        - fahrenheit
+        - humidity
+        - door
+        - appliance
+    HomeTileValue:
+      type: string
+      maxLength: 6
+      pattern: ^(-?[0-9]{1,3}([.][0-9])?|open|closed|on|off)$
+    HomeTile:
+      type: object
+      required:
+        - id
+        - key
+        - label
+        - kind
+        - version
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        key:
+          $ref: '#/components/schemas/HouseKey'
+        label:
+          type: string
+        kind:
+          $ref: '#/components/schemas/HomeTileKind'
+        value:
+          $ref: '#/components/schemas/HomeTileValue'
+          description: The last one the house sent; missing until it has, together with `at` and `oldAt`
+        at:
+          type: string
+          format: date-time
+          description: When it came
+        oldAt:
+          type: string
+          format: date-time
+          description: From then on, show it as old, with the time it came
+        version:
+          $ref: '#/components/schemas/Version'
+    HomeTiles:
+      type: object
+      required:
+        - serverTime
+        - tiles
+      properties:
+        serverTime:
+          type: string
+          format: date-time
+        tiles:
+          type: array
+          maxItems: 24
+          items:
+            $ref: '#/components/schemas/HomeTile'
+    HomeTileLabel:
+      type: string
+      minLength: 1
+      maxLength: 40
+      pattern: \S
+    NewHomeTile:
+      type: object
+      additionalProperties: false
+      required:
+        - key
+        - label
+        - kind
+      properties:
+        key:
+          $ref: '#/components/schemas/HouseKey'
+        label:
+          $ref: '#/components/schemas/HomeTileLabel'
+        kind:
+          $ref: '#/components/schemas/HomeTileKind'
+    HomeTileEdit:
+      type: object
+      additionalProperties: false
+      required:
+        - key
+        - label
+        - kind
+        - expectedVersion
+      properties:
+        key:
+          $ref: '#/components/schemas/HouseKey'
+        label:
+          $ref: '#/components/schemas/HomeTileLabel'
+        kind:
+          $ref: '#/components/schemas/HomeTileKind'
+        expectedVersion:
+          $ref: '#/components/schemas/Version'
+    HomeTileReport:
+      type: object
+      additionalProperties: false
+      required:
+        - values
+      properties:
+        values:
+          type: array
+          minItems: 1
+          maxItems: 24
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - key
+              - value
+            properties:
+              key:
+                $ref: '#/components/schemas/HouseKey'
+              value:
+                $ref: '#/components/schemas/HomeTileValue'
+    HomeTileReportResult:
+      type: object
+      required:
+        - ignored
+      properties:
+        ignored:
+          type: array
+          maxItems: 24
+          items:
+            $ref: '#/components/schemas/HouseKey'
+    HouseEventUid:
+      type: string
+      description: |
+        The same for one event in every call, and for each time a repeating event happens; with `start` it
+        keeps who the event is for. Send a hash of the calendar's own ID, not the ID.
+      minLength: 1
+      maxLength: 64
+      pattern: ^[A-Za-z0-9_-]+$
+    HouseEventTitle:
+      type: string
+      description: Missing means busy
+      minLength: 1
+      maxLength: 200
+    HouseEvents:
+      type: object
+      additionalProperties: false
+      required:
+        - calendar
+        - from
+        - to
+        - timed
+        - allDay
+      properties:
+        calendar:
+          $ref: '#/components/schemas/HouseKey'
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+          description: Exclusive
+        timed:
+          type: array
+          maxItems: 300
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - uid
+              - start
+              - end
+            properties:
+              uid:
+                $ref: '#/components/schemas/HouseEventUid'
+              title:
+                $ref: '#/components/schemas/HouseEventTitle'
+              start:
+                type: string
+                format: date-time
+              end:
+                type: string
+                format: date-time
+        allDay:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - uid
+              - start
+              - end
+            properties:
+              uid:
+                $ref: '#/components/schemas/HouseEventUid'
+              title:
+                $ref: '#/components/schemas/HouseEventTitle'
+              start:
+                type: string
+                format: date
+              end:
+                type: string
+                format: date
+                description: Exclusive
     AwardRule:
       type: object
       required:

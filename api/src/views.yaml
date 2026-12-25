@@ -182,7 +182,7 @@ schemas:
     description: |
       The cards the app itself knows; never a web address, HTML or code. A display needs the scope of the
       same name (`tvs` needs `tv`).
-    enum: [today, tvs, calendar, meals]
+    enum: [today, tvs, calendar, meals, home]
   CardSize:
     type: string
     description: The whole width or half of it. Two halves in a row sit side by side. `today` is always shown full.

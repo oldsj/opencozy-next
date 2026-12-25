@@ -1,0 +1,285 @@
+tiles:
+  get:
+    operationId: listHomeTiles
+    summary: The home tiles a parent allowed, each with its last value
+    description: |
+      In the order they were added. Values are only for showing: nothing here, or anywhere in this API,
+      switches anything in the house.
+    tags: [tiles]
+    x-actors: [adult, display]
+    x-display-scopes: [home]
+    responses:
+      '200':
+        description: The tiles
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/HomeTiles'
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      default:
+        $ref: common.yaml#/responses/Error
+  post:
+    operationId: allowHomeTile
+    summary: Allow the house to send one value, and show it
+    description: |
+      Only an adult adds a tile; the house can't, and can't ask to. 409 `key_taken` when another tile has
+      that key; 422 `too_many_tiles` past 24.
+    tags: [tiles]
+    x-actors: [adult]
+    x-command: true
+    x-body-limit: 1024
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/schemas/NewHomeTile'
+          example: { key: kitchen-temperature, label: Kitchen, kind: fahrenheit }
+    responses:
+      '201':
+        description: Allowed; it has no value until the house sends one
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/HomeTile'
+      '400':
+        $ref: common.yaml#/responses/BadRequest
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '409':
+        $ref: common.yaml#/responses/Conflict
+      '413':
+        $ref: common.yaml#/responses/TooLarge
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
+      default:
+        $ref: common.yaml#/responses/Error
+tile:
+  parameters:
+    - name: tileId
+      in: path
+      required: true
+      schema:
+        $ref: common.yaml#/schemas/Id
+  put:
+    operationId: updateHomeTile
+    summary: Change a tile
+    description: |
+      A new `key` or `kind` also forgets the value, because it was something else's. 409 `key_taken`, or
+      `version_conflict` when the tile changed since `expectedVersion`: fetch it again.
+    tags: [tiles]
+    x-actors: [adult]
+    x-command: true
+    x-body-limit: 1024
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/schemas/HomeTileEdit'
+          example: { key: back-door, label: Back door, kind: door, expectedVersion: 1 }
+    responses:
+      '200':
+        description: Saved
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/HomeTile'
+      '400':
+        $ref: common.yaml#/responses/BadRequest
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '404':
+        $ref: common.yaml#/responses/NotFound
+      '409':
+        $ref: common.yaml#/responses/Conflict
+      '413':
+        $ref: common.yaml#/responses/TooLarge
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
+      default:
+        $ref: common.yaml#/responses/Error
+  delete:
+    operationId: removeHomeTile
+    summary: Remove a tile with its value; what the house sends for it is dropped from now on
+    tags: [tiles]
+    x-actors: [adult]
+    x-command: true
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    responses:
+      '204':
+        description: Removed
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '404':
+        $ref: common.yaml#/responses/NotFound
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
+      default:
+        $ref: common.yaml#/responses/Error
+houseTiles:
+  post:
+    operationId: reportHomeTiles
+    summary: The house sends the current values of allowed tiles
+    description: |
+      Send when something changes, and everything at least every 10 minutes: a value counts as old 30
+      minutes after it came, by the server's clock. Leave out what can't be read right now, so that its
+      age shows. Only the last value is kept.
+
+      A key no tile has, or a value that doesn't fit its tile's kind, is dropped and named in `ignored`;
+      the rest counts. Nothing about a dropped one is stored or logged, and it never makes a tile. The
+      answer says nothing else, so this scope can't read the household. Send a new UUID as the
+      Idempotency-Key each time. The same key twice in one request is 422 `repeated_key`.
+    tags: [tiles]
+    x-actors: [service]
+    x-scopes: ['home:report']
+    x-command: true
+    x-body-limit: 4096
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/schemas/HomeTileReport'
+          example: { values: [{ key: kitchen-temperature, value: '70.5' }, { key: back-door, value: closed }] }
+    responses:
+      '200':
+        description: Taken
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/HomeTileReportResult'
+      '400':
+        $ref: common.yaml#/responses/BadRequest
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '413':
+        $ref: common.yaml#/responses/TooLarge
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
+      default:
+        $ref: common.yaml#/responses/Error
+
+schemas:
+  HomeTileKind:
+    type: string
+    description: |
+      What a tile shows, and the only values it takes: `celsius` and `fahrenheit` a number with at most
+      one decimal, `humidity` 0 to 100 (percent), `door` (or a window) `open` or `closed`, `appliance`
+      `on` or `off`. There is no kind for a camera, a lock or who is home, on purpose.
+    enum: [celsius, fahrenheit, humidity, door, appliance]
+  HomeTileLabel:
+    type: string
+    minLength: 1
+    maxLength: 40
+    pattern: \S
+  HomeTileValue:
+    type: string
+    maxLength: 6
+    pattern: '^(-?[0-9]{1,3}([.][0-9])?|open|closed|on|off)$'
+  NewHomeTile:
+    type: object
+    additionalProperties: false
+    required: [key, label, kind]
+    properties:
+      key:
+        $ref: common.yaml#/schemas/HouseKey
+      label:
+        $ref: '#/schemas/HomeTileLabel'
+      kind:
+        $ref: '#/schemas/HomeTileKind'
+  HomeTileEdit:
+    type: object
+    additionalProperties: false
+    required: [key, label, kind, expectedVersion]
+    properties:
+      key:
+        $ref: common.yaml#/schemas/HouseKey
+      label:
+        $ref: '#/schemas/HomeTileLabel'
+      kind:
+        $ref: '#/schemas/HomeTileKind'
+      expectedVersion:
+        $ref: common.yaml#/schemas/Version
+  HomeTile:
+    type: object
+    required: [id, key, label, kind, version]
+    properties:
+      id:
+        $ref: common.yaml#/schemas/Id
+      key:
+        $ref: common.yaml#/schemas/HouseKey
+      label:
+        type: string
+      kind:
+        $ref: '#/schemas/HomeTileKind'
+      value:
+        $ref: '#/schemas/HomeTileValue'
+        description: The last one the house sent; missing until it has, together with `at` and `oldAt`
+      at:
+        type: string
+        format: date-time
+        description: When it came
+      oldAt:
+        type: string
+        format: date-time
+        description: From then on, show it as old, with the time it came
+      version:
+        $ref: common.yaml#/schemas/Version
+  HomeTiles:
+    type: object
+    required: [serverTime, tiles]
+    properties:
+      serverTime:
+        type: string
+        format: date-time
+      tiles:
+        type: array
+        maxItems: 24
+        items:
+          $ref: '#/schemas/HomeTile'
+  HomeTileReport:
+    type: object
+    additionalProperties: false
+    required: [values]
+    properties:
+      values:
+        type: array
+        minItems: 1
+        maxItems: 24
+        items:
+          type: object
+          additionalProperties: false
+          required: [key, value]
+          properties:
+            key:
+              $ref: common.yaml#/schemas/HouseKey
+            value:
+              $ref: '#/schemas/HomeTileValue'
+  HomeTileReportResult:
+    type: object
+    required: [ignored]
+    properties:
+      ignored:
+        type: array
+        maxItems: 24
+        items:
+          $ref: common.yaml#/schemas/HouseKey

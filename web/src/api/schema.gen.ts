@@ -1225,7 +1225,7 @@ export interface paths {
          *     message is `{"topic": "...", "childId": "..."}` (childId when the change is about one
          *     child), or `{"topic": "resync"}` when the server may have missed changes and the client
          *     should refetch everything. Messages carry no names or values. Topics: resync, household,
-         *     children, credentials, today, tv, calendar, meals, dashboard, views (a view, or which one a display
+         *     children, credentials, today, tv, calendar, meals, home (a home tile), views (a view, or which one a display
          *     shows, changed; every display gets it).
          *
          *     A cookie-authenticated upgrade must carry an Origin equal to the app's own origin; the
@@ -1420,6 +1420,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/calendars/house": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Allow the house to send one calendar, such as an iCloud one
+         * @description For calendars that only something in the house can read. It stays empty until the house sends
+         *     events for `key` (replaceHouseEvents); the house can't add a calendar itself. 409
+         *     `calendar_exists` when another one has that key; 422 `too_many_calendars` past 50.
+         */
+        post: operations["addHouseCalendar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/calendars/{calendarId}": {
         parameters: {
             query?: never;
@@ -1557,6 +1579,114 @@ export interface paths {
          *     connected again.
          */
         post: operations["followGoogleCalendar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/home/tiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The home tiles a parent allowed, each with its last value
+         * @description In the order they were added. Values are only for showing: nothing here, or anywhere in this API,
+         *     switches anything in the house.
+         */
+        get: operations["listHomeTiles"];
+        put?: never;
+        /**
+         * Allow the house to send one value, and show it
+         * @description Only an adult adds a tile; the house can't, and can't ask to. 409 `key_taken` when another tile has
+         *     that key; 422 `too_many_tiles` past 24.
+         */
+        post: operations["allowHomeTile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/home/tiles/{tileId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tileId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a tile
+         * @description A new `key` or `kind` also forgets the value, because it was something else's. 409 `key_taken`, or
+         *     `version_conflict` when the tile changed since `expectedVersion`: fetch it again.
+         */
+        put: operations["updateHomeTile"];
+        post?: never;
+        /** Remove a tile with its value; what the house sends for it is dropped from now on */
+        delete: operations["removeHomeTile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/house/tiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The house sends the current values of allowed tiles
+         * @description Send when something changes, and everything at least every 10 minutes: a value counts as old 30
+         *     minutes after it came, by the server's clock. Leave out what can't be read right now, so that its
+         *     age shows. Only the last value is kept.
+         *
+         *     A key no tile has, or a value that doesn't fit its tile's kind, is dropped and named in `ignored`;
+         *     the rest counts. Nothing about a dropped one is stored or logged, and it never makes a tile. The
+         *     answer says nothing else, so this scope can't read the household. Send a new UUID as the
+         *     Idempotency-Key each time. The same key twice in one request is 422 `repeated_key`.
+         */
+        post: operations["reportHomeTiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/house/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The house sends every event of one calendar for a span of days
+         * @description Replaces what that calendar has on the household days [`from`, `to`): events that touch those days
+         *     and aren't sent again are gone. Two empty lists mean there is nothing on. Events on later days
+         *     stay; those that ended before yesterday are deleted. All of it counts, or nothing.
+         *
+         *     Send titles and times only, for the days shown, at least once an hour: the calendar counts as out
+         *     of date 3 hours after the last call, by the server's clock.
+         *
+         *     Only a calendar added with addHouseCalendar can be written: any other `calendar` is 404
+         *     `unknown_calendar`, the same whether or not it exists. 422 `invalid_span` when `from` is before
+         *     yesterday, `to` isn't after `from`, or it is more than 42 days; 422 `invalid_event` for an event
+         *     that doesn't touch the span, ends before it starts, or has the uid and start of another. Send a
+         *     new UUID as the Idempotency-Key each time.
+         */
+        post: operations["replaceHouseEvents"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2120,7 +2250,7 @@ export interface components {
             expiresAt: string;
         };
         /** @enum {string} */
-        DisplayScope: "today" | "tv" | "calendar" | "meals" | "dashboard";
+        DisplayScope: "today" | "tv" | "calendar" | "meals" | "home";
         Display: {
             id: components["schemas"]["Id"];
             name: string;
@@ -2141,7 +2271,7 @@ export interface components {
          *     same name (`tvs` needs `tv`).
          * @enum {string}
          */
-        CardKind: "today" | "tvs" | "calendar" | "meals";
+        CardKind: "today" | "tvs" | "calendar" | "meals" | "home";
         /**
          * @description The whole width or half of it. Two halves in a row sit side by side. `today` is always shown full.
          * @enum {string}
@@ -2911,6 +3041,14 @@ export interface components {
             name: string;
             color: components["schemas"]["ProfileColor"];
         };
+        OutdatedCalendar: {
+            calendar: components["schemas"]["CalendarRef"];
+            /**
+             * Format: date-time
+             * @description When its events were last brought up to date; missing when never
+             */
+            lastSyncAt?: string;
+        };
         CalendarEvent: {
             id: components["schemas"]["Id"];
             seriesId: components["schemas"]["Id"];
@@ -2928,6 +3066,8 @@ export interface components {
             children: components["schemas"]["Id"][];
         };
         CalendarResponse: {
+            /** @description Calendars whose events may be old, to say so beside them. No update for 3 hours. */
+            outdated: components["schemas"]["OutdatedCalendar"][];
             events: components["schemas"]["CalendarEvent"][];
         };
         CalendarEventDetail: {
@@ -2951,13 +3091,21 @@ export interface components {
             /** @enum {string} */
             scope: "series" | "occurrence";
         };
-        /** @enum {string} */
-        CalendarErrorCode: "timeout" | "not_found" | "access_denied" | "too_large" | "invalid_calendar" | "too_many_events" | "rate_limited" | "token_expired";
+        /**
+         * @description `house_silent`: the house sent nothing for 3 hours (its calendars only)
+         * @enum {string}
+         */
+        CalendarErrorCode: "timeout" | "not_found" | "access_denied" | "too_large" | "invalid_calendar" | "too_many_events" | "rate_limited" | "token_expired" | "house_silent";
+        /** @description The name that a parent and whatever sends it from the house agreed on */
+        HouseKey: string;
         CalendarSource: {
             id: components["schemas"]["Id"];
             name: string;
-            /** @enum {string} */
-            provider: "ics" | "google" | "icloud";
+            /**
+             * @description `house`: sent by something in the house (replaceHouseEvents)
+             * @enum {string}
+             */
+            provider: "ics" | "google" | "house";
             color: components["schemas"]["ProfileColor"];
             showOnDisplay: boolean;
             /** @enum {string} */
@@ -2967,6 +3115,8 @@ export interface components {
             error?: components["schemas"]["CalendarErrorCode"];
             /** @description For a Google calendar, the account it is followed through */
             googleConnectionId?: components["schemas"]["Id"];
+            /** @description For a calendar the house sends, the name it sends it under */
+            houseKey?: components["schemas"]["HouseKey"];
             version: number;
         };
         CalendarList: {
@@ -2977,6 +3127,12 @@ export interface components {
             name: components["schemas"]["CalendarName"];
             /** @description https, http or webcal */
             url: string;
+            color: components["schemas"]["ProfileColor"];
+            showOnDisplay: boolean;
+        };
+        NewHouseCalendar: {
+            name: components["schemas"]["CalendarName"];
+            key: components["schemas"]["HouseKey"];
             color: components["schemas"]["ProfileColor"];
             showOnDisplay: boolean;
         };
@@ -3018,6 +3174,95 @@ export interface components {
             name: components["schemas"]["CalendarName"];
             color: components["schemas"]["ProfileColor"];
             showOnDisplay: boolean;
+        };
+        /**
+         * @description What a tile shows, and the only values it takes: `celsius` and `fahrenheit` a number with at most
+         *     one decimal, `humidity` 0 to 100 (percent), `door` (or a window) `open` or `closed`, `appliance`
+         *     `on` or `off`. There is no kind for a camera, a lock or who is home, on purpose.
+         * @enum {string}
+         */
+        HomeTileKind: "celsius" | "fahrenheit" | "humidity" | "door" | "appliance";
+        HomeTileValue: string;
+        HomeTile: {
+            id: components["schemas"]["Id"];
+            key: components["schemas"]["HouseKey"];
+            label: string;
+            kind: components["schemas"]["HomeTileKind"];
+            /** @description The last one the house sent; missing until it has, together with `at` and `oldAt` */
+            value?: components["schemas"]["HomeTileValue"];
+            /**
+             * Format: date-time
+             * @description When it came
+             */
+            at?: string;
+            /**
+             * Format: date-time
+             * @description From then on, show it as old, with the time it came
+             */
+            oldAt?: string;
+            version: components["schemas"]["Version"];
+        };
+        HomeTiles: {
+            /** Format: date-time */
+            serverTime: string;
+            tiles: components["schemas"]["HomeTile"][];
+        };
+        HomeTileLabel: string;
+        NewHomeTile: {
+            key: components["schemas"]["HouseKey"];
+            label: components["schemas"]["HomeTileLabel"];
+            kind: components["schemas"]["HomeTileKind"];
+        };
+        HomeTileEdit: {
+            key: components["schemas"]["HouseKey"];
+            label: components["schemas"]["HomeTileLabel"];
+            kind: components["schemas"]["HomeTileKind"];
+            expectedVersion: components["schemas"]["Version"];
+        };
+        HomeTileReport: {
+            values: {
+                key: components["schemas"]["HouseKey"];
+                value: components["schemas"]["HomeTileValue"];
+            }[];
+        };
+        HomeTileReportResult: {
+            ignored: components["schemas"]["HouseKey"][];
+        };
+        /**
+         * @description The same for one event in every call, and for each time a repeating event happens; with `start` it
+         *     keeps who the event is for. Send a hash of the calendar's own ID, not the ID.
+         */
+        HouseEventUid: string;
+        /** @description Missing means busy */
+        HouseEventTitle: string;
+        HouseEvents: {
+            calendar: components["schemas"]["HouseKey"];
+            /** Format: date */
+            from: string;
+            /**
+             * Format: date
+             * @description Exclusive
+             */
+            to: string;
+            timed: {
+                uid: components["schemas"]["HouseEventUid"];
+                title?: components["schemas"]["HouseEventTitle"];
+                /** Format: date-time */
+                start: string;
+                /** Format: date-time */
+                end: string;
+            }[];
+            allDay: {
+                uid: components["schemas"]["HouseEventUid"];
+                title?: components["schemas"]["HouseEventTitle"];
+                /** Format: date */
+                start: string;
+                /**
+                 * Format: date
+                 * @description Exclusive
+                 */
+                end: string;
+            }[];
         };
         AwardRule: {
             id: components["schemas"]["Id"];
@@ -6858,6 +7103,51 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    addHouseCalendar: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Family",
+                 *       "key": "family",
+                 *       "color": "teal",
+                 *       "showOnDisplay": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["NewHouseCalendar"];
+            };
+        };
+        responses: {
+            /** @description Added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarSource"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
     removeCalendar: {
         parameters: {
             query: {
@@ -7129,6 +7419,260 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listHomeTiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tiles */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeTiles"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Error"];
+        };
+    };
+    allowHomeTile: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "key": "kitchen-temperature",
+                 *       "label": "Kitchen",
+                 *       "kind": "fahrenheit"
+                 *     }
+                 */
+                "application/json": components["schemas"]["NewHomeTile"];
+            };
+        };
+        responses: {
+            /** @description Allowed; it has no value until the house sends one */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeTile"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    updateHomeTile: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                tileId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "key": "back-door",
+                 *       "label": "Back door",
+                 *       "kind": "door",
+                 *       "expectedVersion": 1
+                 *     }
+                 */
+                "application/json": components["schemas"]["HomeTileEdit"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeTile"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    removeHomeTile: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                tileId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    reportHomeTiles: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "values": [
+                 *         {
+                 *           "key": "kitchen-temperature",
+                 *           "value": "70.5"
+                 *         },
+                 *         {
+                 *           "key": "back-door",
+                 *           "value": "closed"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["HomeTileReport"];
+            };
+        };
+        responses: {
+            /** @description Taken */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeTileReportResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    replaceHouseEvents: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "calendar": "family",
+                 *       "from": "2026-12-24",
+                 *       "to": "2027-01-07",
+                 *       "timed": [
+                 *         {
+                 *           "uid": "a1f0c2",
+                 *           "title": "Swimming",
+                 *           "start": "2026-12-26T16:00:00-05:00",
+                 *           "end": "2026-12-26T17:00:00-05:00"
+                 *         }
+                 *       ],
+                 *       "allDay": [
+                 *         {
+                 *           "uid": "b7d3e9",
+                 *           "title": "Winter break",
+                 *           "start": "2026-12-24",
+                 *           "end": "2027-01-02"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["HouseEvents"];
+            };
+        };
+        responses: {
+            /** @description Replaced */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             413: components["responses"]["TooLarge"];
             422: components["responses"]["UnprocessableEntity"];
             default: components["responses"]["Error"];

@@ -4,6 +4,7 @@ import { DashboardGrid, DashboardItem, EmptyState } from '@app/design';
 
 import type { DisplayScope } from '../api/client';
 import type { components } from '../api/schema.gen';
+import { DisplayHome } from './display-home';
 import { DisplayTvs } from './display-tv';
 
 export type ViewCard = components['schemas']['ViewCard'];
@@ -15,6 +16,7 @@ export const cardLabels: Record<CardKind, { title: string; detail: string; scope
   tvs: { title: 'TVs', detail: 'Who’s watching, and asking for a TV.', scope: 'tv' },
   calendar: { title: 'Calendar', detail: 'What’s coming up.', scope: 'calendar' },
   meals: { title: 'Meals', detail: 'What’s to eat.', scope: 'meals' },
+  home: { title: 'Home', detail: 'The home tiles you allowed, such as a temperature.', scope: 'home' },
 };
 export const cardKinds = Object.keys(cardLabels) as CardKind[];
 
@@ -22,7 +24,7 @@ export const cardKinds = Object.keys(cardLabels) as CardKind[];
 // people board (`children`) and then every card this display may show. `session` is undefined until the
 // first answer, so that no other card shows first, and null when there was none.
 export function WallView({ session, children }: { session: components['schemas']['DisplaySession'] | null | undefined; children: ReactNode }) {
-  const show: Record<CardKind, ReactNode> = { today: children, tvs: <DisplayTvs />, calendar: null, meals: null };
+  const show: Record<CardKind, ReactNode> = { today: children, tvs: <DisplayTvs />, calendar: null, meals: null, home: <DisplayHome /> };
   if (session === undefined) return null;
   if (!session?.cards) {
     return cardKinds.map((kind) => (kind === 'today' || session?.scopes.includes(cardLabels[kind].scope)) && <Fragment key={kind}>{show[kind]}</Fragment>);

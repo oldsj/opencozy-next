@@ -14,6 +14,7 @@ import {
   Settings,
   Smartphone,
   Sparkles,
+  Thermometer,
   Tv,
   UserRound,
   Users,
@@ -54,6 +55,7 @@ const groups: readonly { label: string; items: readonly Item[] }[] = [
       { href: '/meals', label: 'Meals', icon: Utensils },
       { href: '/recipes', label: 'Recipes', icon: BookOpen, also: [/^\/recipes\//] },
       { href: '/tvs', label: 'TVs', icon: Tv },
+      { href: '/home-tiles', label: 'Home tiles', icon: Thermometer },
     ],
   },
   {
