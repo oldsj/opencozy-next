@@ -4,20 +4,38 @@ info:
   version: 0.1.0
   description: |
     The wire contract for every OpenCozy client. Each domain's operations live in their own file
-    in api/src/; `make gen` bundles them into api/openapi.yaml, and the Go server (internal/api)
-    and the TypeScript client (web/src/api/schema.gen.ts) are generated from that.
+    in api/src/; `make gen` bundles them into api/openapi.yaml, and the server (cloud/) and the
+    TypeScript client (web/src/api/schema.gen.ts) are generated from that. The Go server in this
+    repository is frozen and has its own older copy (internal/api/openapi.yaml).
 
-    **Who may call what** is declared on each operation, and the declaration is the check
-    (internal/authz): `x-actors` lists the actor kinds allowed (`public` for none needed),
-    `x-scopes` the scopes a service or assistant credential needs, `x-display-scopes` the scopes
-    a wall display needs, `x-child-param` the path parameter naming a child, `x-recent-auth` an
-    adult sign-in within 10 minutes, and `x-body-limit` the body cap in bytes (default 64 KiB).
-    An operation without `x-actors` is refused and stops the server from starting.
+    **Who may call what** is declared on each operation, and the declaration is the check:
+    `x-actors` lists the actor kinds allowed (`public` for none needed), `x-scopes` the scopes a
+    service or assistant credential needs, `x-display-scopes` the scopes a wall display needs,
+    `x-child-param` the path parameter naming a child, `x-recent-auth` an adult sign-in within 10
+    minutes (otherwise 403 `reauthentication_required`: go through `/signin` again), and
+    `x-body-limit` the body cap in bytes (default 64 KiB). An operation without `x-actors` doesn't
+    build.
 
     Credentials: the adult web session is the `__Host-session` cookie, a wall display the
     `__Host-display` cookie; parent phones (`ocp_`), service credentials (`ocz_`) and assistants
     (`oca_`) send `Authorization: Bearer`. Every authentication failure is the same 401.
-    Cross-site state-changing requests with cookies are refused by Go's `http.CrossOriginProtection`.
+    Cross-site state-changing requests with cookies are refused.
+
+    **Signing in** is `GET /signin`, a page address outside `/api` and so not an operation here.
+    Cloudflare Access stands in front of that path only and signs the adult in with Google. The
+    server then finds the adult by the email Access confirmed; it never creates anyone.
+
+    - On the web, `/signin?next=<path>`: sets the `__Host-session` cookie (30 days) and redirects to
+      `next`. `next` must be a path of this app: it starts with one `/`, names no other site once
+      resolved, and isn't under `/api`, `/signin` or `/login`. Anything else counts as `/`. Going
+      through it while signed in makes the sign-in recent again.
+    - In the iOS app, `/signin?for=app&challenge=<hash>`: redirects to `opencozy://signin?code=…`.
+      `challenge` is the SHA-256 of the app's `verifier`, base64url, 43 characters.
+      `POST /phone/sessions` swaps the code and the verifier for a session.
+    - A failure redirects to `/login?error=<code>`, or in the iOS app to
+      `opencozy://signin?error=<code>`: `no_adult` (no adult here has that email), `sign_in_failed`
+      (Access's answer was missing, wrong or too old) or `kid_device` (a child's device: the request
+      carries a `__Host-device` cookie).
 
     **Signed device requests** (the `device` actor, slice 7). A paired kid app signs every
     request with the P-256 key it made at pairing, in four headers:
@@ -33,7 +51,7 @@ info:
     acts only for its own child. Its web view uses the `__Host-device` cookie (`device-web`, 24
     hours, also only its child). A present device cookie decides the request on its own: when it
     is no longer valid the request gets 401, never the adult or display cookie beside it, and
-    signing in while it is present is refused (409 `kid_device`).
+    signing in while it is present is refused (`kid_device`, above).
     Clients send `X-OpenCozy-Client: <app>/<version>`; a client too old for the server gets 426.
 servers:
   - url: /api
@@ -67,36 +85,10 @@ tags:
 
 # One line per path; the operations live in the domain files.
 paths:
-  /auth/login:
-    $ref: auth.yaml#/login
   /auth/logout:
     $ref: auth.yaml#/logout
   /auth/me:
     $ref: auth.yaml#/me
-  /auth/confirm:
-    $ref: auth.yaml#/confirm
-  /auth/methods:
-    $ref: oidc.yaml#/methods
-  /auth/oidc/start:
-    $ref: oidc.yaml#/start
-  /auth/callback/oidc:
-    $ref: oidc.yaml#/callback
-  /auth/oidc/link:
-    $ref: oidc.yaml#/link
-  /auth/passkey/options:
-    $ref: passkeys.yaml#/signInOptions
-  /auth/passkey:
-    $ref: passkeys.yaml#/signIn
-  /auth/passkey/confirm/options:
-    $ref: passkeys.yaml#/confirmOptions
-  /auth/passkey/confirm:
-    $ref: passkeys.yaml#/confirm
-  /auth/passkeys:
-    $ref: passkeys.yaml#/passkeys
-  /auth/passkeys/options:
-    $ref: passkeys.yaml#/registerOptions
-  /auth/passkeys/{passkeyId}:
-    $ref: passkeys.yaml#/passkey
   /household:
     $ref: household.yaml#/household
   /children:
@@ -139,10 +131,6 @@ paths:
     $ref: phones.yaml#/devicePush
   /phone/sessions:
     $ref: phones.yaml#/signIn
-  /phone/sessions/passkey:
-    $ref: phones.yaml#/passkeySignIn
-  /phone/sessions/web:
-    $ref: phones.yaml#/fromWeb
   /phone/session:
     $ref: phones.yaml#/self
   /phone/session/push:

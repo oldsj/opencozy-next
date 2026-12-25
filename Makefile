@@ -1,6 +1,8 @@
-# Every CI step is a target here, so `make ci` locally runs what GitHub Actions runs.
+# Every CI step is a target here, so `make ci` and `make ci-go` run what GitHub Actions runs.
+# The Go server is frozen: its targets end in -go (and import-*, image, chart), and CI runs them only
+# when its files change. The app's new server is the Rust in cloud/.
 # Needs: Go (any recent; go.mod's go line fetches the exact toolchain), Node 26 with pnpm,
-# Docker (Compose and buildx; CI passes DB_UP= E2E_DB_RESET= and needs none), Helm and kubeconform.
+# Docker (Compose and buildx; CI passes DB_UP= and needs none), Helm and kubeconform.
 
 .DEFAULT_GOAL := help
 SHELL := bash
@@ -17,12 +19,9 @@ PNPM       := pnpm --dir web
 PG_PORT    ?= 54329
 PG_ADMIN   := postgres://app:app-dev-only@localhost:$(PG_PORT)
 export TEST_DATABASE_URL ?= $(PG_ADMIN)/app?sslmode=disable
-E2E_DATABASE_URL ?= $(PG_ADMIN)/app_e2e?sslmode=disable
-E2E_RELEASE_DATABASE_URL ?= $(PG_ADMIN)/app_e2e_release?sslmode=disable
-# CI passes DB_UP= and E2E_DB_RESET= because its jobs already have a fresh Postgres (a service
-# container, no Docker) at TEST_DATABASE_URL / E2E_DATABASE_URL.
+# CI passes DB_UP= because its job already has a fresh Postgres (a service container, no Docker) at
+# TEST_DATABASE_URL.
 DB_UP ?= db-up
-E2E_DB_RESET ?= e2e-db-reset
 
 .PHONY: help
 help: ## List targets
@@ -31,15 +30,15 @@ help: ## List targets
 ## ---- Development -------------------------------------------------------------------------
 
 .PHONY: setup
-setup: ## Install web dependencies and the Playwright browser
+setup: ## Install web dependencies and the browser `make design` uses
 	$(PNPM) install --frozen-lockfile
 	cd web && pnpm exec playwright install chromium
 
 .env:
 	cp .env.example .env
 
-.PHONY: dev
-dev: .env db-up ## Hot reload: Go API on :8080 (air), Vite on http://localhost:5173
+.PHONY: dev-go
+dev-go: .env db-up ## The frozen Go server with hot reload: Go API on :8080 (air), Vite on http://localhost:5173
 	@set -a; source .env; set +a; \
 	trap 'kill 0' INT TERM EXIT; \
 	$(GOTOOL) air & \
@@ -55,26 +54,29 @@ db-down: ## Stop Postgres and delete its data
 	docker compose down -v
 
 .PHONY: gen
-gen: ## Bundle api/src into api/openapi.yaml, then regenerate the Go server, sqlc queries and the TS client
+gen: ## Bundle api/src into api/openapi.yaml, then regenerate the TS client
 	$(PNPM) exec redocly bundle ../api/src/openapi.yaml -o ../api/openapi.yaml
-	go generate ./...
 	$(PNPM) gen
 
 .PHONY: gen-check
-gen-check: gen ## Fail if generated code or go.mod is stale
+gen-check: gen ## Fail if the bundled contract or the TS client is stale
+	@git diff --exit-code -- api web/src/api || { echo 'Generated code is stale: run make gen and commit'; exit 1; }
+
+.PHONY: gen-check-go
+gen-check-go: ## Regenerate Go from its own frozen contract and SQL; fail if that or go.mod is stale
+	go generate ./...
 	go mod tidy
 	cd tools && go mod tidy
-	@git diff --exit-code -- . || { echo 'Generated code is stale: run make gen and commit'; exit 1; }
-	@test -z "$$(git status --porcelain --untracked-files=all -- internal web/src go.mod go.sum tools)" || { git status --short; echo 'Untracked generated files'; exit 1; }
+	@git diff --exit-code -- . || { echo 'Generated Go code is stale: commit what make gen-check-go made'; exit 1; }
+	@test -z "$$(git status --porcelain --untracked-files=all -- internal go.mod go.sum tools)" || { git status --short; echo 'Untracked generated files'; exit 1; }
 
 ## ---- Checks ----------------------------------------------------------------------------
 
 .PHONY: lint
-lint: lint-go lint-web lint-api ## All linters
+lint: lint-web lint-api ## Web and contract linters
 
 .PHONY: fmt
-fmt: ## Format Go and fix what linters can
-	$(GOTOOL) golangci-lint fmt ./...
+fmt: ## Fix what the web linter can
 	cd web && pnpm exec eslint --fix .
 
 .PHONY: lint-go
@@ -102,56 +104,43 @@ demo: ## The click-through (web/demo) in web/demo/dist, and a check that none of
 	@! grep -rlF -e 'Made-up family' -e 'demo-strip' -e 'Maple House' web/dist
 
 .PHONY: test
-test: test-go test-web ## Go (race, against real Postgres) and web unit tests
+test: test-web ## Web unit tests
 
 .PHONY: test-go
-test-go: $(DB_UP)
+test-go: $(DB_UP) ## Go tests (race, against real Postgres)
 	go test -race -count=1 ./...
 
 .PHONY: test-web
 test-web:
 	cd web && pnpm exec vitest run
 
-.PHONY: build
-build: ## The single binary with the SPA embedded, in bin/app
+.PHONY: build-go
+build-go: ## The single Go binary with the SPA embedded, in bin/app
 	$(PNPM) build
 	CGO_ENABLED=0 go build -tags embedweb -trimpath -o bin/app ./cmd/app
 
-.PHONY: build-e2e
-build-e2e: ## bin/app as an e2e build: its calendar and single sign-on clients may reach 127.0.0.1 (never ship it)
-	$(PNPM) build
-	CGO_ENABLED=0 go build -tags embedweb,e2e -trimpath -o bin/app ./cmd/app
-
-.PHONY: e2e
-e2e: build-e2e $(E2E_DB_RESET) ## Playwright against an e2e build of bin/app and a fresh database
-	cd web && DATABASE_URL='$(E2E_DATABASE_URL)' pnpm exec playwright test
-
-.PHONY: e2e-db-reset
-e2e-db-reset: db-up
-	docker compose exec -T postgres psql -q -U app -d app \
-		-c 'DROP DATABASE IF EXISTS app_e2e WITH (FORCE)' -c 'CREATE DATABASE app_e2e'
-
-.PHONY: e2e-release
-e2e-release: db-up ## e2e/journey.spec.ts on the release binary (bin/app-release) and a fresh database
-	$(PNPM) build
-	CGO_ENABLED=0 go build -tags embedweb -trimpath -o bin/app-release ./cmd/app
-	scripts/check-release-binary.sh bin/app-release
-	docker compose exec -T postgres psql -q -U app -d app \
-		-c 'DROP DATABASE IF EXISTS app_e2e_release WITH (FORCE)' -c 'CREATE DATABASE app_e2e_release'
-	cd web && DATABASE_URL='$(E2E_RELEASE_DATABASE_URL)' pnpm exec playwright test -c playwright.release.config.ts
+.PHONY: check-e2e-build
+check-e2e-build: ## The Go e2e tag opens 127.0.0.1 to two clients only, and the release check refuses it (needs web/dist)
+	CGO_ENABLED=0 go build -tags embedweb,e2e -trimpath -o bin/app-e2e ./cmd/app
+	! scripts/check-release-binary.sh bin/app-e2e
+	go test -tags e2e -run TestE2EBuild ./internal/egress/
 
 .PHONY: security
-security: ## govulncheck, pnpm audit, and osv-scanner (every lockfile, tools included)
-	$(GOTOOL) govulncheck ./...
+security: ## pnpm audit, and osv-scanner on the web and Rust lockfiles
 	$(PNPM) audit --audit-level=moderate
-	$(GOTOOL) osv-scanner scan source --recursive .
+	$(GOTOOL) osv-scanner scan source -L web/pnpm-lock.yaml -L cloud/Cargo.lock
+
+.PHONY: security-go
+security-go: ## govulncheck, and osv-scanner on the Go modules (tools included)
+	$(GOTOOL) govulncheck ./...
+	$(GOTOOL) osv-scanner scan source -L go.mod -L tools/go.mod
 
 .PHONY: import-rehearsal
 import-rehearsal: ## Rehearse the old app's import with fictional data (Docker); ALLOW_PENDING=1 leaves out unmapped tables
 	scripts/import-rehearsal.sh
 
 .PHONY: import-journey
-import-journey: ## The rehearsal, then the release binary on the imported database: smoke.sh and e2e/imported.spec.ts
+import-journey: ## The rehearsal, then the release binary on the imported database: smoke.sh
 	$(PNPM) build
 	JOURNEY=1 scripts/import-rehearsal.sh
 
@@ -182,5 +171,9 @@ cloud: ## The Rust in cloud/ (needs rustup; not in `make ci`, its own workflow r
 	cd cloud && cargo build --locked --release --target wasm32-unknown-unknown
 
 .PHONY: ci
-ci: gen-check lint design test security chart e2e image ## Everything CI runs, in order
+ci: gen-check lint design test demo security ## What CI runs for the web app, design system and contract
 	@echo 'make ci: all checks passed'
+
+.PHONY: ci-go
+ci-go: gen-check-go lint-go test-go security-go import-journey check-e2e-build chart image ## What CI runs when the frozen Go server changes
+	@echo 'make ci-go: all checks passed'

@@ -37,7 +37,7 @@ import {
 } from './fixtures-meals';
 import { awardRules, learningErrorText, learningLinks, providerNames, type AwardRule } from './fixtures-learning';
 import { abbyHours, DEFAULT_LOCK_MESSAGE, LOCK_MESSAGE_MAX, webFilter } from './fixtures-screentime';
-import { me, methods, oidcLink, passkeys, phoneSessions, type OidcLink } from './fixtures-account';
+import { me, phoneSessions } from './fixtures-account';
 import {
   catalogErrorText,
   catalogRewards,
@@ -1448,68 +1448,11 @@ export function TvOpen() {
   );
 }
 
-/**
- * Account (slices 10 and 11): how you sign in, and where you're signed in. Passkeys are named so you
- * can tell them apart; phones are listed so a lost one can be signed out from here.
- */
-export function Account({ link = oidcLink, provider = methods.oidc?.name }: { link?: OidcLink | null; provider?: string | undefined }) {
+/** Account: where you're signed in. Phones are listed so a lost one can be signed out from here. */
+export function Account() {
   return (
     <ManageShell nav={settingsNav('/manage/account')}>
       <PageHeader title="Account" description={`Signed in as ${me.email}.`} />
-      <Section
-        title="Passkeys"
-        count={passkeys.length}
-        description="Sign in with your face, fingerprint or a security key instead of your password."
-        actions={<Button variant="primary">Add a passkey</Button>}
-      >
-        <List>
-          {passkeys.map((pk) => (
-            <ListRow
-              key={pk.id}
-              stackOnNarrow
-              title={pk.name}
-              meta={
-                <>
-                  <Tag tone={pk.backedUp ? 'positive' : 'neutral'}>{pk.backedUp ? 'Synced' : 'This device only'}</Tag>{' '}
-                  {[`added ${pk.createdAt}`, pk.lastUsedAt === undefined ? 'not used yet' : `last used ${pk.lastUsedAt}`].join(' · ')}
-                </>
-              }
-              trailing={
-                <>
-                  <Button variant="quiet" aria-label={`Rename ${pk.name}`}>
-                    Rename
-                  </Button>
-                  <Button variant="quiet" aria-label={`Remove ${pk.name}`}>
-                    Remove…
-                  </Button>
-                </>
-              }
-            />
-          ))}
-        </List>
-      </Section>
-      {(link !== null || provider !== undefined) && (
-      <Section title="Single sign-on" description="Your password and passkeys keep working either way.">
-        {link ? (
-          <List>
-            <ListRow
-              stackOnNarrow
-              title={`Linked to ${link.providerName}`}
-              meta={`${link.email} · since ${link.linkedAt}`}
-              trailing={
-                <Button variant="quiet" aria-label={`Unlink ${link.providerName}`}>
-                  Unlink…
-                </Button>
-              }
-            />
-          </List>
-        ) : (
-          <p className="m-0 text-muted-foreground">
-            Not linked. Choose “Sign in with {provider}” on the sign-in page once; it links when {provider} confirms {me.email}.
-          </p>
-        )}
-      </Section>
-      )}
       <Section title="Phones" count={phoneSessions.length} description="The OpenCozy app on your phone. Each stays signed in for 90 days.">
         <List>
           {phoneSessions.map((ps) => (
@@ -1533,88 +1476,6 @@ export function Account({ link = oidcLink, provider = methods.oidc?.name }: { li
         </List>
       </Section>
     </ManageShell>
-  );
-}
-
-export function AccountNotLinked() {
-  return <Account link={null} />;
-}
-
-/** Naming a new passkey; then the browser asks for a face, fingerprint or key. */
-export function PasskeyAdd() {
-  return (
-    <>
-      <Account />
-      <Sheet
-        open
-        onClose={noop}
-        title="Add a passkey"
-        description="Next, your browser asks you to use your face, fingerprint or a security key."
-        footer={
-          <>
-            <Button>Cancel</Button>
-            <Button variant="primary">Continue</Button>
-          </>
-        }
-      >
-        <Input label="Name" defaultValue="Laptop" maxLength={80} hint="So you can tell your passkeys apart, such as Laptop." required />
-      </Sheet>
-    </>
-  );
-}
-
-export function PasskeyRename() {
-  return (
-    <>
-      <Account />
-      <Sheet
-        open
-        onClose={noop}
-        title="Rename Security key"
-        footer={
-          <>
-            <Button>Cancel</Button>
-            <Button variant="primary">Save</Button>
-          </>
-        }
-      >
-        <Input label="Name" defaultValue="Security key" maxLength={80} required />
-      </Sheet>
-    </>
-  );
-}
-
-export function PasskeyRemove() {
-  return (
-    <>
-      <Account />
-      <ConfirmDialog
-        open
-        onCancel={noop}
-        onConfirm={noop}
-        title="Remove Security key?"
-        description="It won’t sign you in here any more. Also delete it from the key or password manager that holds it."
-        confirmLabel="Remove Security key"
-        tone="danger"
-      />
-    </>
-  );
-}
-
-export function SsoUnlink() {
-  return (
-    <>
-      <Account />
-      <ConfirmDialog
-        open
-        onCancel={noop}
-        onConfirm={noop}
-        title={`Unlink ${oidcLink.providerName}?`}
-        description={`“Sign in with ${oidcLink.providerName}” stops working for you until you use it again. Your password and passkeys keep working.`}
-        confirmLabel={`Unlink ${oidcLink.providerName}`}
-        tone="danger"
-      />
-    </>
   );
 }
 

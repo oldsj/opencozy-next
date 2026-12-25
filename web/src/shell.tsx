@@ -7,7 +7,6 @@ import {
   Hourglass,
   House,
   Inbox,
-  KeyRound,
   ListChecks,
   LogOut,
   MonitorSmartphone,
@@ -70,14 +69,13 @@ const groups: readonly { label: string; items: readonly Item[] }[] = [
 
 /**
  * The navigation for the page at `path`: its section marked current (a child's points under
- * Children), the inbox's count, and Account only when single sign-on is set up (all it has so far).
+ * Children), and the inbox's count.
  */
-export function manageGroups(path: string, waiting: number | undefined, sso: boolean): ManageNavGroup[] {
+export function manageGroups(path: string, waiting: number | undefined): ManageNavGroup[] {
   return groups.map((g) => {
-    const items: readonly Item[] = g.label === 'Setup' && sso ? [...g.items, { href: '/account', label: 'Account', icon: KeyRound }] : g.items;
     return {
       label: g.label,
-      items: items.map(({ also, ...item }) => ({
+      items: g.items.map(({ also, ...item }) => ({
         ...item,
         current: item.href === path || (also?.some((re) => re.test(path)) ?? false),
         ...(item.href === '/inbox' && waiting ? { badge: waiting } : {}),
@@ -98,9 +96,7 @@ export function useWaiting(enabled = true) {
 export function AdultShell({ me }: { me: Me }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const waiting = useWaiting();
-  // Account has only single sign-on so far: link it when that is set up.
-  const sso = $api.useQuery('get', '/auth/methods').data?.oidc;
-  const navGroups = manageGroups(path, waiting, !!sso);
+  const navGroups = manageGroups(path, waiting);
   return (
     <ManageShell
       nav={

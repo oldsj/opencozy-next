@@ -101,7 +101,7 @@ parameters:
     required: true
     description: |
       Required on every state change. A retry with the same key, from the same caller with the
-      same body, gets the first answer (for 30 days) instead of doing it again.
+      same body, gets the first answer (for 7 days) instead of doing it again.
     schema:
       type: string
       minLength: 1

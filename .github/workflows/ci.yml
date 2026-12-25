@@ -1,6 +1,9 @@
 name: CI
 
-# Each job runs `make` targets, so `make ci` reproduces CI locally.
+# Each job runs `make` targets, so `make ci` and `make ci-go` reproduce CI locally.
+#
+# `changes` runs every time and says which parts changed; the jobs of the other parts show as
+# skipped. The Go server is frozen: its jobs, and the image, run only when its files change.
 #
 # Public repository: every job runs on GitHub-hosted runners. Never point it at self-hosted
 # runners; a fork's pull request would run them.
@@ -22,8 +25,73 @@ env:
   CI: "true"
 
 jobs:
-  lint:
-    name: Generated code and lint
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.parts.outputs.go }}
+      web: ${{ steps.parts.outputs.web }}
+      locks: ${{ steps.parts.outputs.locks }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: parts
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A pull request is checked out as its merge into the base, so HEAD^1 is the base.
+          case "$EVENT" in
+            pull_request) base=HEAD^1 ;;
+            push) base=$BEFORE ;;
+            *) base= ;;
+          esac
+          if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only --no-renames "$base" HEAD)
+          else
+            echo "Nothing to compare with: everything runs."
+            files='.github/workflows/ci.yml'
+          fi
+          part() { # part <name> <pattern>
+            if grep -qE "$2" <<< "$files"; then found=true; else found=false; fi
+            echo "$1=$found" | tee -a "$GITHUB_OUTPUT"
+          }
+          part go '^(cmd|internal|tools|charts|scripts)/|^web/[^/]+\.go$|^(go\.mod|go\.sum|sqlc\.yaml|Dockerfile|\.dockerignore|\.golangci\.yml|\.github/workflows/ci\.yml)$'
+          part web '^(web|api)/|^(redocly\.yaml|\.node-version|Makefile|\.github/workflows/ci\.yml)$'
+          part locks '^cloud/Cargo\.lock$'
+
+  web:
+    name: Contract, web lint and unit tests
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: make gen-check
+      - run: make lint
+      - run: make test
+      # The click-through still builds, and none of it is in the app's build.
+      - run: make demo
+
+  lint-go:
+    name: Go generated code and lint
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -36,24 +104,13 @@ jobs:
           cache-dependency-path: |
             go.sum
             tools/go.sum
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: web/package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-      - run: pnpm --dir web install --frozen-lockfile
-      - run: make gen-check
-      - run: make lint
-      # The web unit tests need no database, so they run here rather than in the Go test job.
-      - run: make test-web
-      # The click-through still builds, and none of it is in the app's build.
-      - run: make demo
+      - run: make gen-check-go
+      - run: make lint-go
 
   test:
     name: Tests (Go -race on Postgres)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # The Dockerfile's build image, so tests and the binary use one toolchain.
@@ -92,84 +149,10 @@ jobs:
       # DB_UP= skips the Compose Postgres: the service above is the database.
       - run: make test-go DB_UP=
 
-  e2e:
-    name: Playwright e2e
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # On the runner itself, not in Playwright's container: the service's port is then on
-    # localhost, and the app refuses sslmode=disable for any other database host.
-    services:
-      postgres:
-        image: postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
-        env:
-          POSTGRES_USER: app
-          POSTGRES_PASSWORD: app-dev-only
-          POSTGRES_DB: app_e2e
-          PGDATA: /tmp/pgdata
-        ports:
-          - 5432:5432
-    env:
-      PG_HOST: localhost
-      E2E_DATABASE_URL: postgres://app:app-dev-only@localhost:5432/app_e2e?sslmode=disable
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: web/package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-      - run: pnpm --dir web install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-        working-directory: web
-      - name: Wait for PostgreSQL
-        run: |
-          for _ in $(seq 60); do
-            if (exec 3<>"/dev/tcp/$PG_HOST/5432") 2>/dev/null; then exit 0; fi
-            sleep 1
-          done
-          echo "PostgreSQL did not start listening on $PG_HOST:5432" >&2
-          exit 1
-        shell: bash
-      # `make e2e` without its Compose database reset (the service above is a fresh app_e2e), spelled
-      # out here. Keep in step with the build-e2e and e2e targets.
-      - run: pnpm --dir web build
-      # An e2e build: its calendar and single sign-on clients may reach 127.0.0.1, where the tests serve a fixture feed and a fake OIDC provider.
-      - run: CGO_ENABLED=0 go build -tags embedweb,e2e -trimpath -o bin/app ./cmd/app
-      - name: The release check refuses this e2e binary
-        run: "! scripts/check-release-binary.sh bin/app"
-      - name: The e2e build opens 127.0.0.1 and ::1 only to the calendar and single sign-on clients
-        run: go test -tags e2e -run TestE2EBuild ./internal/egress/
-      - run: pnpm exec playwright test
-        working-directory: web
-        env:
-          DATABASE_URL: ${{ env.E2E_DATABASE_URL }}
-      # The household's day (e2e/journey.spec.ts) again, on the release binary as the image ships
-      # it (embedweb, no e2e tag) and a fresh database. Keep in step with the e2e-release target.
-      - run: CGO_ENABLED=0 go build -tags embedweb -trimpath -o bin/app-release ./cmd/app
-      - run: scripts/check-release-binary.sh bin/app-release
-      - run: psql "$E2E_DATABASE_URL" -q -c 'CREATE DATABASE app_e2e_release'
-      - run: pnpm exec playwright test -c playwright.release.config.ts
-        working-directory: web
-        env:
-          DATABASE_URL: postgres://app:app-dev-only@localhost:5432/app_e2e_release?sslmode=disable
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: playwright-report
-          path: |
-            web/playwright-report
-            web/test-results
-          retention-days: 7
-
   imported:
     name: Import rehearsal, then the app on the imported database
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -187,22 +170,18 @@ jobs:
         with:
           node-version-file: .node-version
       - run: pnpm --dir web install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-        working-directory: web
       # The full rehearsal (nothing pending: a real import into a fresh database, in Docker), then
-      # the release binary on it: smoke.sh and e2e/imported.spec.ts.
+      # the release binary on it: smoke.sh.
       - run: make import-journey
         env:
           ALLOW_PENDING: '0'
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: imported-playwright-report
-          path: web/test-results
-          retention-days: 7
+      # Uses the web build the step above made.
+      - run: make check-e2e-build
 
   design:
     name: Design system (previews, tokens, axe)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -229,7 +208,9 @@ jobs:
           retention-days: 7
 
   security:
-    name: Vulnerability scans
+    name: Vulnerability scans (web and Rust)
+    needs: changes
+    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.locks == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -248,11 +229,31 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
-      # govulncheck and osv-scanner are pinned in tools/go.mod: no container action needed.
+      # osv-scanner is pinned in tools/go.mod: no container action needed.
       - run: make security
+
+  security-go:
+    name: Vulnerability scans (Go)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+      - run: make security-go
 
   chart:
     name: Helm chart
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -271,9 +272,13 @@ jobs:
 
   image:
     name: Image (amd64 + arm64)
-    needs: [lint, test, e2e, imported, design, security, chart]
-    # Only main pushes the image. `make image` builds the same Dockerfile locally.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [changes, web, lint-go, test, imported, design, security, security-go, chart]
+    # Only main pushes the image, and only when the Go server's files changed; the web app's checks
+    # may be skipped then. `make image` builds the same Dockerfile locally.
+    if: >-
+      !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
+      needs.changes.outputs.go == 'true' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

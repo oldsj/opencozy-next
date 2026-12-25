@@ -25,9 +25,8 @@
 # JOURNEY=1 then runs the app on the imported database (after a real import, so with
 # ALLOW_PENDING=1 until nothing is pending): scripts/import-rehearsal/journey.sql is applied to
 # the old database last (keys the tests hold, no time limits), the release binary (embedweb, not
-# the e2e build) serves the imported database, scripts/smoke.sh checks it, and Playwright runs
-# web/e2e/imported.spec.ts against it. Needs web/dist built (pnpm --dir web build) and Playwright's
-# Chromium.
+# the e2e build) serves the imported database and scripts/smoke.sh checks it. Needs web/dist built
+# (pnpm --dir web build).
 #
 # Needs Docker and Go. Prints timings. DAYS=3650 seeds ten years of the daily chore instead of one
 # (more volume for the timing). KEEP=1 leaves the container running for a look.
@@ -206,7 +205,7 @@ else
 fi
 echo "Refused: $(tail -n 1 "$work/again.txt")"
 
-journey() { # the release binary on the imported database: smoke test, then imported.spec.ts
+journey() { # the release binary on the imported database: smoke test
   local port=${JOURNEY_PORT:-18090} origin pid status=0
   origin="http://localhost:$port"
   LISTEN_ADDR="127.0.0.1:$port" PUBLIC_ORIGIN="$origin" WEBAUTHN_RP_ID=localhost WEBAUTHN_ORIGINS="$origin" \
@@ -216,15 +215,13 @@ journey() { # the release binary on the imported database: smoke test, then impo
   for _ in $(seq 1 30); do curl -fsS -o /dev/null "$origin/readyz" 2> /dev/null && break; sleep 0.5; done
   # The fixture's router and the journey's assistant (importer_test.go, journey.sql).
   local mcp=oca_yaoh_muqPvFYqb3PNl1V6q7_I7O_Lz-zYc0zll0tM3s skip=0
-  if ! grep -q '^  /mcp:' "$root/api/openapi.yaml"; then
+  if ! grep -q '^  /mcp:' "$root/internal/api/openapi.yaml"; then
     # Until slice 12 serves MCP, only its check may be skipped; it starts once /mcp is in the contract.
-    echo "No /mcp in api/openapi.yaml yet: the smoke test's MCP check is skipped"
+    echo "No /mcp in internal/api/openapi.yaml yet: the smoke test's MCP check is skipped"
     mcp='' skip=1
   fi
   OPENCOZY_SMOKE_ROUTER_TOKEN=ocz__koCd_CivNhz2YxuA1Boq99DgqwxWJ9ULvrZgF5RUd0 OPENCOZY_SMOKE_MCP_TOKEN=$mcp SMOKE_ALLOW_SKIP=$skip \
     timed "smoke test" "$root/scripts/smoke.sh" "$origin" || { status=$?; fail "the smoke test failed on the imported database"; }
-  IMPORTED_URL="$origin" timed "imported.spec.ts" pnpm --dir "$root/web" exec playwright test --config playwright.imported.config.ts \
-    || { status=$?; fail "imported.spec.ts failed on the imported database"; }
   kill "$pid" 2> /dev/null || true
   wait "$pid" 2> /dev/null || true
   if [ "$status" != 0 ]; then echo "== Server log (last 40 lines)"; tail -n 40 "$work/serve.log"; fi

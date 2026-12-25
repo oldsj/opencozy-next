@@ -29,7 +29,7 @@ export const household: S['Household'] = {
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   version: 1,
 };
-const me = (): S['Me'] => ({ adult: { id: 'adult-1', email: 'sam@example.test', name: parent }, household });
+const me = (): S['Me'] => ({ adult: { id: 'adult-1', email: 'sam@example.test', name: parent }, household, signedInAt: iso() });
 
 // ---- The children and their day ----------------------------------------------------------
 
@@ -325,8 +325,6 @@ const event = (title: string, days: number, hour: number, children: string[]): S
 const events = [event('Swimming', 0, 16, ['abby']), event('Dentist', 1, 9, ['ezra']), event('Dinner with friends', 2, 18, []), event('Library', 3, 15, ['noor'])];
 
 on('get', '/auth/me', () => ok(me()));
-on('get', '/auth/methods', () => ok({ passkeys: false, oidc: null }));
-on('post', '/auth/login', () => ok(me()));
 on('post', '/auth/logout', gone);
 on('get', '/household', () => ok(household));
 on('patch', '/household', ({ body }) => {

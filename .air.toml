@@ -1,4 +1,4 @@
-# Go hot reload for `make dev`: rebuilds and restarts the API when Go or SQL files change.
+# Go hot reload for `make dev-go`: rebuilds and restarts the API when Go or SQL files change.
 root = "."
 tmp_dir = "tmp"
 

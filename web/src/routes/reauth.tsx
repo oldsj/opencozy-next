@@ -1,58 +1,43 @@
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { ConfirmDialog, Input } from '@app/design';
+import { ConfirmDialog } from '@app/design';
 
-import { $api, errorCode, errorMessage } from '../api/client';
+import { errorCode, meQuery } from '../api/client';
+import { signIn } from '../signin';
+
+// The server's limit is 10 minutes; asking a minute early leaves time to fill in the form.
+const RECENT_MS = 9 * 60_000;
+
+const needsSignIn = (error: unknown) => errorCode(error) === 'reauthentication_required';
 
 // Pairing a display or a device, and issuing credentials, need a sign-in within the last 10
-// minutes. When the server asks for the password again, this asks for it, confirms the sign-in,
-// and runs the change again (with the same Idempotency-Key, so it still happens once).
+// minutes. This sends the adult through the sign-in again and back to this page.
 export function useReauth() {
-  const [again, setAgain] = useState<(() => void) | null>(null);
-  const [password, setPassword] = useState('');
-  const confirm = $api.useMutation('post', '/auth/confirm');
-  const close = () => {
-    setAgain(null);
-    setPassword('');
-    confirm.reset();
+  const signedInAt = useQuery(meQuery).data?.signedInAt;
+  const [asking, setAsking] = useState(false);
+
+  /** Runs `open`, or asks for the sign-in first when it is too old: before a form, not after it. */
+  const first = (open: () => void) => {
+    if (signedInAt !== undefined && Date.now() - Date.parse(signedInAt) > RECENT_MS) setAsking(true);
+    else open();
   };
 
-  /** True when the error asks for the password; the change is run again once it is confirmed. */
-  const ask = (error: unknown, retry: () => void): boolean => {
-    if (errorCode(error) !== 'reauthentication_required') return false;
-    setAgain(() => retry);
-    return true;
+  /** Asks for the sign-in when that is what the server's error wants. */
+  const ask = (error: unknown) => {
+    if (needsSignIn(error)) setAsking(true);
   };
 
   const dialog = (
     <ConfirmDialog
-      open={again !== null}
-      title="Enter your password again"
-      description="This needs a recent sign-in."
-      confirmLabel="Continue"
-      pending={confirm.isPending}
-      error={confirm.error ? errorMessage(confirm.error) : undefined}
-      onCancel={close}
-      onConfirm={() => {
-        confirm.mutate({ body: { password } }, {
-          onSuccess: () => {
-            const retry = again;
-            close();
-            retry?.();
-          },
-        });
-      }}
-    >
-      <Input
-        label="Password"
-        type="password"
-        autoComplete="current-password"
-        maxLength={256}
-        value={password}
-        onChange={(e) => { setPassword(e.target.value); }}
-      />
-    </ConfirmDialog>
+      open={asking}
+      title="Sign in again first"
+      description="This needs a recent sign-in. You’ll come back to this page."
+      confirmLabel="Sign in with Google"
+      onCancel={() => { setAsking(false); }}
+      onConfirm={() => { signIn(window.location.pathname + window.location.search); }}
+    />
   );
 
-  return { ask, dialog, needsPassword: (error: unknown) => errorCode(error) === 'reauthentication_required' };
+  return { first, ask, dialog, needsSignIn };
 }

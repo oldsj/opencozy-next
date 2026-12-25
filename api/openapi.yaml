@@ -4,20 +4,38 @@ info:
   version: 0.1.0
   description: |
     The wire contract for every OpenCozy client. Each domain's operations live in their own file
-    in api/src/; `make gen` bundles them into api/openapi.yaml, and the Go server (internal/api)
-    and the TypeScript client (web/src/api/schema.gen.ts) are generated from that.
+    in api/src/; `make gen` bundles them into api/openapi.yaml, and the server (cloud/) and the
+    TypeScript client (web/src/api/schema.gen.ts) are generated from that. The Go server in this
+    repository is frozen and has its own older copy (internal/api/openapi.yaml).
 
-    **Who may call what** is declared on each operation, and the declaration is the check
-    (internal/authz): `x-actors` lists the actor kinds allowed (`public` for none needed),
-    `x-scopes` the scopes a service or assistant credential needs, `x-display-scopes` the scopes
-    a wall display needs, `x-child-param` the path parameter naming a child, `x-recent-auth` an
-    adult sign-in within 10 minutes, and `x-body-limit` the body cap in bytes (default 64 KiB).
-    An operation without `x-actors` is refused and stops the server from starting.
+    **Who may call what** is declared on each operation, and the declaration is the check:
+    `x-actors` lists the actor kinds allowed (`public` for none needed), `x-scopes` the scopes a
+    service or assistant credential needs, `x-display-scopes` the scopes a wall display needs,
+    `x-child-param` the path parameter naming a child, `x-recent-auth` an adult sign-in within 10
+    minutes (otherwise 403 `reauthentication_required`: go through `/signin` again), and
+    `x-body-limit` the body cap in bytes (default 64 KiB). An operation without `x-actors` doesn't
+    build.
 
     Credentials: the adult web session is the `__Host-session` cookie, a wall display the
     `__Host-display` cookie; parent phones (`ocp_`), service credentials (`ocz_`) and assistants
     (`oca_`) send `Authorization: Bearer`. Every authentication failure is the same 401.
-    Cross-site state-changing requests with cookies are refused by Go's `http.CrossOriginProtection`.
+    Cross-site state-changing requests with cookies are refused.
+
+    **Signing in** is `GET /signin`, a page address outside `/api` and so not an operation here.
+    Cloudflare Access stands in front of that path only and signs the adult in with Google. The
+    server then finds the adult by the email Access confirmed; it never creates anyone.
+
+    - On the web, `/signin?next=<path>`: sets the `__Host-session` cookie (30 days) and redirects to
+      `next`. `next` must be a path of this app: it starts with one `/`, names no other site once
+      resolved, and isn't under `/api`, `/signin` or `/login`. Anything else counts as `/`. Going
+      through it while signed in makes the sign-in recent again.
+    - In the iOS app, `/signin?for=app&challenge=<hash>`: redirects to `opencozy://signin?code=…`.
+      `challenge` is the SHA-256 of the app's `verifier`, base64url, 43 characters.
+      `POST /phone/sessions` swaps the code and the verifier for a session.
+    - A failure redirects to `/login?error=<code>`, or in the iOS app to
+      `opencozy://signin?error=<code>`: `no_adult` (no adult here has that email), `sign_in_failed`
+      (Access's answer was missing, wrong or too old) or `kid_device` (a child's device: the request
+      carries a `__Host-device` cookie).
 
     **Signed device requests** (the `device` actor, slice 7). A paired kid app signs every
     request with the P-256 key it made at pairing, in four headers:
@@ -33,7 +51,7 @@ info:
     acts only for its own child. Its web view uses the `__Host-device` cookie (`device-web`, 24
     hours, also only its child). A present device cookie decides the request on its own: when it
     is no longer valid the request gets 401, never the adult or display cookie beside it, and
-    signing in while it is present is refused (409 `kid_device`).
+    signing in while it is present is refused (`kid_device`, above).
     Clients send `X-OpenCozy-Client: <app>/<version>`; a client too old for the server gets 426.
 servers:
   - url: /api
@@ -65,50 +83,6 @@ tags:
   - name: mcp
     description: The assistant's Model Context Protocol endpoint
 paths:
-  /auth/login:
-    post:
-      operationId: login
-      summary: Sign in with email and password
-      tags:
-        - auth
-      x-actors:
-        - public
-      x-body-limit: 4096
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/Credentials'
-            example:
-              email: adult@example.test
-              password: a long enough password
-      responses:
-        '200':
-          description: Signed in
-          headers:
-            Set-Cookie:
-              $ref: '#/components/headers/SetSession'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Me'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '409':
-          description: A child's device (`kid_device`, the request carries a device cookie); sign in elsewhere
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '413':
-          $ref: '#/components/responses/TooLarge'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        default:
-          $ref: '#/components/responses/Error'
   /auth/logout:
     post:
       operationId: logout
@@ -147,440 +121,6 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        default:
-          $ref: '#/components/responses/Error'
-  /auth/confirm:
-    post:
-      operationId: confirmSignIn
-      summary: Enter the password again, for operations that need a recent sign-in
-      tags:
-        - auth
-      x-actors:
-        - adult
-      x-body-limit: 4096
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required:
-                - password
-              properties:
-                password:
-                  type: string
-                  minLength: 1
-                  maxLength: 256
-            example:
-              password: a long enough password
-      responses:
-        '204':
-          description: Confirmed
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        default:
-          $ref: '#/components/responses/Error'
-  /auth/methods:
-    get:
-      operationId: getSignInMethods
-      summary: How adults can sign in here, for the sign-in page
-      tags:
-        - auth
-      x-actors:
-        - public
-      responses:
-        '200':
-          description: The sign-in methods
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SignInMethods'
-        default:
-          $ref: '#/components/responses/Error'
-  /auth/oidc/start:
-    post:
-      operationId: startOidcSignIn
-      summary: Start signing in with the single sign-on provider
-      tags:
-        - auth
-      x-actors:
-        - public
-      x-body-limit: 1
-      responses:
-        '200':
-          description: Send the browser to `url`
-          headers:
-            Set-Cookie:
-              $ref: '#/components/headers/SetSignIn'
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                required:
-                  - url
-                properties:
-                  url:
-                    type: string
-                    format: uri
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          description: A child's device (`kid_device`, the request carries a device cookie); sign in elsewhere
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '503':
-          description: The provider can't be reached (`oidc_unavailable`)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        default:
-          $ref: '#/components/responses/Error'
-  /auth/callback/oidc:
-    get:
-      operationId: oidcCallback
-      summary: Where the provider sends the browser back; redirects to the app
-      description: |
-        Registered at the provider as `<PUBLIC_ORIGIN>/api/auth/callback/oidc`, the old app's path.
-        Every outcome is a 303: to `/` with a new session, or to `/login?error=<code>`.
-      tags:
-        - auth
-      x-actors:
-        - public
-      parameters:
-        - name: code
-          in: query
-          schema:
-            type: string
-            maxLength: 2048
-        - name: state
-          in: query
-          schema:
-            type: string
-            maxLength: 256
-        - name: iss
-          in: query
-          schema:
-            type: string
-            maxLength: 2048
-        - name: error
-          in: query
-          schema:
-            type: string
-            maxLength: 256
-        - name: __Host-oidc
-          in: cookie
-          schema:
-            type: string
-            maxLength: 256
-      responses:
-        '303':
-          description: Back to the app
-          headers:
-            Location:
-              schema:
-                type: string
-            Set-Cookie:
-              $ref: '#/components/headers/SetSession'
-        default:
-          $ref: '#/components/responses/Error'
-  /auth/oidc/link:
-    get:
-      operationId: getOidcLink
-      summary: Your single sign-on link, if you have one
-      tags:
-        - auth
-      x-actors:
-        - adult
-      responses:
-        '200':
-          description: The link, or null when there is none
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                required:
-                  - link
-                properties:
-                  link:
-                    oneOf:
-                      - $ref: '#/components/schemas/OidcLink'
-                      - type: 'null'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        default:
-          $ref: '#/components/responses/Error'
-    delete:
-      operationId: unlinkOidc
-      summary: Unlink your single sign-on account
-      description: |
-        Signing in with the provider stops working for you until you use it again, when it links
-        afresh by your verified email. Your password and passkeys keep working.
-      tags:
-        - auth
-      x-actors:
-        - adult
-      x-recent-auth: true
-      responses:
-        '204':
-          description: Unlinked
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        default:
-          $ref: '#/components/responses/Error'
-  /auth/passkey/options:
-    post:
-      operationId: passkeySignInOptions
-      summary: Start signing in with a passkey
-      tags:
-        - auth
-      x-actors:
-        - public
-      responses:
-        '200':
-          description: Options for navigator.credentials.get
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PasskeyOptions'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        default:
-          $ref: '#/components/responses/Error'
-  /auth/passkey:
-    post:
-      operationId: passkeySignIn
-      summary: Sign in with a passkey
-      tags:
-        - auth
-      x-actors:
-        - public
-      x-body-limit: 16384
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PasskeyResponse'
-            example:
-              challengeId: 0195f2d4-0000-7000-8000-000000000000
-              credential: {}
-      responses:
-        '200':
-          description: Signed in
-          headers:
-            Set-Cookie:
-              $ref: '#/components/headers/SetSession'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Me'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '409':
-          description: A child's device (`kid_device`, the request carries a device cookie); sign in elsewhere
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '413':
-          $ref: '#/components/responses/TooLarge'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        default:
-          $ref: '#/components/responses/Error'
-  /auth/passkey/confirm/options:
-    post:
-      operationId: passkeyConfirmOptions
-      summary: Start confirming this sign-in with one of your passkeys
-      tags:
-        - auth
-      x-actors:
-        - adult
-      responses:
-        '200':
-          description: Options for navigator.credentials.get
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PasskeyOptions'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        default:
-          $ref: '#/components/responses/Error'
-  /auth/passkey/confirm:
-    post:
-      operationId: passkeyConfirm
-      summary: Confirm this sign-in with a passkey, for operations that need a recent sign-in
-      tags:
-        - auth
-      x-actors:
-        - adult
-      x-body-limit: 16384
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PasskeyResponse'
-            example:
-              challengeId: 0195f2d4-0000-7000-8000-000000000000
-              credential: {}
-      responses:
-        '204':
-          description: Confirmed
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '413':
-          $ref: '#/components/responses/TooLarge'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        default:
-          $ref: '#/components/responses/Error'
-  /auth/passkeys:
-    get:
-      operationId: listPasskeys
-      summary: Your passkeys
-      tags:
-        - auth
-      x-actors:
-        - adult
-      responses:
-        '200':
-          description: Your passkeys, oldest first
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Passkeys'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        default:
-          $ref: '#/components/responses/Error'
-    post:
-      operationId: addPasskey
-      summary: Add a passkey
-      tags:
-        - auth
-      x-actors:
-        - adult
-      x-recent-auth: true
-      x-body-limit: 16384
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/NewPasskey'
-            example:
-              challengeId: 0195f2d4-0000-7000-8000-000000000000
-              name: Laptop
-              credential: {}
-      responses:
-        '201':
-          description: Added
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Passkey'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '413':
-          $ref: '#/components/responses/TooLarge'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity'
-        default:
-          $ref: '#/components/responses/Error'
-  /auth/passkeys/options:
-    post:
-      operationId: passkeyRegistrationOptions
-      summary: Start adding a passkey
-      tags:
-        - auth
-      x-actors:
-        - adult
-      x-recent-auth: true
-      responses:
-        '200':
-          description: Options for navigator.credentials.create
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PasskeyOptions'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        default:
-          $ref: '#/components/responses/Error'
-  /auth/passkeys/{passkeyId}:
-    parameters:
-      - name: passkeyId
-        in: path
-        required: true
-        schema:
-          $ref: '#/components/schemas/Id'
-    delete:
-      operationId: removePasskey
-      summary: Remove a passkey; it stops working at once
-      tags:
-        - auth
-      x-actors:
-        - adult
-      x-recent-auth: true
-      responses:
-        '204':
-          description: Removed
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
         default:
           $ref: '#/components/responses/Error'
   /household:
@@ -1608,123 +1148,16 @@ paths:
   /phone/sessions:
     post:
       operationId: phoneSignIn
-      summary: Sign a parent phone in with an email and password
-      description: The token is in this response only. Every failure is the same 401.
+      summary: Sign a parent phone in with the code from /signin
+      description: |
+        The code came to the app as `opencozy://signin?code=…`. It works once, for two minutes, and
+        only with the `verifier` whose SHA-256 (base64url, no padding) was the `challenge` in
+        `/signin?for=app&challenge=…`. A wrong, used or late code, or the wrong verifier, is the same
+        401. The token is in this response only.
       tags:
         - phones
       x-actors:
         - public
-      x-body-limit: 4096
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required:
-                - email
-                - password
-                - deviceName
-              properties:
-                email:
-                  type: string
-                  format: email
-                  maxLength: 254
-                password:
-                  type: string
-                  minLength: 1
-                  maxLength: 256
-                deviceName:
-                  $ref: '#/components/schemas/PhoneName'
-            example:
-              email: alex@example.test
-              password: correct horse battery staple
-              deviceName: Alex's iPhone
-      responses:
-        '201':
-          description: Signed in
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PhoneSignedIn'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '413':
-          $ref: '#/components/responses/TooLarge'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        default:
-          $ref: '#/components/responses/Error'
-  /phone/sessions/passkey:
-    post:
-      operationId: phoneSignInWithPasskey
-      summary: Sign a parent phone in with a passkey
-      description: |
-        Start with `POST /auth/passkey/options`, then send the authenticator's response here with
-        the phone's name. The token is in this response only.
-      tags:
-        - phones
-      x-actors:
-        - public
-      x-body-limit: 16384
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required:
-                - challengeId
-                - credential
-                - deviceName
-              properties:
-                challengeId:
-                  $ref: '#/components/schemas/Id'
-                credential:
-                  type: object
-                  additionalProperties: true
-                  description: PublicKeyCredential.toJSON()
-                deviceName:
-                  $ref: '#/components/schemas/PhoneName'
-            example:
-              challengeId: 0195f2d4-0000-7000-8000-000000000000
-              credential: {}
-              deviceName: Alex's iPhone
-      responses:
-        '201':
-          description: Signed in
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PhoneSignedIn'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '413':
-          $ref: '#/components/responses/TooLarge'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        default:
-          $ref: '#/components/responses/Error'
-  /phone/sessions/web:
-    post:
-      operationId: phoneSignInFromWeb
-      summary: Sign a parent phone in from the web sign-in in its app
-      description: |
-        The iOS app sends its web view's session cookie natively, after the parent signs in there,
-        so they sign in once. Needs a recent sign-in. The token is in this response only. A request
-        from a web page (`Sec-Fetch-Site` other than `none`) is refused with 403 `use_the_app`, so
-        page script can't read a phone token.
-      tags:
-        - phones
-      x-actors:
-        - adult
-      x-recent-auth: true
       x-body-limit: 1024
       requestBody:
         required: true
@@ -1734,11 +1167,23 @@ paths:
               type: object
               additionalProperties: false
               required:
+                - code
+                - verifier
                 - deviceName
               properties:
+                code:
+                  type: string
+                  pattern: ^[A-Za-z0-9_-]{43}$
+                  description: The one-time code from the redirect
+                verifier:
+                  type: string
+                  pattern: ^[A-Za-z0-9_-]{43}$
+                  description: The text behind the challenge, 32 random bytes in base64url, made by the app for this sign-in
                 deviceName:
                   $ref: '#/components/schemas/PhoneName'
             example:
+              code: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+              verifier: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
               deviceName: Alex's iPhone
       responses:
         '201':
@@ -1751,10 +1196,10 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
         '413':
           $ref: '#/components/responses/TooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
   /phone/session:
@@ -2015,7 +1460,10 @@ paths:
   /today/chores/{choreId}/complete:
     post:
       operationId: completeChore
-      summary: Mark today's chore done; it waits for an adult's approval
+      summary: Mark a chore done; it waits for an adult's approval
+      description: |
+        `day` is the day it was done. Today and the two days before count; any other day, or a day the
+        chore wasn't on, is 409 `not_today`.
       tags:
         - today
       x-actors:
@@ -2029,7 +1477,7 @@ paths:
       x-display-scopes:
         - today
       x-command: true
-      x-body-limit: 1
+      x-body-limit: 256
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - name: choreId
@@ -2037,6 +1485,8 @@ paths:
           required: true
           schema:
             $ref: '#/components/schemas/Id'
+      requestBody:
+        $ref: '#/components/requestBodies/ForDay'
       responses:
         '200':
           description: Done, waiting for approval
@@ -2044,6 +1494,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TodayItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -2052,6 +1504,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         default:
@@ -2059,7 +1513,10 @@ paths:
   /today/routines/{routineId}/steps/{stepId}/check:
     post:
       operationId: checkRoutineStep
-      summary: Tick a step of today's routine; the last one sends the routine for approval
+      summary: Tick a step of a routine; the last one sends the routine for approval
+      description: |
+        `day` is the day it was done. Today and the two days before count; any other day, or a day the
+        routine wasn't on, is 409 `not_today`.
       tags:
         - today
       x-actors:
@@ -2073,7 +1530,7 @@ paths:
       x-display-scopes:
         - today
       x-command: true
-      x-body-limit: 1
+      x-body-limit: 256
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - name: routineId
@@ -2086,6 +1543,8 @@ paths:
           required: true
           schema:
             $ref: '#/components/schemas/Id'
+      requestBody:
+        $ref: '#/components/requestBodies/ForDay'
       responses:
         '200':
           description: Ticked
@@ -2093,6 +1552,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TodayGroup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -2101,6 +1562,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         default:
@@ -5728,21 +5191,6 @@ components:
       type: http
       scheme: bearer
   schemas:
-    Credentials:
-      type: object
-      additionalProperties: false
-      required:
-        - email
-        - password
-      properties:
-        email:
-          type: string
-          format: email
-          maxLength: 254
-        password:
-          type: string
-          minLength: 1
-          maxLength: 256
     ErrorDetail:
       type: object
       required:
@@ -5796,6 +5244,7 @@ components:
       required:
         - adult
         - household
+        - signedInAt
       properties:
         adult:
           type: object
@@ -5812,136 +5261,12 @@ components:
               type: string
         household:
           $ref: '#/components/schemas/Household'
-    OidcProvider:
-      type: object
-      additionalProperties: false
-      required:
-        - name
-      properties:
-        name:
+        signedInAt:
           type: string
-    SignInMethods:
-      type: object
-      additionalProperties: false
-      required:
-        - passkeys
-        - oidc
-      properties:
-        passkeys:
-          type: boolean
-          description: Passkeys are set up on this server (WEBAUTHN_RP_ID)
-        passkeyRpId:
-          type: string
-          maxLength: 253
+          format: date-time
           description: |
-            The passkeys' relying party ID (WEBAUTHN_RP_ID), when passkeys are set up. It is public
-            anyway (every ceremony carries it); a deploy check compares it with the site's host,
-            since passkeys made for another name can't sign in here.
-        passkeyOrigins:
-          type: array
-          maxItems: 32
-          items:
-            type: string
-            maxLength: 255
-          description: The origins passkeys may be used from (WEBAUTHN_ORIGINS), when passkeys are set up
-        oidc:
-          description: The single sign-on provider's button name ("Sign in with <name>"), or null when it isn't set up
-          oneOf:
-            - $ref: '#/components/schemas/OidcProvider'
-            - type: 'null'
-    OidcLink:
-      type: object
-      additionalProperties: false
-      required:
-        - email
-        - linkedAt
-      properties:
-        email:
-          type: string
-          description: The email the provider confirmed when the link was made
-        linkedAt:
-          type: string
-          format: date-time
-        lastUsedAt:
-          type: string
-          format: date-time
-    PasskeyOptions:
-      type: object
-      additionalProperties: false
-      required:
-        - challengeId
-        - options
-      properties:
-        challengeId:
-          $ref: '#/components/schemas/Id'
-        options:
-          type: object
-          additionalProperties: true
-          description: PublicKeyCredentialCreationOptionsJSON or PublicKeyCredentialRequestOptionsJSON
-    PasskeyResponse:
-      type: object
-      additionalProperties: false
-      required:
-        - challengeId
-        - credential
-      properties:
-        challengeId:
-          $ref: '#/components/schemas/Id'
-        credential:
-          type: object
-          additionalProperties: true
-          description: PublicKeyCredential.toJSON()
-    Passkey:
-      type: object
-      additionalProperties: false
-      required:
-        - id
-        - name
-        - createdAt
-        - backedUp
-      properties:
-        id:
-          $ref: '#/components/schemas/Id'
-        name:
-          type: string
-        createdAt:
-          type: string
-          format: date-time
-        lastUsedAt:
-          type: string
-          format: date-time
-        backedUp:
-          type: boolean
-          description: Synced to a password manager or cloud keychain, so it survives losing the device.
-    Passkeys:
-      type: object
-      additionalProperties: false
-      required:
-        - passkeys
-      properties:
-        passkeys:
-          type: array
-          maxItems: 100
-          items:
-            $ref: '#/components/schemas/Passkey'
-    NewPasskey:
-      type: object
-      additionalProperties: false
-      required:
-        - challengeId
-        - name
-        - credential
-      properties:
-        challengeId:
-          $ref: '#/components/schemas/Id'
-        name:
-          type: string
-          minLength: 1
-          maxLength: 80
-        credential:
-          type: object
-          additionalProperties: true
-          description: PublicKeyCredential.toJSON()
+            When the adult last came through `/signin` in this session (for a phone, when it signed
+            in). Operations with `x-recent-auth` need it to be at most 10 minutes ago.
     ProfileColor:
       type: string
       enum:
@@ -8807,8 +8132,8 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-    BadRequest:
-      description: The request does not match the contract
+    Forbidden:
+      description: This caller may not do this, including any cross-origin unsafe request
       content:
         application/json:
           schema:
@@ -8819,26 +8144,20 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+    BadRequest:
+      description: The request does not match the contract
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     TooLarge:
       description: The request body is over the operation's limit
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-    TooManyRequests:
-      description: Rate limited; retry after the Retry-After header
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-    Forbidden:
-      description: This caller may not do this, including any cross-origin unsafe request
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-    NotFound:
-      description: No such resource for this caller
+    UnprocessableEntity:
+      description: This Idempotency-Key was already used for a different request
       content:
         application/json:
           schema:
@@ -8849,8 +8168,14 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-    UnprocessableEntity:
-      description: This Idempotency-Key was already used for a different request
+    NotFound:
+      description: No such resource for this caller
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Rate limited; retry after the Retry-After header
       content:
         application/json:
           schema:
@@ -8878,10 +8203,6 @@ components:
       description: Sets or clears the __Host-session cookie
       schema:
         type: string
-    SetSignIn:
-      description: Sets the __Host-oidc cookie that binds the sign-in to this browser (10 minutes; the callback clears it)
-      schema:
-        type: string
   parameters:
     IdempotencyKey:
       name: Idempotency-Key
@@ -8889,7 +8210,7 @@ components:
       required: true
       description: |
         Required on every state change. A retry with the same key, from the same caller with the
-        same body, gets the first answer (for 30 days) instead of doing it again.
+        same body, gets the first answer (for 7 days) instead of doing it again.
       schema:
         type: string
         minLength: 1
@@ -8919,3 +8240,18 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/Id'
+  requestBodies:
+    ForDay:
+      required: false
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              day:
+                type: string
+                format: date
+                description: The household's date it was done on. Optional for now; today when left out.
+          example:
+            day: '2026-12-24'

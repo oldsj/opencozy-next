@@ -66,20 +66,17 @@ export function DevicesPage() {
   const startPairing = (child: Child) => {
     const known = list.map((d) => d.id);
     const attempt = `pair:${child.id}`;
-    const ask = () => {
-      offer.mutate(
-        { params: attempts.params(attempt), body: { childId: child.id } },
-        {
-          onSettled: attempts.settleIfAnswered(attempt),
-          // The offer lasts 5 minutes; count them on this clock, which may differ from the server's.
-          onSuccess: (o) => { setPairing({ child, offer: o, deadline: Date.now() + 5 * 60 * 1000, known }); },
-          onError: (error) => { reauth.ask(error, ask); },
-        },
-      );
-    };
     setPaired(null);
     setPairing({ child, offer: null, deadline: null, known });
-    ask();
+    offer.mutate(
+      { params: attempts.params(attempt), body: { childId: child.id } },
+      {
+        onSettled: attempts.settleIfAnswered(attempt),
+        // The offer lasts 5 minutes; count them on this clock, which may differ from the server's.
+        onSuccess: (o) => { setPairing({ child, offer: o, deadline: Date.now() + 5 * 60 * 1000, known }); },
+        onError: reauth.ask,
+      },
+    );
   };
 
   // A device for this child that wasn't there when the offer was made has paired: close the
@@ -125,13 +122,13 @@ export function DevicesPage() {
         title="Devices"
         description="The children’s iPads and phones. Each shows only its own child’s day."
         actions={
-          <ButtonPrimary onClick={() => { setPaired(null); setPairing({ child: null, offer: null, deadline: null, known: [] }); }} disabled={live.length === 0}>
+          <ButtonPrimary onClick={() => { reauth.first(() => { setPaired(null); setPairing({ child: null, offer: null, deadline: null, known: [] }); }); }} disabled={live.length === 0}>
             Pair a device
           </ButtonPrimary>
         }
       />
       {paired && <Notice tone="success">{paired} is paired.</Notice>}
-      {offer.error && !reauth.needsPassword(offer.error) && !pairing && <Notice tone="error">{errorMessage(offer.error)}</Notice>}
+      {offer.error && !reauth.needsSignIn(offer.error) && !pairing && <Notice tone="error">{errorMessage(offer.error)}</Notice>}
       <Section title="Paired" count={list.length}>
         {list.length === 0 ? (
           <EmptyState variant="surface" icon={Smartphone} title="No devices yet" description="Pair a child’s iPad or phone, and it shows their day and rewards." />
@@ -184,7 +181,7 @@ export function DevicesPage() {
             choices={live.map((c) => ({ value: c.id, label: c.name }))}
           />
         )}
-        {pairing?.child && !pairing.offer && (offer.isPending ? <p className="m-0 text-muted-foreground">Making a code…</p> : offer.error && !reauth.needsPassword(offer.error) && <Notice tone="error">{errorMessage(offer.error)}</Notice>)}
+        {pairing?.child && !pairing.offer && (offer.isPending ? <p className="m-0 text-muted-foreground">Making a code…</p> : offer.error && !reauth.needsSignIn(offer.error) && <Notice tone="error">{errorMessage(offer.error)}</Notice>)}
         {pairing?.child && pairing.offer && (
           <div className="grid justify-items-center gap-5 text-center">
             {secondsLeft > 0 ? (

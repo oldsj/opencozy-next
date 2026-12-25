@@ -1,5 +1,7 @@
 # Deploying OpenCozy
 
+> This is the Go server, which is frozen and which the web app no longer signs in to. Don't deploy it.
+
 Every setting a deployment needs, in one place: the server's environment, the Helm chart's
 values, the outside systems that talk to OpenCozy (router, Home Assistant, Google, Apple) and the
 apps. Every value here is a placeholder (`example.test`, `ABCDE12345`). Real values live in the

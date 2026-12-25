@@ -38,7 +38,7 @@ export function DisplaysPage() {
       {
         onSettled: attempts.settleIfAnswered(attempt),
         onSuccess: () => { setCode(''); setName(''); setPairing(false); },
-        onError: (error) => { reauth.ask(error, () => { pair(body); }); },
+        onError: reauth.ask,
       },
     );
   };
@@ -47,7 +47,7 @@ export function DisplaysPage() {
     pair({ code, name, scopes });
   };
 
-  const openPair = () => { create.reset(); setPairing(true); };
+  const openPair = () => { reauth.first(() => { create.reset(); setPairing(true); }); };
 
   return (
     <>
@@ -99,7 +99,7 @@ export function DisplaysPage() {
         }
       >
         <form id="display-pair" onSubmit={submit} className="grid gap-5" aria-label="Pair a display">
-          {create.error && !reauth.needsPassword(create.error) && <Notice tone="error">{errorMessage(create.error)}</Notice>}
+          {create.error && !reauth.needsSignIn(create.error) && <Notice tone="error">{errorMessage(create.error)}</Notice>}
           <CodeInput label="Code on the display" value={code} onChange={(e) => { setCode(e.target.value.toUpperCase()); }} required />
           <Input label="Name" value={name} onChange={(e) => { setName(e.target.value); }} placeholder="Kitchen" maxLength={80} required />
           <CheckboxGroup legend="Shows" description="Today is on every display.">
