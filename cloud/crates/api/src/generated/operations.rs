@@ -138,7 +138,7 @@ pub enum Operation {
 }
 
 impl Operation {
-    pub const ALL: [Self; 125] = [
+    pub const ALL: &'static [Self] = &[
         Self::Logout,
         Self::GetMe,
         Self::GetCalendar,
