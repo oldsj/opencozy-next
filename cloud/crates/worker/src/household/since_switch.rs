@@ -26,7 +26,7 @@ pub const STEPS: &[&str] = &["
     ) STRICT;
 "];
 
-/// What is done is shown for this many days.
+/// What is done is shown for this many days, and what still waits for a parent for good.
 const DAYS: i64 = 7;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,12 +63,15 @@ pub fn read(look: &Look) -> Result<Answer, Fault> {
             ipad: left(Screen::Ipad)?,
             tv: left(Screen::Tv)?,
         };
+        let (done, rewards) = (done(look, child.id)?, rewards(look, child.id)?);
+        let asks_for_time = asks_for_time(look, child.id)?;
+        let waits = asks_for_time || !rewards.is_empty() || done.iter().any(|one| !one.paid);
         if !child.archived {
             // What a TV has used so far isn't stored yet.
             let on_tv = tvs::of_child(look, child.id)?;
             now.tv = on_tv.seconds_remaining;
             running = on_tv.watching.is_some() || screen_time::runs(look, child.id)?;
-        } else if brought == Some(now) {
+        } else if brought == Some(now) && !waits {
             continue;
         }
         let then = brought.unwrap_or_default();
@@ -81,8 +84,9 @@ pub fn read(look: &Look) -> Result<Answer, Fault> {
             points: both(then.points, now.points),
             ipad_seconds: both(then.ipad, now.ipad),
             tv_seconds: both(then.tv, now.tv),
-            done: done(look, child.id)?,
-            rewards: rewards(look, child.id)?,
+            done,
+            rewards,
+            asks_for_time,
         });
     }
     ok(&SinceSwitch {
@@ -99,12 +103,20 @@ fn done(look: &Look, child: Uuid) -> Result<Vec<DoneHere>, Fault> {
             'paid', json(iif(occurrence.state = 'done', 'true', 'false'))) AS json
          FROM occurrence JOIN task ON task.id = occurrence.task LEFT JOIN finish ON finish.id = occurrence.finish
          WHERE occurrence.child = ?1->>'child' AND occurrence.finish IS NOT NULL AND occurrence.day >= ?1->>'first'
-            AND (occurrence.day > ?1->>'before' OR task.date IS NOT NULL)
+            AND (occurrence.day > ?1->>'before' OR task.date IS NOT NULL OR occurrence.state = 'waiting')
          ORDER BY occurrence.day DESC, finish.at DESC, occurrence.rowid DESC",
         json!({
             "child": child, "first": look.now.first_day, "before": day::add_days(look.now.today(), -DAYS),
         }),
     )
+}
+
+fn asks_for_time(look: &Look, child: Uuid) -> Result<bool, Fault> {
+    let asked: Option<bool> = look.one(
+        "SELECT 'true' AS json FROM time_request WHERE child = ?1->>'child' AND answered IS NULL",
+        json!({"child": child}),
+    )?;
+    Ok(asked.is_some())
 }
 
 fn rewards(look: &Look, child: Uuid) -> Result<Vec<SinceSwitchChildRewardsItem>, Fault> {
