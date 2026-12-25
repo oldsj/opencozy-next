@@ -24,14 +24,14 @@ export function useDevice(): OnDevice {
 }
 
 /**
- * How often a query on the wall or a child's page asks again. The wall hears what changes, so it asks
- * only while it can't hear, or after an error, and not more than once a minute.
+ * How often a query on the wall or a child's page asks again. The wall hears what changes, so there it is
+ * every five minutes, as a backup; every minute at most while it can't hear, or after an error.
  */
 export function usePoll(ms: number) {
   const { place, live } = useDevice();
   return (query: { state: { status: string } }) => {
     if (place === 'kid') return ms;
-    return live && query.state.status !== 'error' ? false : Math.max(ms, 60_000);
+    return Math.max(ms, live && query.state.status !== 'error' ? 5 * 60_000 : 60_000);
   };
 }
 

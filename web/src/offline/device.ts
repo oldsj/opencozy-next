@@ -16,7 +16,7 @@ export interface DeviceState {
   ticks: readonly Tick[];
   /** The ticks can't be sent now; otherwise they are on their way. */
   held: boolean;
-  /** The server says what changes, so nothing has to keep asking. Never on a child's page. */
+  /** The server says what changes. Never on a child's page. */
   live: boolean;
 }
 
