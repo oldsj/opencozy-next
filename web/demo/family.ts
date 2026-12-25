@@ -1,6 +1,7 @@
 // A made-up family, kept in memory: a reload starts over. The rules are the server's in short
 // form, enough to click through; the real ones are in internal/server.
 import type { components } from '../src/api/schema.gen';
+import { creditsNow } from '../src/routes/tv';
 import { created, gone, must, ok, on, refuse } from './api';
 
 type S = components['schemas'];
@@ -756,16 +757,26 @@ on('post', '/tv-prompts/{promptId}/answer', ({ path, body }) => {
   const session = watch(t, body.answer === 'child' ? kidOf(body.childId ?? '') : null);
   return ok({ prompt: { id: path.promptId, version: 2, state: 'answered' }, session });
 });
-on('get', '/children/{childId}/tv', ({ path }) => {
+function childTv(k: Kid): S['ChildTv'] {
   settle();
-  const k = kidOf(path.childId);
   const t = watchingOf(k);
-  return ok({
+  return {
     serverTime: iso(), secondsRemaining: tvLeft(k), hours: hoursNow(k) ?? null,
     credits: k.tv.flatMap(({ source, ...c }) => (c.usedSeconds < c.seconds && source !== 'time_request' ? [{ ...c, source }] : [])),
     waiting: tvs.filter((x) => x.prompt).map((x) => ({ tvId: x.id, tvName: x.name, room: x.room })),
     watching: t?.session?.endsAt ? { tvId: t.id, tvName: t.name, endsAt: t.session.endsAt, secondsRemaining: tvLeft(k), endsWithHours: false } : null,
-  });
+  };
+}
+on('get', '/children/{childId}/tv', ({ path }) => ok(childTv(kidOf(path.childId))));
+on('post', '/children/{childId}/tv/credits/{creditId}/forfeit', ({ path }) => {
+  const k = kidOf(path.childId);
+  const now = must(creditsNow(childTv(k)).find((x) => x.id === path.creditId));
+  const forfeitedSeconds = now.seconds - now.usedSeconds;
+  must(k.tv.find((x) => x.id === now.id)).seconds -= forfeitedSeconds;
+  const t = watchingOf(k);
+  if (t?.session?.endsAt) t.session.endsAt = iso(Date.parse(t.session.endsAt) - forfeitedSeconds * 1000);
+  if (t && tvLeft(k) <= 0) charge(t, 'time_up');
+  return ok({ forfeitedSeconds, tv: childTv(k) });
 });
 on('post', '/children/{childId}/tv/watch', ({ path, body }) => {
   const k = kidOf(path.childId);
