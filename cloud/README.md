@@ -8,13 +8,18 @@ crates/rules     Points and time: plain functions, no Cloudflare
 crates/api       The contract in Rust: types, limits, who may call what. src/generated is made by `cargo xtask gen`
 crates/worker    The Worker (src/*.rs) and the household (src/household/*.rs)
 crates/xtask     The generator
-local/           The world around it for tests: made-up families and a stand-in for Cloudflare Access
+local/           The world around it, for tests and `make dev`: made-up families, and stand-ins for services outside
 test/            Tests against the built Worker
 ```
 
 `make cloud` at the root checks all of it, as CI does. While you work: `npm run build`, then
 `node --test --test-force-exit test/chores.test.mjs`. That needs Node 24, the Rust in `rust-toolchain.toml`,
 `cargo install worker-build@0.9.0 --locked`, and `npm ci` once.
+
+`make dev` starts the app with two made-up families: open http://localhost:5173/signin and choose who you are, a
+parent, the wall or a child. The browser is that one from then on, so take a private window for a second one. The web app
+reloads as you edit it. For the server, stop it and start it again, which also makes the families anew.
+`make dev WEB_PORT=5183 API_PORT=8797` runs a second one beside it. Safari doesn't take the cookies on localhost.
 
 ## The path of a request
 
@@ -56,10 +61,14 @@ example. The shared files get one line each, in alphabetical order.
 7. **Tests.** A file in `local/things/` that makes one of each of your things and says what a good request looks like.
    With it `test/access.test.mjs` asks each of your operations as everybody, from both families. Then
    `test/<area>.test.mjs` for what must hold: money, points, safety, time. `home.pass(seconds)` moves a family's clock.
+8. **`make dev`.** What each made-up family should have to look at goes into `dev` in the same file in `local/things/`. A
+   service that the Worker asks outside is played by a file in `local/outside/`, with its `address` and `answer(request)`;
+   nothing else is reached, from the tests either. Both folders are read whole, so there is no list to add to.
 
 An operation that is open to everybody (`x-actors: [public]`), such as pairing, has no household yet. It starts in
 `Public` in `front.rs`, which asks the Directory and then a household, with a `Call` of its own. An address outside
-`/api` that isn't a page of the app, such as the link that opens a child's page, gets a line in `answer` in `lib.rs`.
+`/api` that isn't a page of the app, such as the link that opens a child's page, gets a line in `answer` in `lib.rs`,
+and one in `web/vite.config.ts` for `make dev`.
 
 Two things that the wall and a child's page rely on: a 401 means that this credential is over, and nothing else (they
 delete what they have saved), and a command sent again later, also with a child's new session, gets its first answer.

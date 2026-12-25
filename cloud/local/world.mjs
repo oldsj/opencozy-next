@@ -1,38 +1,34 @@
-// The world around the Worker, on this machine only: this process plays Cloudflare Access, and the
-// families are made up. The Worker has no development sign-in. It checks the same kind of token as ever,
-// and asks Access for its keys; that request ends here, because `fetch` below answers it.
-import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+// The world around the Worker, on this machine only. The families are made up, and whatever the Worker asks
+// outside ends here: each file in outside/ plays one service.
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createTestHarness, experimental_readRawConfig } from "wrangler";
+import * as access from "./outside/access.mjs";
+
+export { token } from "./outside/access.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 export const shipped = experimental_readRawConfig({ config: `${root}wrangler.jsonc` }).rawConfig;
 export const SITE = "https://opencozy.example.test";
 
-const access = { team: "made-up", audience: "made-up-audience", issuer: "https://made-up.cloudflareaccess.com" };
-const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-
-globalThis.fetch = async (url) => {
-  if (String(url) !== `${access.issuer}/cdn-cgi/access/certs`) throw new Error("Nothing here reaches the outside");
-  // The first isn't a key the Worker can use, and must not get in the way of the one that is.
-  return Response.json({ keys: [{ kid: "two", kty: "EC" }, { ...publicKey.export({ format: "jwk" }), kid: "one", alg: "RS256" }] });
+/** The services outside. A new file in that folder is all it takes: `address`, and `answer` for a Request. */
+const outside = () => {
+  const folder = new URL("outside/", import.meta.url);
+  return Promise.all(readdirSync(folder).map((file) => import(new URL(file, folder))));
+};
+globalThis.fetch = async (url, init) => {
+  const asked = new Request(url, { duplex: "half", ...init });
+  const service = (await outside()).find(({ address }) => asked.url.startsWith(`${address}/`));
+  if (!service) throw new Error("Nothing here reaches the outside");
+  return service.answer(asked);
 };
 
-const part = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
 /** What the app that asks for a code sends, and keeps the text behind it. */
 export const challenge = (verifier) => createHash("sha256").update(verifier).digest("base64url");
-
-/** A token as Access makes them. The rest is for making bad ones. */
-export function token(email, { claims = {}, header = {}, key = privateKey } = {}) {
-  const now = Math.floor(Date.now() / 1000);
-  const good = { iss: access.issuer, aud: [access.audience], iat: now, nbf: now, exp: now + 3600, email, nonce: crypto.randomUUID() };
-  const signed = `${part({ alg: "RS256", kid: "one", ...header })}.${part({ ...good, ...claims })}`;
-  return `${signed}.${sign("sha256", signed, key).toString("base64url")}`;
-}
 
 /** A page and a script in place of the web app's, with its real headers. */
 function page() {
@@ -57,15 +53,15 @@ export const here = {
 /** Whether the process at the other end was gone. Any answer, also a bad one, is something else. */
 const cutOff = (error) => ["ECONNRESET", "ECONNREFUSED", "UND_ERR_SOCKET"].includes(error?.cause?.code);
 
-/** Starts a Worker that `npm run build` has built. */
-export async function start({ config, secrets } = here) {
+/** Starts a Worker that `npm run build` has built. `site` is where a browser finds it. */
+export async function start({ config, secrets, site = SITE } = here) {
   const { build: _, ...built } = config;
   const server = createTestHarness({
     root,
     workers: [{ config: { ...built, assets: { ...built.assets, directory: page() } }, secrets }],
   });
-  await server.listen();
-  const world = { server, close: () => server.close(), log: () => server.getLogs().map((line) => line.message) };
+  const { url } = await server.listen();
+  const world = { server, url, close: () => server.close(), log: () => server.getLogs().map((line) => line.message) };
 
   /** Asks an object itself, past the Worker. Only a program that holds the binding can. */
   world.object = async (binding, name, call) => {
@@ -77,7 +73,7 @@ export async function start({ config, secrets } = here) {
 
   /** One request, as a browser or a program sends it. A redirect isn't followed. */
   world.send = async (method, path, { headers, body, key = crypto.randomUUID(), patience = 20_000 } = {}) => {
-    const answer = await server.fetch(`${SITE}${path}`, {
+    const answer = await server.fetch(`${site}${path}`, {
       method,
       redirect: "manual",
       signal: AbortSignal.timeout(patience),
@@ -192,7 +188,8 @@ export function caller(world, { id, kind, secret, key, clock }) {
     if (answer.status !== 201) throw new Error(`${path}: ${answer.text}`);
     return answer.body;
   };
-  return { id, kind, secret, key, send, made, get: (path) => send("GET", path), post: (path, body = {}, more) => send("POST", path, body, more) };
+  const cookie = COOKIES[kind] && `${COOKIES[kind]}=${secret}`;
+  return { id, kind, secret, cookie, key, send, made, get: (path) => send("GET", path), post: (path, body = {}, more) => send("POST", path, body, more) };
 }
 
 /** An uncompressed point, as the kid app sends its key. */
