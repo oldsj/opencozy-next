@@ -1,8 +1,8 @@
 # OpenCozy on Cloudflare: the plan
 
-Written 2026-12-24 against `main` at `ee5e174`. **Status: steps 1 and 2 of the
-[build order](#8-build-order) are done, and step 3 is approved. Nothing is deployed.** Later steps still need the owner's
-yes where the table says "Ask".
+Written 2026-12-24 against `main` at `ee5e174`. **Status on 2026-12-25: steps 1, 2 and 4 to 9 of the
+[build order](#8-build-order) are built and run locally, with made-up families. Step 3 is ready and waits for the owner's
+Cloudflare settings. Nothing is deployed.** Later steps still need the owner's yes where the table says "Ask".
 
 This repository is public. Anything about a real home (addresses, device names, networks, accounts, how the
 move goes on the day) is kept outside it.
@@ -198,7 +198,8 @@ Neither app stores surnames, birthdays or photos, and the apps picked on an iPad
 | Hardware addresses, internet addresses, names in logs | Never |
 
 Every household thins its own data at night. Nothing that is still open is touched, however old it is: a chore that waits
-for an answer, a reward that wasn't given yet, time that is left.
+for an answer, a reward that wasn't given yet, time that is left. A backup is kept for 30 days, so a detail can still be
+in one for that long after it is gone here.
 
 **Who can see it:** the family, through the app. Technically also Cloudflare, the operator, and anyone who may
 deploy, because that right includes opening the database. Another family has to know this and agree before it joins.
@@ -245,25 +246,19 @@ local Worker. Three things for whoever builds it:
 | | |
 |---|---|
 | **Needed to switch** | Children, adults, sign-in through Access. Chores, one-off chores, routines, approvals, undo. Points, rewards, points from learning apps. Banked iPad time, allowed hours, asking for more. TV time, game sites, blocked websites. Parents' notifications. The wall, with the calendar (Google, iCloud and calendar links), meals and recipes. Dashboard views. Home tiles. Pairing. Alerts when the house stops asking, or an iPad hasn't been heard from for three days. A way for a parent to correct points and time |
-| **Soon after** | Assistant access (MCP), thinning old history, "5 minutes left" for children, muting notifications, real text in notifications |
-| **Before a second family** | One-time code to join, export, deleting a family |
+| **Soon after** | Assistant access (MCP), "5 minutes left" for children, real text in notifications |
+| **Before a second family** | One-time code to join, deleting a family |
 | **Later** | E-ink displays, weather. Neither works in the earlier app |
 | **Goes** | Passwords, our own passkeys and single sign-on code, Postgres, the chart |
 
-**The owner decided on 2026-12-24 to keep nearly everything** the earlier app does. What each part still needs:
-
-| | In this repository | Still to do |
-|---|---|---|
-| Meals and recipes, learning points, Google Calendar, calendar links | The contract and parents' screens | The Rust side; meals and calendar on the wall |
-| One-off chores ("do this on Saturday") | Nothing | A date on a chore, in the contract, the rules and the form |
-| Dashboard views | Nothing | Saved layouts of the same cards, and an editor simpler than the old one |
-| Home tiles | Nothing | A list of allowed tiles, and a call by which the house sends their values |
-| iCloud calendars | Only their name, as a kind of calendar | A call by which the house sends events |
+**The owner decided on 2026-12-24 to keep nearly everything** the earlier app does. The server and the screens have all of
+the first row now. What isn't here is at home: something that reads iCloud calendars, and something that sends the values
+of the home tiles.
 
 **iCloud calendars change how they work.** [Apple's app-specific password](https://support.apple.com/en-us/102654) signs an
 app in to the Apple Account, not only to its calendars, so it stays in the house. Something there reads the calendars and
-sends titles and times. If the house is offline, the wall shows the last ones with their age. What reads them is chosen in
-step 9; nothing has been tried yet.
+sends titles and times. If the house is offline, the wall shows the last ones with their age. What reads them at
+home isn't chosen yet, and nothing has been tried.
 
 ## 7. Moving over
 
@@ -310,7 +305,7 @@ Each step is one or a few pull requests and ends with something to check. **S, M
 | 3 | A tiny Worker with made-up data | S | A notification arrives on a phone. A socket stays open for an hour and wakes. A parent signs in through Access on the web and from the iPhone app, and a missing or forged token is refused |
 | 4 | Worker, Directory, Household, generated API, the Access check and sessions; then chore, approval, points | L | That path works locally, for two made-up families that can't see each other |
 | 5 | Rewards, iPad time, notifications, and the iOS app that knows both servers | L | A simulator locks and unlocks against both, and an error page doesn't lock it |
-| 6 | TV and game answers, and the alerts | M | A stand-in for the house gets the right answers. Paid TV time can't start while it is out of touch. Cutting the line, from either end, sends an alert |
+| 6 | TV and game answers, and the alerts | M | A stand-in for the house gets the right answers. Paid TV time can't start while it is out of touch. Cutting the line sends an alert. The house's own one, for when the server is down, comes with step 12 |
 | 7 | Wall pairing, live updates, offline day | M | A tick made offline counts once, on its own day |
 | 8 | Backup, restore, export, import, the first-day rule, "changed since the switch" | M | A made-up old household matches to the second. A wrong total is refused. A chore paid before the move can't be paid again |
 | 9 | The rest of what the earlier app does (section 6): one-off chores, meals and recipes, calendars, learning points, dashboard views, home tiles | L | A made-up family has all of it on the wall. A stand-in for the house sends tiles and calendar events, and its keys can do nothing else |
@@ -319,7 +314,7 @@ Each step is one or a few pull requests and ends with something to check. **S, M
 | | **Ask: first real data.** A fresh reviewer reads sign-in, access, import and backups first | | |
 | 11 | A practice import, compared and then wiped | S | Real totals match |
 | | **Ask: changes at home, then the switch** | | |
-| 12 | Home changes and the iPad update, which work with both servers. Every adult signs in at the new address with Google, every device is paired. Then the switch | M | The checks pass |
+| 12 | Home changes, with the house's own alert, and the iPad update, which work with both servers. Every adult signs in at the new address with Google, every device is paired. Then the switch | M | The checks pass |
 | | **Ask: retiring the old app** | | |
 | 13 | Remove the old app and the Go code | S | A quiet stretch, and a last backup kept |
 
