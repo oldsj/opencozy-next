@@ -1,7 +1,7 @@
 // Live updates: who hears what, and when they end.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { SITE, start } from "../local/world.mjs";
+import { SITE, caller, start } from "../local/world.mjs";
 
 const world = await start();
 after(() => world.close());
@@ -36,6 +36,12 @@ test("a socket ends with its credential, and nobody else's does", async () => {
   assert.equal(await gone.end(), 1008);
   await assert.rejects(kitchen.listen(), /401/);
   await stays.heard();
+  // Also one of a page that goes along with the phone that opened it.
+  const phone = await home.as("phone");
+  const secret = /=([^;]+)/.exec((await phone.post("/phone/web-session")).headers.get("Set-Cookie"))[1];
+  const web = await caller(world, { kind: "adult", secret }).listen();
+  assert.equal((await adult.send("DELETE", `/phones/${phone.id}`)).status, 204);
+  assert.equal(await web.end(), 1008);
 
   // One whose time is over hears nothing more, though nobody removed it.
   const session = await adult.listen();

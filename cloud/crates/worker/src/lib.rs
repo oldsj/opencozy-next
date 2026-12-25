@@ -109,7 +109,7 @@ fn respond(answer: Answer, cookie: Option<String>) -> Result<Response, Fault> {
     if answer.replayed {
         response = response.with_header("Idempotent-Replayed", "true")?;
     }
-    if let Some(cookie) = cookie {
+    if let Some(cookie) = answer.cookie.or(cookie) {
         response = response.with_header("Set-Cookie", &cookie)?;
     }
     Ok(match answer.json {
