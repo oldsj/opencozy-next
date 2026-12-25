@@ -37,7 +37,7 @@ export const TABLES = {
   time_request: "household_id state | id child_id device_id version created_at decided_at decided_by choice redemption_id granted_until",
   tv_prompt: "household_id state | id tv_id source version created_at decided_at decided_by session_id",
   tv_session: "household_id ended_at | id tv_id watcher child_id charged_seconds started_at end_reason started_by ended_by ends_by warned_at",
-  gated_tv: "household_id id name room created_at archived_at open_start open_end open_days | ha_entity_id power power_changed_at attempts_since last_attempt_at open_until",
+  gated_tv: "household_id id name room created_at archived_at open_start open_end open_days open_until | ha_entity_id power power_changed_at attempts_since last_attempt_at",
   recipe: "household_id id title servings ingredients instructions version archived_at | created_at",
   meal_plan_entry: "household_id id local_day meal_type recipe_id version | created_at",
   dashboard_view: "household_id id name widgets version created_at archived_at",
@@ -121,8 +121,9 @@ const one = (table, names, value) => (Object.hasOwn(names, value) ? names[value]
 const screen = (table, target) => (target === null ? null : one(table, { personal: "ipad", tv: "tv" }, target));
 
 /** Everything that the import takes, from a backup that was made at `taken`. What waits for somebody or runs doesn't
- *  come along, so it goes on only with `leave`. */
-export function move(dump, { taken, household, leave = false }) {
+ *  come along, so it goes on only with `leave`. The day of `now` is the day of the move. */
+export function move(dump, { taken, household, leave = false, now = Date.now() }) {
+  if (taken > now) stop("The time you gave is later than now. When was it made?");
   const { tables, left } = read(dump);
   const family = household ? tables.household.find(({ id }) => id === household) : tables.household[0];
   if (!family || (!household && tables.household.length > 1)) stop(`Households in it: ${tables.household.length}. Say which one with --household and its ID.`);
@@ -155,19 +156,38 @@ export function move(dump, { taken, household, leave = false }) {
   const newest = times.sort().at(-1);
   if (newest && Date.parse(newest) > taken) stop("It has something newer than the time you gave. When was it made?");
 
+  const days = [
+    ...of("chore_occurrence").map((row) => ({ ...row, task: row.chore_id, ticked: [] })),
+    ...of("routine_occurrence").map((row) => ({ ...row, task: row.routine_id, ticked: array(row.checked_step_ids) })),
+  ];
+
   const pending = (rows) => rows.filter(({ state }) => state === "pending");
   const waiting = pending(redeemed);
   const cut = new Set(of("screen_time_grant_cut").map((row) => row.grant_id));
-  const running = of("screen_time_grant").map((row) => ({ id: row.id, left: Math.ceil((Date.parse(utc(row.ends_at)) - taken) / 1000) })).filter(({ id, left }) => left > 0 && !cut.has(id));
+  const windows = of("screen_time_grant").filter((row) => !cut.has(row.id)).map((row) => utc(row.ends_at)).sort();
+  const running = windows.map((ends) => Math.ceil((Date.parse(ends) - taken) / 1000)).filter((left) => left > 0);
+  const shown = { newest, lastWindow: windows.at(-1) };
+
+  // The old app has a list of its own of what is paid and wasn't taken back.
+  const back = new Set(of("chore_award_reversal").map((row) => row.award_id));
+  const paid = ledger.filter((row) => row.occurrence_id !== null && row.kind === "award" && !back.has(row.id));
+  if (new Set(paid.map(({ id }) => id)).symmetricDifference(new Set(of("chore_active_award").map((row) => row.ledger_id))).size > 0) stop("The old app's list of paid chores doesn't fit its points.");
+  const dayOf = new Map(days.map((row) => [row.id, { task: row.task, day: row.local_day }]));
+  // There they stay on the wall until somebody does them. Here a chore is for its one day, and the first is tomorrow.
+  const once = new Set(paid.map(({ on }) => `${dayOf.get(on).task} ${dayOf.get(on).day}`));
+  const living = new Map(of("child").filter((row) => row.archived_at === null).map((row) => [row.id, row.name]));
+  const undone = of("chore_definition").filter((row) => row.schedule_kind === "once" && row.archived_at === null && living.has(row.assigned_child_id)
+    && row.scheduled_day <= dated.format(now) && !once.has(`${row.id} ${row.scheduled_day}`));
   const waits = [
     ["Chores and routines that wait for a parent", pending(asked).length, `They can't be ticked again here, so their ${sum(pending(asked), (row) => Number(row.points_snapshot))} points would be lost.`],
     ["Rewards that wait for a parent", waiting.length, `Their ${sum(waiting, (row) => Number(row.cost_snapshot))} points would go back to the children, who can ask again.`],
     ["Children who asked for more time", pending(of("time_request")).length, "They would have to ask again."],
     ["TVs that ask who is watching", pending(of("tv_prompt")).length, "They would ask again."],
-    ["iPad time that runs", running.length, `Up to ${sum(running, (row) => row.left)} seconds of it would be lost.`],
+    ["iPad time that runs", running.length, `Up to ${sum(running, (left) => left)} seconds of it would be lost.`],
     ["TV time that runs", of("tv_session").filter((row) => row.ended_at === null).length, "It would end there. What is left stays banked."],
+    ["One-time chores for today or earlier that aren't paid", undone.length, "Nobody can do them here before a parent gives them another date. With --leave-waiting, report.txt names them."],
   ].filter(([, count]) => count > 0).map(([what, count, then]) => `${what}: ${count}. ${then}`);
-  if (waits.length > 0 && !leave) return { waits };
+  if (waits.length > 0 && !leave) return { waits, ...shown };
 
   const users = new Map(tables.auth_user.map((user) => [user.id, user]));
   const oldestFirst = (rows) => rows.sort((a, b) => compare(utc(a.created_at), utc(b.created_at)) || compare(a.id, b.id));
@@ -212,10 +232,6 @@ export function move(dump, { taken, household, leave = false }) {
   add("task", of("chore_definition").map((row) => task("chore", row, { days: weekdays(row), date: row.scheduled_day, steps: [] })));
   add("task", of("routine_definition").map((row) => task("routine", row, { days: EVERY_DAY, date: null, steps: JSON.parse(row.steps) })));
 
-  const days = [
-    ...of("chore_occurrence").map((row) => ({ ...row, task: row.chore_id, ticked: [] })),
-    ...of("routine_occurrence").map((row) => ({ ...row, task: row.routine_id, ticked: array(row.checked_step_ids) })),
-  ];
   const answers = Map.groupBy(asked.filter(({ state }) => ["approved", "rejected"].includes(state)), ({ on }) => on);
   const yes = new Map(asked.filter(({ state }) => state === "approved").map((row) => [row.ledger_id, row]));
   const unasked = Map.groupBy(ledger.filter((row) => row.on !== null && row.kind === "award" && !yes.has(row.id)), ({ on }) => on);
@@ -238,6 +254,7 @@ export function move(dump, { taken, household, leave = false }) {
   }).filter(({ ticked, finishes }) => ticked.length + finishes.length > 0);
   add("day", touched.sort((a, b) => compare(a.day, b.day)));
   note("Days of a chore or routine without a tick or an answer", days.length - touched.length, "There is nothing to take");
+  note("Times that a child took back what they had finished", asked.filter(({ state }) => state === "withdrawn").length);
 
   add("awardRule", of("award_rule").map((row) => ({
     id: row.id, activity: row.activity_key, points: Number(row.points), dailyLimit: Number(row.daily_limit), archived: row.archived_at !== null, version: Number(row.version),
@@ -246,22 +263,20 @@ export function move(dump, { taken, household, leave = false }) {
   add("learningLink", links.filter(({ to }) => to === null).map((row) => ({ child: row.child_id, provider: row.provider, account: row.external_id, at: row.from })));
   note("Learning accounts that were unlinked", links.filter(({ to }) => to !== null).length);
   const paidWith = new Map(ledger.map((row) => [row.id, row]));
+  let nameless = 0;
   add("learningAward", of("external_award").map((row) => {
     const [paid, rule] = [paidWith.get(row.ledger_id), JSON.parse(row.rule_snapshot)];
     // The old app didn't keep the account. It is the one that the child had then, or else the latest.
     const theirs = links.filter((link) => link.child_id === row.child_id);
     const link = theirs.find(({ from, to }) => from <= paid.at && (to === null || to > paid.at)) ?? theirs[0];
+    nameless += link ? 0 : 1;
     return {
       id: row.id, event: row.source_event_id, child: row.child_id, rule: row.rule_id, ruleVersion: rule.version, points: paid.points,
       day: dated.format(new Date(paid.at)), provider: link?.provider ?? "minecraft", account: link?.external_id ?? "", activity: rule.activityKey,
     };
   }));
+  note("Accounts of learning awards, where the child never had one", nameless, "The awards come along");
 
-  // The old app has a list of its own of what is paid and wasn't taken back.
-  const back = new Set(of("chore_award_reversal").map((row) => row.award_id));
-  const paid = new Set(ledger.filter((row) => row.occurrence_id !== null && row.kind === "award" && !back.has(row.id)).map(({ id }) => id));
-  if (paid.symmetricDifference(new Set(of("chore_active_award").map((row) => row.ledger_id))).size > 0) stop("The old app's list of paid chores doesn't fit its points.");
-  const dayOf = new Map(days.map((row) => [row.id, { task: row.task, day: row.local_day }]));
   const notTaken = new Set(waiting.map(({ id }) => id));
   // Oldest first. Within one moment, what is undone comes before what undoes it.
   const order = ({ kind }) => ["award", "spend", "refund", "reversal"].indexOf(kind);
@@ -282,6 +297,7 @@ export function move(dump, { taken, household, leave = false }) {
   }));
   add("time", totals.flatMap(({ child, ipad, tv }) => [{ child, screen: "ipad", seconds: ipad }, { child, screen: "tv", seconds: tv }]).filter(({ seconds }) => seconds > 0));
   secret.push(...totals.map(({ points, ipad, tv }, n) => `${children[n].name}: ${points} points, ${ipad} seconds of iPad time, ${tv} seconds of TV time`));
+  secret.push(...undone.map((row) => `This one-time chore for ${row.scheduled_day} isn't paid, and needs another date here: ${row.title} (${living.get(row.assigned_child_id)}, ${row.points} points)`));
 
   add("recipe", of("recipe").map((row) => ({
     id: row.id, title: row.title, servings: Number(row.servings), ingredients: array(row.ingredients), steps: array(row.instructions),
@@ -295,12 +311,18 @@ export function move(dump, { taken, household, leave = false }) {
   const tvs = oldestFirst(of("gated_tv").filter((row) => row.archived_at === null));
   add("tv", tvs.map((row, n) => ({ id: row.id, number: n + 1, name: row.name, room: row.room, hours: openHours(row), created: utc(row.created_at) })));
   note("TVs that were removed", of("gated_tv").length - tvs.length);
+  note("TVs that a parent had opened until later", tvs.filter((row) => row.open_until !== null && Date.parse(utc(row.open_until)) > taken).length, "They aren't open here");
+  const over = (table) => of(table).filter((row) => (table === "tv_session" ? row.ended_at !== null : row.state !== "pending")).length;
+  note("Times that somebody watched a TV", over("tv_session"));
+  note("Answers to who is watching a TV", over("tv_prompt"));
+  note("Answers to children who asked for more time", over("time_request"));
+  note("iPad time that is over", of("screen_time_grant").length - running.length);
   secret.push(...tvs.map(({ id }, n) => `tv-${n + 1} is the old app's TV ${id}`));
   add("view", views(oldestFirst(of("dashboard_view")), { note, secret }));
 
   lines.push({ totals });
   for (const [table, count] of Object.entries(left)) note(table, count, `Not taken: ${LEFT[table]}`);
-  return { waits, make, lines, notes, secret, newest };
+  return { waits, make, lines, notes, secret, ...shown };
 }
 
 /** The new bits are Sunday 1 to Saturday 64. The old days are Monday 1 to Sunday 7. */
@@ -372,9 +394,14 @@ async function main() {
   if (Number.isNaN(taken)) stop('Write when the backup was made like "2026-03-09 20:15".');
   const to = join(await outside(dirname(resolve(folder))), basename(resolve(folder)));
   const dump = await privately(file);
-  const { waits, make, lines, notes, secret, newest } = carefully(() => move(dump, { taken, household: values.household, leave: values["leave-waiting"] }));
+  const { waits, make, lines, notes, secret, newest, lastWindow } = carefully(() => move(dump, { taken, household: values.household, leave: values["leave-waiting"] }));
 
   const said = (time) => new Date(time).toLocaleString("en-US", { dateStyle: "full", timeStyle: "long" });
+  console.log([
+    `The backup was made on ${said(taken)}. Is that right? By that it knows what still ran.`,
+    ...(newest ? [`The newest thing in it is from ${said(newest)}.`] : []),
+    ...(lastWindow ? [`The last iPad time in it ends on ${said(lastWindow)}.`] : []), "",
+  ].join("\n"));
   if (waits.length > 0) console.log(["SOMETHING STILL WAITS OR RUNS THERE, AND DOESN'T COME ALONG:", ...waits, ""].join("\n"));
   if (!lines) stop("Nothing was written. Settle that in the old app and make a new backup. Or add --leave-waiting to go on without it.");
   await mkdir(to, { mode: 0o700 });
@@ -385,10 +412,9 @@ async function main() {
 
   const kinds = Object.entries(Object.groupBy(lines.slice(1, -1), (line) => Object.keys(line)[0]));
   console.log([
-    `The backup was made on ${said(taken)}.`, ...(newest ? [`The newest thing in it is from ${said(newest)}.`] : []), "",
     "Lines for the import:", ...kinds.map(([kind, all]) => `  ${kind}: ${all.length}`), "",
     "What doesn't come along:", ...notes.map((line) => `  ${line}`), "",
-    "Written: family.json (for Make), move.jsonl (for the import) and report.txt (every child's totals, the TVs' numbers). They have names in them.",
+    "Written: family.json (for Make), move.jsonl (for the import) and report.txt (every child's totals, the chores that need another date, the TVs' numbers). They have names in them.",
   ].join("\n"));
 }
 
