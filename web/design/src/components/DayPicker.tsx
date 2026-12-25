@@ -22,7 +22,7 @@ export interface DayPickerProps extends Omit<HTMLAttributes<HTMLDivElement>, 'on
 export function DayPicker({ className, label, onChange, value, ...props }: DayPickerProps) {
   const on = new Set(value.length === 0 ? [0, 1, 2, 3, 4, 5, 6] : value);
   return (
-    <div {...props} className={cx('oc-segmented', className)} role="group" aria-label={label}>
+    <div {...props} className={cx('oc-segmented', 'oc-segmented--days', className)} role="group" aria-label={label}>
       {order.map((day) => {
         const pressed = on.has(day);
         return (

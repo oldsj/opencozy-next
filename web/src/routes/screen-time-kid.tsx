@@ -81,7 +81,9 @@ export function KidScreenTime({ kid }: { kid: Child }) {
         {closed ? (
           <Notice tone="info">{opens ? `iPad time opens at ${opens}.` : 'iPad time is closed for today.'}</Notice>
         ) : (
-          choices.length > 0 && (offline ? (
+          choices.length > 0 && (st.ending ? (
+            <p className="m-0 text-muted-foreground">You can start more time once it has locked.</p>
+          ) : offline ? (
             <div><Button disabled>Can’t start time offline</Button></div>
           ) : (
             <ChoiceGroup

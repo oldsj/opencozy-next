@@ -26,7 +26,7 @@ import {
 import { $api, errorMessage, useAttempts, type Child } from '../api/client';
 import { RouterButtonLink } from '../link';
 import type { components } from '../api/schema.gen';
-import { useFamilyTime } from '../offline/clock';
+import { clockLabel, useFamilyTime } from '../offline/clock';
 import { EditError } from './edit-error';
 import {
   comesBack,
@@ -44,6 +44,7 @@ type AllowedHours = components['schemas']['AllowedHours'];
 type WebFilter = components['schemas']['WebFilter'];
 
 const day = { weekday: 'short', day: 'numeric', month: 'short' } as const;
+const span = (h: { start: string; end: string }) => `${clockLabel(h.start)} – ${clockLabel(h.end)}`;
 const giveMinutes = ['15', '30', '60', '120'] as const;
 
 // Manage: each child's iPad time (running, queued, banked) and when it may be used, then the
@@ -53,7 +54,7 @@ export function ScreenTimePage() {
   const kids = children.data?.items ?? [];
   return (
     <>
-      <PageHeader title="Screen time" description="iPad time each child can use, and when. Time bought with points is cancelled under Chosen rewards." />
+      <PageHeader title="Screen time" description="iPad time each child can use, and when. Time bought with points is canceled under Chosen rewards." />
       {children.isError && <Notice tone="error">{errorMessage(children.error)}</Notice>}
       {kids.map((c) => (
         <ChildScreenTime key={c.id} child={c} />
@@ -130,7 +131,7 @@ function ChildScreenTime({ child }: { child: Child }) {
             {[
               `${minutesLabel(s.bankedMinutes)} banked`,
               s.queuedSeconds > 0 ? `${minutesLabel(Math.ceil(s.queuedSeconds / 60))} queued` : null,
-              hours ? `Allowed ${hours.schoolNight.start}–${hours.schoolNight.end} school nights, ${hours.weekend.start}–${hours.weekend.end} weekends` : 'Allowed any time',
+              hours ? `Allowed ${span(hours.schoolNight)} school nights, ${span(hours.weekend)} weekends` : 'Allowed any time',
               opens ? `opens at ${opens}` : null,
             ]
               .filter(Boolean)
@@ -277,7 +278,7 @@ export function GiveTime({
       <div className="flex flex-col gap-4">
         {error ? <Notice tone="error">{errorMessage(error)}</Notice> : null}
         <SegmentedControl label="How long" value={minutes} onChange={setMinutes} options={giveMinutes.map((m) => ({ value: m, label: minutesLabel(Number(m)) }))} />
-        {!tv && <Checkbox label="Start now" hint="Unlocks the iPad straight away, within allowed hours." checked={startNow} onChange={(e) => { setStartNow(e.target.checked); }} />}
+        {!tv && <Checkbox label="Start now" hint="Unlocks the iPad right away, even outside allowed hours." checked={startNow} onChange={(e) => { setStartNow(e.target.checked); }} />}
       </div>
     </Sheet>
   );
@@ -313,7 +314,7 @@ function EndTime({
     >
       <Checkbox
         label="Put the unused time back in the bank"
-        hint="Otherwise it’s gone. Time from a cancelled reward or taken back never returns."
+        hint="Otherwise it’s gone. Time from a canceled reward or taken back never returns."
         checked={refund}
         onChange={(e) => { setRefund(e.target.checked); }}
       />

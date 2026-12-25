@@ -7,6 +7,7 @@
 .oc-manage-shell__main:focus { outline: none; }
 
 .oc-manage-nav__rail { display: none; }
+.oc-manage-nav__more { display: none; }
 .oc-manage-nav__bar {
   position: sticky;
   z-index: 20;
@@ -102,20 +103,48 @@
   .oc-manage-nav__rail {
     position: sticky;
     top: 0;
-    display: block;
+    display: flex;
     height: 100vh;
     height: 100dvh;
-    overflow-y: auto;
-    padding: var(--space-xl) var(--space-md);
+    flex-direction: column;
     border-right: 1px solid var(--border);
     background: var(--surface-soft);
   }
   /* On a short window the links scroll; the adult and Sign out stay in view at the foot. */
-  .oc-manage-nav__rail .oc-manage-nav__footer {
+  .oc-manage-nav__links {
+    min-height: 0;
+    flex: 0 1 auto;
+    overflow-y: auto;
+    padding: var(--space-xl) var(--space-md) 0;
+    scroll-padding-block-end: 2.5rem;
+  }
+  .oc-manage-nav__rail .oc-manage-nav__footer { flex: none; margin: 0 var(--space-md); padding-bottom: var(--space-xl); }
+  /* "More below" stays at the foot of the links while some are out of sight. At their end it is in its own
+     place, under a cover (::after) that only then comes into view. */
+  .oc-manage-nav__more {
     position: sticky;
-    bottom: calc(-1 * var(--space-xl));
-    margin-bottom: calc(-1 * var(--space-xl));
-    padding-bottom: var(--space-xl);
+    z-index: 1;
+    bottom: 0;
+    display: flex;
+    height: 2.5rem;
+    align-items: flex-end;
+    justify-content: center;
+    gap: var(--space-xs);
+    margin: 0;
+    padding-bottom: var(--space-sm);
+    background: linear-gradient(transparent, var(--surface-soft) 55%);
+    color: var(--muted-foreground);
+    font-size: var(--font-size-meta);
+    font-weight: var(--font-weight-label);
+    pointer-events: none;
+  }
+  .oc-manage-nav__links::after {
+    position: relative;
+    z-index: 2;
+    display: block;
+    height: 2.5rem;
+    margin-top: -2.5rem;
     background: var(--surface-soft);
+    content: "";
   }
 }

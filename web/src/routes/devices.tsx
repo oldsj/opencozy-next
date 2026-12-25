@@ -230,7 +230,7 @@ export function DevicesPage() {
         open={reassigning !== null}
         onClose={() => { setReassigning(null); }}
         title={reassigning ? `Whose is ${reassigning.name}?` : ''}
-        description="It switches to that child’s day straight away; no need to pair again."
+        description="It switches to that child’s day right away; no need to pair again."
         footer={<Button onClick={() => { setReassigning(null); }}>Cancel</Button>}
       >
         {reassigning && (

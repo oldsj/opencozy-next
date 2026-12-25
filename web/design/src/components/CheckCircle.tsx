@@ -7,6 +7,7 @@ import { cx } from '../cx';
 export type CheckCircleStatus = 'open' | 'sending' | 'held' | 'pending' | 'complete' | 'failed';
 
 export interface CheckCircleProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
+  /** Left out: `complete` when `checked`, else `open`. Enough where a tap only chooses (who an event is for). */
   status?: CheckCircleStatus;
   /** Supplying `checked` gives the control checkbox semantics. A failed check is a retry button. */
   checked?: boolean;
@@ -15,7 +16,7 @@ export interface CheckCircleProps extends Omit<ButtonHTMLAttributes<HTMLButtonEl
 }
 
 /** The 56px completion control in child-facing task lists. */
-export function CheckCircle({ checked, className, disabled, label, onClick, status = 'open', type = 'button', ...props }: CheckCircleProps) {
+export function CheckCircle({ checked, className, disabled, label, onClick, status = checked ? 'complete' : 'open', type = 'button', ...props }: CheckCircleProps) {
   const isCheckbox = checked !== undefined && status !== 'failed';
   return (
     <button

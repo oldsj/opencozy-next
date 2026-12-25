@@ -13,3 +13,13 @@ export function States() {
     </div>
   );
 }
+
+/** A choice, not a chore: only `checked`, and a tap changes it. */
+export function Chosen() {
+  return (
+    <div className="flex gap-3">
+      <CheckCircle label="Abby" checked onClick={() => undefined} />
+      <CheckCircle label="Ezra" checked={false} onClick={() => undefined} />
+    </div>
+  );
+}

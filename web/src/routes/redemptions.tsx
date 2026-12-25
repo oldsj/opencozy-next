@@ -132,8 +132,8 @@ export function RedemptionsPage() {
         </Section>
       )}
       {cancelled.length > 0 && (
-        <Section title="Cancelled" count={cancelled.length}>
-          <List aria-label="Cancelled">
+        <Section title="Canceled" count={cancelled.length}>
+          <List aria-label="Canceled">
             {cancelled.map((r) => (
               <ListRow key={r.id} muted leading={avatar(r)} title={r.title} meta={meta(r, time)} />
             ))}

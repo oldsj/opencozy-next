@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { Choice } from '@app/design';
 
 import type { components } from '../api/schema.gen';
+import { clockLabel } from '../offline/clock';
 
 export type TvList = components['schemas']['TvList'];
 export type TvState = components['schemas']['TvState'];
@@ -74,14 +75,10 @@ export function openHours(start: string, end: string, picked: readonly number[])
 
 /** "9:00 PM to 7:00 AM, Fri and Sat" for a TV's open hours. */
 export function openHoursLabel(h: OpenHours): string {
-  const at = (clock: string) => {
-    const [hh = 0, mm = 0] = clock.split(':').map(Number);
-    return new Date(2000, 0, 1, hh, mm).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  };
   const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const on = fromWeekdays(h.days).map((d) => names[d] ?? '');
   const which = !on.length ? 'every day' : on.length === 1 ? (on[0] ?? '') : `${on.slice(0, -1).join(', ')} and ${on[on.length - 1] ?? ''}`;
-  return `${at(h.start)} to ${at(h.end)}, ${which}`;
+  return `${clockLabel(h.start)} to ${clockLabel(h.end)}, ${which}`;
 }
 
 /** Who is on a TV, for a row title. */
