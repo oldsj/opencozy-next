@@ -136,10 +136,10 @@ It needs `npx wrangler login`, or `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TO
 For a family that had the app from before. [The operator](#the-operator) fills their household with a file of what they
 had there, and all of it is kept or nothing (`household/import.rs`).
 
-1. Make the family, its children with their old IDs. Parents sign in, and walls and devices are paired. Nothing else
-   works yet, because it hasn't started.
-2. Stop the app from before, at a moment when nothing waits for a parent and no time runs. Make the file from a backup
-   of it that is newer than that. Never start it again while this one says "started".
+1. Make the family, its children with their old IDs: from `family.json`, out of an earlier backup. Parents sign in, and
+   walls and devices are paired. Nothing else works yet, because it hasn't started.
+2. Stop the app from before, at a moment when nothing waits for a parent and no time runs. Then make a backup of it, and
+   [the files](#the-backup-from-before) from that. Never start it again while this one says "started".
 3. `<object> "BackUp"`. This one is the way to a second try: it has the family without the data.
 4. `<object> try-import @/somewhere/private/move.jsonl` says how it would go, and keeps nothing. Then the same with `import`.
 5. `<object> {"Started": true}`.
@@ -151,6 +151,23 @@ by its number. It never says what is in it.
 The next day is then the household's first. Nothing dated earlier can be ticked, approved or paid here, late or not,
 because it may have been paid there. A parent can still take back what was. What a learning app sends has no date, only
 an ID, and the IDs that were paid come along. So one that is sent again isn't paid again, and a new one counts at once.
+
+### The backup from before
+
+`operator/old.mjs` reads it on your machine, without a network, and writes what `Make` and `import` take:
+
+```text
+$ cd cloud && node operator/old.mjs /somewhere/private/backup.sql "2026-03-09 20:15" /somewhere/private/move
+```
+
+- The backup is what `pg_dump` writes as plain text. From another format: `pg_restore -f backup.sql backup.dump`.
+- The time is when it was made. By that it knows what still ran.
+- What waits for a parent, and time that runs, doesn't come along. It counts those first and writes nothing. It is better
+  to settle them in the old app and make a new backup. `--leave-waiting` goes on without them.
+- The new folder gets `family.json`, `move.jsonl` and `report.txt`, which only you can read. In the report is what every
+  child has, to compare with the old app, and which TV gets which number, for the house. The screen shows only counts.
+- It stops at a table or a column that it doesn't know, or when the old app's tables are at another step.
+- Neither the backup nor the folder can be in a Git repository. Delete them when the move is done.
 
 ### The file
 
@@ -236,4 +253,4 @@ Nobody finds their family without it, and it isn't in the backups. All it knows 
 
 ## What isn't here yet
 
-- What reads a backup of the app from before and writes the file for [the import](#the-import).
+- The page with what changed since the switch, for the way back.
