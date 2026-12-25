@@ -27,7 +27,7 @@ pub enum Found {
 /// The operation at this address: the path after `/api`, as sent and without the query.
 pub fn find(method: &str, path: &str) -> Found {
     let mut found = Found::Nothing;
-    for operation in Operation::ALL {
+    for &operation in Operation::ALL {
         let rule = operation.rule();
         if let Some(parameters) = fits(rule.path, path) {
             if rule.method == method {
