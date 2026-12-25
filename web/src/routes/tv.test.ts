@@ -11,11 +11,12 @@ const time = (iso: string) => timeIn('America/New_York', Date.parse(iso));
 
 describe('whoChoices', () => {
   it('offers parents, each child with their time, open and not now', () => {
-    const c = whoChoices('tv1', [kid({}), kid({ childId: 'c2', name: 'Ben', tvSecondsRemaining: 0 })], time, { open: true, notNow: true });
+    const c = whoChoices('tv1', [kid({}), kid({ childId: 'c2', name: 'Ben', tvSecondsRemaining: 0, canWatch: false }), kid({ childId: 'c3', name: 'Cy', tvSecondsRemaining: 55, canWatch: false })], time, { open: true, notNow: true });
     expect(c.map((x) => [x.value, x.detail, x.disabled ?? false])).toEqual([
       ['parents', undefined, false],
       ['child:c1', '25 min', false],
       ['child:c2', 'no time', true],
+      ['child:c3', 'under 1 min', true],
       ['open', undefined, false],
       ['not_now', undefined, false],
     ]);
@@ -24,7 +25,7 @@ describe('whoChoices', () => {
     const later = '2026-11-21T21:00:00Z';
     const [, other, closed, here] = whoChoices('tv1', [
       kid({ watchingTvId: 'tv2' }),
-      kid({ childId: 'c2', hours: { open: false, opensAt: later } }),
+      kid({ childId: 'c2', hours: { open: false, opensAt: later }, canWatch: false }),
       kid({ childId: 'c3', watchingTvId: 'tv1' }),
     ], time);
     expect(other).toMatchObject({ detail: 'on another TV', disabled: true });

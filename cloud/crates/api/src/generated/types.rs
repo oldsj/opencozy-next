@@ -3706,7 +3706,7 @@ pub struct TvChild {
     /// canWatch, not watching, and has a paired device to start it from
     #[serde(rename = "canStartOwn")]
     pub can_start_own: bool,
-    /// Has TV time, is inside their hours and isn't watching another TV
+    /// Has more than a minute of TV time, is inside their hours and isn't watching a TV
     #[serde(rename = "canWatch")]
     pub can_watch: bool,
     #[serde(rename = "childId")]

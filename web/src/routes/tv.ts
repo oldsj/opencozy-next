@@ -90,7 +90,7 @@ export const watcherLabel = (s: Pick<TvSession, 'watcher' | 'childName'>) => (s.
 export type WhoChoice = 'parents' | 'not_now' | 'open' | `child:${string}`;
 
 /**
- * The one-tap answers to "Who's watching?" for one TV: Parents, each child (without time, outside
+ * The one-tap answers to "Who's watching?" for one TV: Parents, each child (without enough time, outside
  * their hours or on another TV, disabled and saying why), Open 1 hour, and Not now. `time` is `useFamilyTime()`.
  */
 export function whoChoices(tvId: string, kids: readonly TvChild[], time: (iso: string) => string, options: { open?: boolean; notNow?: boolean } = {}): Choice<WhoChoice>[] {
@@ -102,7 +102,7 @@ export function whoChoices(tvId: string, kids: readonly TvChild[], time: (iso: s
     }
     const opens = kid.hours && !kid.hours.open && kid.hours.opensAt ? time(kid.hours.opensAt) : null;
     const detail = kid.tvSecondsRemaining <= 0 ? 'no time' : opens ? `from ${opens}` : minutesLabel(kid.tvSecondsRemaining);
-    out.push({ value: `child:${kid.childId}`, label: kid.name, detail, disabled: kid.tvSecondsRemaining <= 0 || opens !== null });
+    out.push({ value: `child:${kid.childId}`, label: kid.name, detail, disabled: !kid.canWatch && kid.watchingTvId !== tvId });
   }
   if (options.open) out.push({ value: 'open', label: 'Open 1 hour' });
   if (options.notNow) out.push({ value: 'not_now', label: 'Not now', variant: 'quiet' });
