@@ -191,6 +191,7 @@ Neither app stores surnames, birthdays or photos, and the apps picked on an iPad
 | iPad and TV history | Details 30 days, then minutes per day for a year |
 | Recorded answers to commands | 7 days. To reports from the house: an hour |
 | Calendar | Title and time, from yesterday to about three months ahead. No title of a private event. No descriptions, places or guests, no past |
+| Google accounts that calendars are read from | The address, and a sealed token that only reads calendars, until a parent disconnects the account |
 | Home tiles | The last value only. Never a camera, a lock or who is home |
 | Adults' Google addresses | In Access's list and its sign-in log. Never a child's: children don't use Access |
 | Which networks a wall was on | As a keyed hash, the last eight, until the wall is removed |

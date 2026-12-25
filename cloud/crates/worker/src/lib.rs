@@ -10,6 +10,7 @@ mod door;
 mod fault;
 mod feed;
 mod front;
+mod google;
 mod household;
 mod limit;
 mod objects;
@@ -116,6 +117,9 @@ fn respond(answer: Answer, cookie: Option<String>) -> Result<Response, Fault> {
     }
     if let Some(cookie) = answer.cookie.or(cookie) {
         response = response.with_header("Set-Cookie", &cookie)?;
+    }
+    if let Some(to) = answer.to {
+        response = response.with_header("Location", &to)?;
     }
     Ok(match answer.json {
         Some(json) => response

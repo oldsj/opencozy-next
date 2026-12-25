@@ -234,6 +234,22 @@ Nobody finds their family without it, and it isn't in the backups. All it knows 
   need it. If it is ever done: the doors opened since are missing, and a family that moved since is sent to the object it
   left. So ask for `"OpenDoors"` at each object, and then for `TakeOver` at those that had moved.
 
+## Google calendars
+
+A parent connects a Google account on Google's own page, and `google.rs` then reads its calendars. For that the
+installation needs a client of its own at Google. It isn't the one that Cloudflare Access signs parents in with.
+
+1. At https://console.cloud.google.com make a project, and turn on the **Google Calendar API** in it.
+2. Under **Google Auth Platform**, set the audience to **External** and publish the app. While it is in testing, Google
+   ends each permission after seven days. It needs no review for a family: Google shows a warning, and **Advanced** leads
+   past it.
+3. There, under **Data access**, add the scopes `calendar.readonly`, `openid` and `userinfo.email`, and nothing more.
+4. Under **Clients**, make a client of the type **Web application** with this one redirect address, where `HOST` is the
+   setting of that name: `https://HOST/api/calendar/google/callback`.
+5. Set `GOOGLE_CLIENT_ID`, and the secret with `npx wrangler secret put GOOGLE_CLIENT_SECRET`.
+
+Until then the calendars screen doesn't offer Google. A new client means that every account has to be connected again.
+
 ## What isn't here yet
 
 - What reads a backup of the app from before and writes the file for [the import](#the-import).

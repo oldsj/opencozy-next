@@ -74,6 +74,8 @@ pub enum What {
     /// This wall screen turned up on another network.
     WallMoved(Uuid),
     BackupFailed,
+    /// Google doesn't let us read the calendars of this account any more.
+    GoogleRefused(Uuid),
 }
 
 /// A notification on its way: the key of its job.
@@ -156,6 +158,11 @@ fn words(what: Option<What>) -> Words {
             "Last night’s backup didn’t work",
             "OpenCozy still works. The newest backup is an older one.",
             "backup".into(),
+        ),
+        Some(What::GoogleRefused(account)) => notice(
+            "Google wants you to sign in again",
+            "Until then its calendars don’t update. Open Calendars in OpenCozy.",
+            format!("google/{account}"),
         ),
     }
 }

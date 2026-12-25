@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { createTestHarness, experimental_readRawConfig } from "wrangler";
 import * as access from "./outside/access.mjs";
 import * as apple from "./outside/apple.mjs";
+import * as google from "./outside/google.mjs";
 import { address } from "./things/displays.mjs";
 
 export { token } from "./outside/access.mjs";
@@ -48,9 +49,9 @@ export const here = {
   config: {
     ...shipped,
     main: "crates/worker/build-local/index.js",
-    vars: { HOST: new URL(SITE).host, ACCESS_TEAM: access.team, ACCESS_AUDIENCE: access.audience, ...apple.vars },
+    vars: { HOST: new URL(SITE).host, ACCESS_TEAM: access.team, ACCESS_AUDIENCE: access.audience, ...apple.vars, ...google.vars },
   },
-  secrets: { ADDRESS_KEY: randomBytes(32).toString("hex"), SEAL_KEY: randomBytes(32).toString("base64"), APNS_KEY: apple.key },
+  secrets: { ADDRESS_KEY: randomBytes(32).toString("hex"), SEAL_KEY: randomBytes(32).toString("base64"), APNS_KEY: apple.key, GOOGLE_CLIENT_SECRET: google.secret },
 };
 
 /** Whether the process at the other end was gone. Any answer, also a bad one, is something else. */
