@@ -121,6 +121,7 @@ pub enum Reply {
 #[derive(Serialize, Deserialize)]
 pub struct Home {
     pub store: String,
+    pub started: bool,
     pub doors: Vec<String>,
 }
 
@@ -232,7 +233,8 @@ impl Directory {
             Call::Home(household) => {
                 // An address with an end is only claimed: nobody comes in with it.
                 let home = self.store.one(
-                    "SELECT json_object('store', store, 'doors', (SELECT json_group_array(key) FROM door
+                    "SELECT json_object('store', store, 'started', json(iif(started, 'true', 'false')),
+                        'doors', (SELECT json_group_array(key) FROM door
                         WHERE household = household.id
                             AND (until IS NULL OR until > ?1->>'now' AND key NOT LIKE 'address:%'))) AS json
                      FROM household WHERE id = ?1->>'household'",
