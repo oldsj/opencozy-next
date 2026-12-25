@@ -83,11 +83,13 @@ pub async fn run_due(household: &Household) -> Result<(), Fault> {
     set_alarm(household).await
 }
 
+/// The next job that is due. Notifications come last: while Apple doesn't answer, each takes seconds, and
+/// the end of somebody's time mustn't wait for that.
 fn take(household: &Household) -> Result<Option<(Job, Moment)>, Fault> {
     let now = household.now()?;
     let job: Option<Job> = Look::new(&household.store, &now).one(
         "SELECT json_object('kind', kind, 'key', key, 'tries', tries) AS json
-         FROM job WHERE due <= ?1->>'now' ORDER BY due LIMIT 1",
+         FROM job WHERE due <= ?1->>'now' ORDER BY kind = 'send_push', due LIMIT 1",
         json!({"now": now.at.0}),
     )?;
     let Some(job) = job else {
