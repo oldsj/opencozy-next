@@ -16,6 +16,8 @@ after(() => world.close());
 /** What each area has to say about its operations. */
 const bodies = Object.assign({}, ...areas.map((area) => area.bodies));
 const refused = Object.assign({}, ...areas.map((area) => area.refused));
+/** What belongs to the whole household and to no child, such as its TVs. */
+const common = new Set(areas.flatMap((area) => area.common ?? []));
 
 /** The names in the contract's paths that each area fills. The first family with everything tells. */
 const fills = new Map();
@@ -36,7 +38,7 @@ async function family(name, kinds = KINDS, from = areas) {
 
 /** Asks for this operation, with the things of `home`. */
 const ask = (operation, caller, home, { body, ...more } = {}) => {
-  const path = operation.path.replace(/\{(\w+)\}/g, (_, name) => home.ids[name] ?? randomUUID());
+  const path = operation.path.replace(/\{(\w+)\}/g, (_, name) => home.ids[operation.id]?.[name] ?? home.ids[name] ?? randomUUID());
   const query = operation.query.length ? `?${new URLSearchParams(operation.query.map(({ name, example, schema }) => [name, example ?? schema.example ?? "x"]))}` : "";
   const good = operation.example && (bodies[operation.id]?.(home.ids, operation.example) ?? operation.example);
   return caller.send(operation.method, `${path}${query}`, body ?? good, more);
@@ -79,8 +81,9 @@ test("nobody gets past what the contract says, and nothing of another family is 
     }
     if (notReady.has(operation.id)) return;
 
-    const names = operation.names.length > 0 || /childId/.test(JSON.stringify(operation.example ?? null));
-    if (names) {
+    const ofChild = /childId/.test(JSON.stringify(operation.example ?? null));
+    const names = operation.names.length > 0 || ofChild;
+    if (ofChild || operation.names.some((name) => !common.has(name))) {
       for (const caller of forOther.filter(({ kind }) => operation.actors.includes(kind))) await expect(caller, 404, "not_found");
     }
     // Harbor's own callers, with the IDs of Maple's things.

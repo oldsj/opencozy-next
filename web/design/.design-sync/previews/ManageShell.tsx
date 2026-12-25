@@ -1265,7 +1265,6 @@ function tvMeta(tv: Tv): string {
   return [
     tv.room,
     tv.openHours ? `Open ${tv.openHours.start}–${tv.openHours.end}` : null,
-    tv.haEntityId ? 'Home Assistant' : 'Router only',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -1361,7 +1360,7 @@ export function TvWhoIsWatching() {
   );
 }
 
-/** Adding or editing a TV: name, room, its network addresses, Home Assistant, and open hours. */
+/** Adding or editing a TV: name, room, the key that the house calls it by, and open hours. */
 export function TvEdit() {
   const tv = tvs[3];
   return (
@@ -1382,18 +1381,12 @@ export function TvEdit() {
         <div className="grid gap-5">
           <Input label="Name" defaultValue={tv?.name} maxLength={80} hint="For example Den TV." required />
           <Input label="Room (optional)" defaultValue={tv?.room ?? ''} maxLength={80} />
-          <Textarea
-            label="MAC addresses"
-            rows={3}
-            defaultValue={tv?.macs.join('\n')}
-            className="font-mono"
-            hint="One per line, up to 8: the TV’s wired and Wi-Fi addresses, and any streaming box."
-          />
           <Input
-            label="Home Assistant entity (optional)"
-            defaultValue={tv?.haEntityId ?? ''}
+            label="Key"
+            readOnly
+            defaultValue={tv?.key}
             className="font-mono"
-            hint="For example media_player.den_tv. Home Assistant reports it turning on and off."
+            hint="Your router and smart-home hub call the TV by this. Which devices belong to it stays with them."
           />
           <Section title="Open hours" description="Online without asking, every day. An earlier end is the next morning.">
             <div className="grid grid-cols-2 gap-4">

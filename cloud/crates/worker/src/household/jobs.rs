@@ -1,7 +1,8 @@
 //! What a household does by itself at a certain time. It has one alarm, set to the job that is due
 //! next, and sleeps until then.
 use super::{
-    Household, backup, commands, credentials, devices, push, restore, screen_time, sessions, wakes,
+    Household, backup, commands, credentials, devices, push, restore, screen_time, sessions, tvs,
+    wakes,
     work::{Change, Look},
 };
 use crate::fault::Fault;
@@ -38,6 +39,7 @@ pub enum Kind {
     Backup,
     CleanUp,
     DeviceSilent,
+    EndTvTime,
     SendDoors,
     SendPush,
     WakeIpads,
@@ -53,6 +55,7 @@ async fn run(household: &Household, kind: Kind, key: &str) -> Result<(), Fault> 
         Kind::DeviceSilent => {
             household.change(&household.now()?, |change| devices::silent(change, key))
         }
+        Kind::EndTvTime => household.change(&household.now()?, tvs::settle),
         Kind::SendDoors => credentials::send_doors(household).await,
         Kind::SendPush => push::send(household, key).await,
         Kind::WakeIpads => household.change(&household.now()?, |change| wakes::again(change, key)),
@@ -149,5 +152,6 @@ fn clean_up(change: &Change) -> Result<(), Fault> {
     devices::clean(change)?;
     screen_time::clean(change)?;
     sessions::clean(change)?;
+    tvs::clean(change)?;
     change.later(Kind::CleanUp, "", change.now.at + DAY_S)
 }

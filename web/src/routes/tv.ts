@@ -73,9 +73,6 @@ export function openHoursLabel(h: OpenHours): string {
   return `${at(h.start)} to ${at(h.end)}, ${which}`;
 }
 
-/** MACs as typed, one per line or comma: trimmed, blanks dropped. */
-export const parseMacs = (text: string) => text.split(/[\s,]+/).map((m) => m.trim()).filter(Boolean);
-
 /** Who is on a TV, for a row title. */
 export const watcherLabel = (s: Pick<TvSession, 'watcher' | 'childName'>) => (s.watcher === 'parents' ? 'Parents' : (s.childName ?? 'A child'));
 
@@ -116,5 +113,6 @@ const endReasons: Record<NonNullable<TvSession['endReason']>, string> = {
   done: 'Said they were done',
   open_hours: 'Open hours began',
   parent_override: 'A parent opened the TV',
+  house_silent: 'The TV couldn’t be reached',
 };
 export const endReasonLabel = (r: TvSession['endReason']) => (r ? endReasons[r] : 'Watching now');
