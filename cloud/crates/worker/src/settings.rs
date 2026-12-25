@@ -1,0 +1,37 @@
+//! What each installation sets for itself, in `wrangler.jsonc` and as secrets. Without a setting the
+//! part that needs it is closed, never open.
+#![expect(
+    clippy::disallowed_methods,
+    reason = "the one place that reads settings"
+)]
+use worker::Env;
+
+/// The only host this Worker answers for, with the port if it isn't the usual one.
+pub fn host(env: &Env) -> Option<String> {
+    text(env, "HOST")
+}
+
+/// Who signs the tokens in front of `/signin`. The setting is only a team's name, so no setting can
+/// point this at anything but Cloudflare Access.
+pub fn access_issuer(env: &Env) -> Option<String> {
+    let team = text(env, "ACCESS_TEAM")?;
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+    team.chars()
+        .all(plain)
+        .then(|| format!("https://{team}.cloudflareaccess.com"))
+}
+
+/// Which application a token has to be for: the one in front of `/signin`.
+pub fn access_audience(env: &Env) -> Option<String> {
+    text(env, "ACCESS_AUDIENCE")
+}
+
+/// The key under which the Directory knows addresses. A new key means finding everybody's door again.
+pub fn address_key(env: &Env) -> Option<String> {
+    env.secret("ADDRESS_KEY").ok().map(|key| key.to_string())
+}
+
+fn text(env: &Env, name: &str) -> Option<String> {
+    let text = env.var(name).ok()?.to_string();
+    Some(text).filter(|text| !text.is_empty())
+}

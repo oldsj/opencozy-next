@@ -165,6 +165,8 @@ paths:
     $ref: today.yaml#/checkStep
   /children/{childId}/history:
     $ref: points.yaml#/history
+  /children/{childId}/points:
+    $ref: points.yaml#/correct
   /points/{entryId}/reverse:
     $ref: points.yaml#/reverse
   /rewards:

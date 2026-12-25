@@ -130,9 +130,9 @@ check-e2e-build: ## The Go e2e tag opens 127.0.0.1 to two clients only, and the 
 	go test -tags e2e -run TestE2EBuild ./internal/egress/
 
 .PHONY: security
-security: ## pnpm audit, and osv-scanner on the web and Rust lockfiles
+security: ## pnpm audit, and osv-scanner on the web's and the server's lockfiles
 	$(PNPM) audit --audit-level=moderate
-	$(GOTOOL) osv-scanner scan source -L web/pnpm-lock.yaml -L cloud/Cargo.lock
+	$(GOTOOL) osv-scanner scan source -L web/pnpm-lock.yaml -L cloud/Cargo.lock -L cloud/package-lock.json
 
 .PHONY: security-go
 security-go: ## govulncheck, and osv-scanner on the Go modules (tools included)
@@ -168,12 +168,14 @@ chart: ## helm lint, kubeconform -strict on every ci/ values file, chart version
 	scripts/check-chart-version.sh $(CHART)
 
 .PHONY: cloud
-cloud: ## The Rust in cloud/ (needs rustup; not in `make ci`, its own workflow runs it): generated code, format, clippy, tests, wasm build
+cloud: ## The server in cloud/ (not in `make ci`, its own workflow runs it; needs rustup, Node and worker-build): generated code, format, clippy, tests, then the built Worker's tests
 	cd cloud && cargo xtask gen --check
 	cd cloud && cargo fmt --all --check
-	cd cloud && cargo clippy --locked --workspace --all-targets -- -D warnings
-	cd cloud && cargo test --locked --workspace
-	cd cloud && cargo build --locked --release --workspace --exclude xtask --target wasm32-unknown-unknown
+	cd cloud && cargo clippy --locked --workspace --exclude opencozy --all-targets -- -D warnings
+	cd cloud && cargo clippy --locked --package opencozy --target wasm32-unknown-unknown -- -D warnings
+	cd cloud && cargo clippy --locked --package opencozy --target wasm32-unknown-unknown --features local -- -D warnings
+	cd cloud && cargo test --locked --workspace --exclude opencozy
+	cd cloud && npm ci && npm test
 
 .PHONY: ci
 ci: gen-check lint design test demo security ## What CI runs for the web app, design system and contract

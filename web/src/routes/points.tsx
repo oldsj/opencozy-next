@@ -11,6 +11,7 @@ const kindTags: Record<HistoryEntry['kind'], { label: string; tone: TagTone }> =
   reversed: { label: 'Reversed', tone: 'attention' },
   redeemed: { label: 'Spent', tone: 'info' },
   refunded: { label: 'Refunded', tone: 'neutral' },
+  corrected: { label: 'Corrected', tone: 'neutral' },
   one_more_minute: { label: 'iPad', tone: 'neutral' },
 };
 

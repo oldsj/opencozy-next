@@ -1,0 +1,62 @@
+//! What goes back to a caller of `/api`.
+use crate::fault::{Fault, Refused};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Answer {
+    pub status: u16,
+    /// Nothing for 204.
+    pub json: Option<String>,
+    /// What went wrong, for the log.
+    pub code: Option<String>,
+    /// The first answer to the same command, given again.
+    pub replayed: bool,
+}
+
+pub fn ok(value: &impl Serialize) -> Result<Answer, Fault> {
+    with(200, value)
+}
+
+pub fn created(value: &impl Serialize) -> Result<Answer, Fault> {
+    with(201, value)
+}
+
+pub fn nothing() -> Result<Answer, Fault> {
+    Ok(plain(204, None))
+}
+
+fn with(status: u16, value: &impl Serialize) -> Result<Answer, Fault> {
+    Ok(plain(status, Some(serde_json::to_string(value)?)))
+}
+
+fn plain(status: u16, json: Option<String>) -> Answer {
+    Answer {
+        status,
+        json,
+        code: None,
+        replayed: false,
+    }
+}
+
+impl From<Fault> for Answer {
+    fn from(fault: Fault) -> Self {
+        let Refused {
+            status,
+            code,
+            words,
+        } = match fault {
+            Fault::Refused(refused) => refused,
+            Fault::Broken => Refused {
+                status: 500,
+                code: "internal",
+                words: "Something went wrong.".into(),
+            },
+        };
+        let json = json!({"error": {"code": code, "message": words}});
+        Self {
+            code: Some(code.into()),
+            ..plain(status, Some(json.to_string()))
+        }
+    }
+}

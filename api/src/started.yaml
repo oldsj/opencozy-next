@@ -14,7 +14,7 @@ started:
     tags: [household]
     x-actors: [adult, phone, device, device-web, display, service, assistant]
     x-scopes: []
-    x-display-scopes: [today]
+    x-display-scopes: []
     responses:
       '200':
         description: The answer

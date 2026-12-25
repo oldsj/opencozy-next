@@ -1,0 +1,181 @@
+// Every operation of the contract, asked by everybody: nobody, each kind of caller of two families, and
+// callers with less than they need. What is expected comes from the contract alone. A new operation is
+// tested here as soon as it leaves the household's list of what isn't ready: local/things says what it
+// can be asked with.
+import assert from "node:assert/strict";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { readdirSync } from "node:fs";
+import { after, test } from "node:test";
+import { SITE, each, signature, start } from "../local/world.mjs";
+import { KINDS, SCOPES, notReady, operations, resolve } from "../local/contract.mjs";
+
+const world = await start();
+after(() => world.close());
+
+/** What each area has to say about its operations: one file per area. */
+const folder = new URL("../local/things/", import.meta.url);
+const areas = await Promise.all(readdirSync(folder).map((file) => import(new URL(file, folder))));
+const bodies = Object.assign({}, ...areas.map((area) => area.bodies));
+const refused = Object.assign({}, ...areas.map((area) => area.refused));
+
+/** A family with one of everything that can be named in a path, and callers of these kinds. */
+async function family(name, kinds = KINDS) {
+  const home = await world.family({ name, adults: [[`${name} parent`, `${randomUUID()}@example.test`]], children: [`${name} one`, `${name} two`] });
+  const [adult, display, ...all] = await Promise.all(["adult", "display", ...kinds].map((kind) => home.as(kind, { scopes: SCOPES })));
+  home.callers = Object.fromEntries(all.map((caller) => [caller.kind, caller]));
+  const [childId] = home.children;
+  home.ids = Object.assign({ childId }, ...(await Promise.all(areas.map((area) => area.make({ home, adult, display, childId })))));
+  return home;
+}
+
+/** Asks for this operation, with the things of `home`. */
+const ask = (operation, caller, home, { body, ...more } = {}) => {
+  const path = operation.path.replace(/\{(\w+)\}/g, (_, name) => home.ids[name] ?? randomUUID());
+  const query = operation.query.length ? `?${new URLSearchParams(operation.query.map(({ name, example, schema }) => [name, example ?? schema.example ?? "x"]))}` : "";
+  const good = operation.example && (bodies[operation.id]?.(home.ids, operation.example) ?? operation.example);
+  return caller.send(operation.method, `${path}${query}`, body ?? good, more);
+};
+const nobody = { send: (method, path, body, more) => world.send(method, `/api${path}`, { ...more, body }) };
+const code = (answer) => answer.body?.error?.code;
+
+const guarded = operations.filter((operation) => operation.actors.length > 0);
+
+test("nobody gets past what the contract says, and nothing of another family is there", async () => {
+  const [maple, harbor] = [await family("Maple"), await family("Harbor")];
+  const old = await maple.as("adult");
+  await maple.pass(11 * 60); // a sign-in counts as recent for ten minutes
+  maple.callers.adult = await maple.as("adult");
+  const less = await Promise.all(["display", "service", "assistant"].map((kind) => maple.as(kind)));
+  const forOther = await Promise.all(KINDS.filter((kind) => !["adult", "phone"].includes(kind)).map((kind) => maple.as(kind, { scopes: SCOPES, children: [maple.children[1]] })));
+  const before = await maple.everything();
+
+  await each(guarded, async (operation) => {
+    const expect = async (caller, status, why, more) => {
+      const answer = await ask(operation, caller, maple, more);
+      assert.deepEqual([answer.status, code(answer)], [status, why], `${operation.id} as ${caller.kind}: ${answer.text}`);
+      assert.equal(answer.headers.get("Cache-Control"), "no-store");
+      assert.equal(answer.headers.get("Access-Control-Allow-Origin"), null, "no other site may read an answer");
+    };
+    await expect(nobody, 401, "unauthorized");
+    for (const kind of KINDS.filter((kind) => !operation.actors.includes(kind))) await expect(maple.callers[kind], 403, "forbidden");
+    for (const caller of less.filter(({ kind }) => operation.actors.includes(kind))) {
+      const needs = caller.kind === "display" ? operation.displayScopes : operation.scopes;
+      if (needs.length > 0) await expect(caller, 403, "forbidden");
+    }
+    if (operation.recent && operation.actors.includes("adult")) await expect(old, 403, "reauthentication_required");
+    if (operation.method !== "GET" && operation.actors.includes("adult")) {
+      await expect(maple.callers.adult, 403, "cross_origin", { headers: { "Sec-Fetch-Site": "cross-site" } });
+    }
+    if (operation.child) {
+      for (const caller of [...forOther, ...Object.values(harbor.callers)]) {
+        if (operation.actors.includes(caller.kind)) await expect(caller, 404, "not_found");
+      }
+    }
+    if (notReady.has(operation.id)) return;
+
+    const names = operation.names.length > 0 || /childId/.test(JSON.stringify(operation.example ?? null));
+    if (names) {
+      for (const caller of forOther.filter(({ kind }) => operation.actors.includes(kind))) await expect(caller, 404, "not_found");
+    }
+    // Harbor's own callers, with the IDs of Maple's things.
+    for (const kind of operation.actors) {
+      const caller = await harbor.as(kind, { scopes: SCOPES }); // some of these sign the caller out
+      const answer = await ask(operation, caller, maple);
+      assert.ok(!answer.text.includes("Maple"), `${operation.id} as ${kind} shows something of another family`);
+      if (names) assert.equal(answer.status, 404, `${operation.id} as ${kind}: ${answer.text}`);
+    }
+  });
+  assert.deepEqual(await maple.everything(), before, "a refused request changed something");
+});
+
+test("whoever may do something can, and only within the limits", async () => {
+  const shared = await family("Shared");
+  const asked = guarded.flatMap((operation) => operation.actors.map((kind) => [operation, kind]));
+  await each(asked, async ([operation, kind]) => {
+    const what = `${operation.id} as ${kind}`;
+    if (notReady.has(operation.id)) {
+      const answer = await ask(operation, shared.callers[kind], shared);
+      return assert.deepEqual([answer.status, code(answer)], [501, "not_ready"], what);
+    }
+    const home = await family("Own", [kind]); // some of these end the caller's session or archive something
+    const caller = home.callers[kind];
+    const wrong = overLimit(operation);
+    if (wrong) {
+      const answer = await ask(operation, caller, home, { body: wrong });
+      assert.deepEqual([answer.status, code(answer)], [400, "invalid_request"], `${what}, over a limit: ${answer.text}`);
+    }
+    if (operation.command) {
+      const answer = await ask(operation, caller, home, { key: "" });
+      assert.deepEqual([answer.status, code(answer)], [400, "idempotency_key_required"], what);
+    }
+    const answer = await ask(operation, caller, home);
+    const good = [refused[operation.id] ?? [200, 201, 204]].flat();
+    assert.ok(good.includes(answer.status), `${what}: ${answer.status} ${answer.text}`);
+  });
+});
+
+/** The example with one value over its limit, or with one the contract doesn't have. */
+function overLimit({ example, schema }) {
+  if (!example) return undefined;
+  for (const [name, value] of Object.entries(schema.properties ?? {})) {
+    const limits = resolve(value);
+    if (limits.maxLength) return { ...example, [name]: "x".repeat(limits.maxLength + 1) };
+    if (limits.maximum !== undefined) return { ...example, [name]: limits.maximum + 1 };
+  }
+  return { ...example, surprise: true };
+}
+
+test("what is open to everybody gives nothing away", async () => {
+  const open = operations.filter((operation) => operation.actors.length === 0);
+  for (const operation of open) {
+    const answer = await ask(operation, nobody, { ids: {} });
+    const expected = notReady.has(operation.id) ? 501 : { logout: 204, phoneSignIn: 401 }[operation.id];
+    assert.equal(answer.status, expected, `${operation.id}: ${answer.text}`);
+  }
+  for (const [method, path, status, why] of [
+    ["GET", "/api/nothing", 404, "not_found"],
+    ["DELETE", "/api/today", 405, "method_not_allowed"],
+    ["GET", "/api/v1/anything", 410, "update_app"],
+    ["GET", "/.well-known/anything", 404, "not_found"],
+    ["POST", "/signin", 404, "not_found"],
+  ]) {
+    const answer = await world.send(method, path);
+    assert.deepEqual([answer.status, code(answer)], [status, why], `${method} ${path}`);
+  }
+});
+
+test("another site's page changes nothing with a parent's cookie", async () => {
+  const home = await family("Maple", []);
+  const adult = await home.as("adult");
+  const rename = (headers) => adult.post("/children", { name: "Finch" }, { headers });
+  for (const headers of [{ "Sec-Fetch-Site": "same-site" }, { "Sec-Fetch-Site": "cross-site", Origin: SITE }, { Origin: "https://another.example" }, { Origin: "null" }, { Origin: `${SITE}.another.example` }]) {
+    assert.equal(code(await rename(headers)), "cross_origin", JSON.stringify(headers));
+  }
+  for (const headers of [{}, { "Sec-Fetch-Site": "same-origin" }, { Origin: SITE }]) assert.equal((await rename(headers)).status, 201);
+  assert.equal(code(await rename({ "Content-Type": "text/plain" })), "invalid_request", "a form can send this");
+  assert.equal(code(await adult.post("/children", { name: "x".repeat(20_000) })), "too_large");
+});
+
+test("a device's signature is good once, for a minute, for what it signed", async () => {
+  const home = await world.family({ name: "Signed", adults: [["Olive", "signed@example.test"]], children: ["Robin"] });
+  const device = await home.as("device");
+  const path = "/api/device/web-session";
+  const send = (headers, body) => world.send("POST", path, { headers, body });
+  // Whatever the operation says next, the signature was good.
+  const good = signature(device.id, device.key, "POST", path, "{}");
+  assert.notEqual((await send(good, "{}")).status, 401);
+  assert.equal((await send(good, "{}")).status, 401, "the same again");
+  const now = Math.floor(Date.now() / 1000);
+  const other = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey;
+  const bad = {
+    "for another body": signature(device.id, device.key, "POST", path, '{"a":1}'),
+    "for another path": signature(device.id, device.key, "POST", "/api/device/push", "{}"),
+    "for another method": signature(device.id, device.key, "PUT", path, "{}"),
+    "too old": signature(device.id, device.key, "POST", path, "{}", { timestamp: now - 70 }),
+    "from later": signature(device.id, device.key, "POST", path, "{}", { timestamp: now + 70 }),
+    "with another key": signature(device.id, other, "POST", path, "{}"),
+    "of another device": { ...signature(device.id, device.key, "POST", path, "{}"), "X-OpenCozy-Device": randomUUID() },
+    "with a short nonce": signature(device.id, device.key, "POST", path, "{}", { nonce: "short" }),
+  };
+  for (const [why, headers] of Object.entries(bad)) assert.equal((await send(headers, "{}")).status, 401, why);
+});

@@ -597,6 +597,24 @@ pub struct ConfirmScreenTimeLockedBody {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
+pub struct CorrectPointsBody {
+    /// What to add; negative takes points away
+    pub points: i64,
+    pub reason: String,
+}
+
+limited!(CorrectPointsBody);
+impl Limits for CorrectPointsBody {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("points", &self.points, -10000, 10000)?;
+        length("reason", &self.reason, 1, 200)?;
+        pattern("reason", &self.reason, "\\S")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct CreateChildBody {
     #[serde(
         default,
@@ -1416,7 +1434,7 @@ pub struct HistoryEntry {
     )]
     pub device: Option<String>,
     pub id: Uuid,
-    /// one_more_minute is the child asking for one more minute on the locked iPad (no points)
+    /// corrected is a parent putting the points right; one_more_minute is the child asking for one more minute on the locked iPad (no points)
     pub kind: HistoryEntryKind,
     /// Signed; negative takes points away
     pub points: i64,
@@ -1442,7 +1460,7 @@ pub struct HistoryEntry {
     pub title: String,
 }
 
-/// one_more_minute is the child asking for one more minute on the locked iPad (no points)
+/// corrected is a parent putting the points right; one_more_minute is the child asking for one more minute on the locked iPad (no points)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HistoryEntryKind {
     #[serde(rename = "earned")]
@@ -1453,6 +1471,8 @@ pub enum HistoryEntryKind {
     Redeemed,
     #[serde(rename = "refunded")]
     Refunded,
+    #[serde(rename = "corrected")]
+    Corrected,
     #[serde(rename = "one_more_minute")]
     OneMoreMinute,
 }
