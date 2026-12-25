@@ -90,6 +90,24 @@ pub fn id(store: &Store) -> Result<Uuid, Fault> {
     must(store.one("SELECT json_quote(id) AS json FROM household", json!({}))?)
 }
 
+/// Refuses when this object has a family.
+pub fn none_yet(store: &Store) -> Result<(), Fault> {
+    let there: Option<bool> = store.one("SELECT 'true' AS json FROM household", json!({}))?;
+    match there {
+        Some(_) => refuse(409, "not_empty", "There is a family in this object."),
+        None => Ok(()),
+    }
+}
+
+/// The first row, whose first day is today.
+pub fn found(change: &Change, id: Uuid, name: &str, zone: &str) -> Result<(), Fault> {
+    change.run(
+        "INSERT INTO household (one, id, name, zone, first_day)
+         VALUES (1, ?1->>'id', ?1->>'name', ?1->>'zone', ?1->>'first_day')",
+        json!({"id": id, "name": name.trim(), "zone": zone, "first_day": change.now.first_day}),
+    )
+}
+
 /// One child, archived or not.
 pub fn child(look: &Look, id: Uuid) -> Result<Child, Fault> {
     let child = children(look, Some(id))?.pop();
@@ -201,7 +219,7 @@ pub fn change_children(
 ) -> Result<Answer, Fault> {
     match wanted {
         ChildrenChange::CreateChild { body } => {
-            let id = add_child(change, &body.name, body.color)?;
+            let id = add_child(change, change.new_id()?, &body.name, body.color)?;
             created(&child(change, id)?)
         }
         ChildrenChange::UpdateChild { child_id, body } => {
@@ -232,9 +250,13 @@ pub fn change_children(
     }
 }
 
-pub fn add_child(change: &Change, name: &str, color: Option<ProfileColor>) -> Result<Uuid, Fault> {
+pub fn add_child(
+    change: &Change,
+    id: Uuid,
+    name: &str,
+    color: Option<ProfileColor>,
+) -> Result<Uuid, Fault> {
     let next = COLORS.into_iter().cycle().nth(room_for_one(change)?);
-    let id = change.new_id()?;
     change.run(
         "INSERT INTO child (id, name, color, created)
          VALUES (?1->>'id', ?1->>'name', ?1->>'color', ?1->>'now')",
@@ -264,7 +286,6 @@ pub fn adults(look: &Look) -> Result<Vec<(Uuid, String)>, Fault> {
 }
 
 /// From now on whoever has this address can sign in, unless another household has them.
-#[cfg(feature = "local")]
 pub fn add_adult(change: &Change, name: &str, address: &str) -> Result<Uuid, Fault> {
     let id = change.new_id()?;
     change.run(

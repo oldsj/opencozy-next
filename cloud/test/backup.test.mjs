@@ -75,7 +75,7 @@ test("a family comes back as it was, in one place only, and without those who we
   const [old, store] = [home.store, crypto.randomUUID()];
   assert.equal((await operator(store, { Restore: file })).status, 200);
   const there = await tables(store);
-  assert.deepEqual(there.backup, ["[1,1,null,0,1]"], "it rests");
+  assert.deepEqual(there.backup, [JSON.stringify([1, 1, null, 0, 1, file])], "it rests");
   assert.deepEqual({ ...there, backup: before.backup }, before);
   await assert.rejects(world.object("HOUSEHOLD", store, { SignOut: "x" }), /410/);
   assert.equal((await phone.get("/children")).status, 200, "the old one still answers");
