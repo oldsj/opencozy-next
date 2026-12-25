@@ -17,7 +17,8 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
-pub const STEPS: &[&str] = &["
+pub const STEPS: &[&str] = &[
+    "
     -- Time from one gift or one reward.
     CREATE TABLE credit (
         id TEXT PRIMARY KEY,
@@ -40,7 +41,12 @@ pub const STEPS: &[&str] = &["
         weekend_from TEXT NOT NULL,
         weekend_to TEXT NOT NULL
     ) STRICT;
-"];
+",
+    "
+    -- An old one that is over keeps only its day (`thin.rs`): `created` is noon in UTC on it.
+    ALTER TABLE credit ADD COLUMN day_only INTEGER NOT NULL DEFAULT 0 CHECK (day_only IN (0, 1));
+",
+];
 
 /// Runs `work` on a child's bank for one screen and stores what it did. `credit` is the one that it is
 /// about, new or not, and `by` the parent who gives what is new.

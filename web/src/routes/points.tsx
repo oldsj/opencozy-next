@@ -5,7 +5,7 @@ import { Button, ConfirmDialog, List, ListRow, Notice, PageHeader, PointsBadge, 
 import type { TagTone } from '@app/design';
 
 import { $api, errorMessage, idempotencyKey, type HistoryEntry } from '../api/client';
-import { useFamilyTime } from '../offline/clock';
+import { dateLabel, useFamilyTime } from '../offline/clock';
 
 const kindTags: Record<HistoryEntry['kind'], { label: string; tone: TagTone }> = {
   earned: { label: 'Earned', tone: 'positive' },
@@ -55,7 +55,7 @@ export function PointsPage({ childId }: { childId: string }) {
             {history.data.entries.map((entry) => {
               const undone = entry.reversedBy !== undefined;
               const tag = kindTags[entry.kind];
-              const at = time(entry.at);
+              const at = entry.at === undefined ? dateLabel(entry.day) : time(entry.at);
               // A shield event moves no points; it says where it happened instead.
               const points = entry.kind === 'one_more_minute' ? null : pointsLabel(entry.points, signed(entry.points));
               const meta = [points, at, entry.by === undefined ? null : `by ${entry.by}`, entry.device === undefined ? null : `on ${entry.device}`, entry.reason ?? null]

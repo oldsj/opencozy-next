@@ -59,7 +59,9 @@ example. The shared files get one line each, in alphabetical order.
    with the household; `live.rs` knows which wall may hear what.
 6. **Jobs.** `change.later(Kind::…, key, when)` has something done at that time; a line for the kind and one in `run`,
    in `jobs.rs`. A handler never waits: whatever asks the outside world is a job. It can run twice, so store what
-   it has done. Rows with an end get a `clean`, called from `clean_up`.
+   it has done. Rows with an end get a `clean`, called from `clean_up`. What a child did gets thinner with age in
+   `thin.rs`: after 30 days only the day is left of a time (`day_only`), after a year no words. Nothing that is open, and
+   nothing that keeps something from being paid twice, goes with it.
 7. **Notifications.** `push::parents(change, What::…)` tells the parents, `push::device(change, id)` wakes a child's
    device. Both only write a job. An `Asked` is sent only while its item is in the inbox. When one leaves it other than
    by a parent's answer, say `Answered`. `local/outside/apple.mjs` stands in for Apple in tests and keeps what was sent.
