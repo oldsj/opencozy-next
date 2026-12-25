@@ -1,109 +1,19 @@
-# Parent phones (slice 11, design §3 and §8). The iOS parent app signs in with a passkey or a
-# password and gets an `ocp_` bearer session for 90 days, one per phone. It registers the phone's
-# APNs token on that session to hear about things waiting for a parent. Adults see and sign out
-# phones in Manage. A kid device registers its own APNs token with a signed request.
+# Parent phones (design §3 and §8). The iOS parent app signs in through `/signin?for=app`, swaps the
+# one-time code it gets for an `ocp_` bearer session (`POST /phone/sessions`) for 90 days, one per
+# phone. It registers the phone's APNs token on that session to hear about things waiting for a
+# parent. Adults see and sign out phones in Manage. A kid device registers its own APNs token with
+# a signed request.
 signIn:
   post:
     operationId: phoneSignIn
-    summary: Sign a parent phone in with an email and password
-    description: The token is in this response only. Every failure is the same 401.
+    summary: Sign a parent phone in with the code from /signin
+    description: |
+      The code came to the app as `opencozy://signin?code=…`. It works once, for two minutes, and
+      only with the `verifier` whose SHA-256 (base64url, no padding) was the `challenge` in
+      `/signin?for=app&challenge=…`. A wrong, used or late code, or the wrong verifier, is the same
+      401. The token is in this response only.
     tags: [phones]
     x-actors: [public]
-    x-body-limit: 4096
-    requestBody:
-      required: true
-      content:
-        application/json:
-          schema:
-            type: object
-            additionalProperties: false
-            required: [email, password, deviceName]
-            properties:
-              email:
-                type: string
-                format: email
-                maxLength: 254
-              password:
-                type: string
-                minLength: 1
-                maxLength: 256
-              deviceName:
-                $ref: '#/schemas/PhoneName'
-          example: { email: alex@example.test, password: correct horse battery staple, deviceName: Alex's iPhone }
-    responses:
-      '201':
-        description: Signed in
-        content:
-          application/json:
-            schema:
-              $ref: '#/schemas/PhoneSignedIn'
-      '400':
-        $ref: common.yaml#/responses/BadRequest
-      '401':
-        $ref: common.yaml#/responses/Unauthorized
-      '413':
-        $ref: common.yaml#/responses/TooLarge
-      '429':
-        $ref: common.yaml#/responses/TooManyRequests
-      default:
-        $ref: common.yaml#/responses/Error
-passkeySignIn:
-  post:
-    operationId: phoneSignInWithPasskey
-    summary: Sign a parent phone in with a passkey
-    description: |
-      Start with `POST /auth/passkey/options`, then send the authenticator's response here with
-      the phone's name. The token is in this response only.
-    tags: [phones]
-    x-actors: [public]
-    x-body-limit: 16384
-    requestBody:
-      required: true
-      content:
-        application/json:
-          schema:
-            type: object
-            additionalProperties: false
-            required: [challengeId, credential, deviceName]
-            properties:
-              challengeId:
-                $ref: common.yaml#/schemas/Id
-              credential:
-                type: object
-                additionalProperties: true
-                description: PublicKeyCredential.toJSON()
-              deviceName:
-                $ref: '#/schemas/PhoneName'
-          example: { challengeId: 0195f2d4-0000-7000-8000-000000000000, credential: {}, deviceName: Alex's iPhone }
-    responses:
-      '201':
-        description: Signed in
-        content:
-          application/json:
-            schema:
-              $ref: '#/schemas/PhoneSignedIn'
-      '400':
-        $ref: common.yaml#/responses/BadRequest
-      '401':
-        $ref: common.yaml#/responses/Unauthorized
-      '413':
-        $ref: common.yaml#/responses/TooLarge
-      '429':
-        $ref: common.yaml#/responses/TooManyRequests
-      default:
-        $ref: common.yaml#/responses/Error
-fromWeb:
-  post:
-    operationId: phoneSignInFromWeb
-    summary: Sign a parent phone in from the web sign-in in its app
-    description: |
-      The iOS app sends its web view's session cookie natively, after the parent signs in there,
-      so they sign in once. Needs a recent sign-in. The token is in this response only. A request
-      from a web page (`Sec-Fetch-Site` other than `none`) is refused with 403 `use_the_app`, so
-      page script can't read a phone token.
-    tags: [phones]
-    x-actors: [adult]
-    x-recent-auth: true
     x-body-limit: 1024
     requestBody:
       required: true
@@ -112,11 +22,22 @@ fromWeb:
           schema:
             type: object
             additionalProperties: false
-            required: [deviceName]
+            required: [code, verifier, deviceName]
             properties:
+              code:
+                type: string
+                pattern: '^[A-Za-z0-9_-]{43}$'
+                description: The one-time code from the redirect
+              verifier:
+                type: string
+                pattern: '^[A-Za-z0-9_-]{43}$'
+                description: The text behind the challenge, 32 random bytes in base64url, made by the app for this sign-in
               deviceName:
                 $ref: '#/schemas/PhoneName'
-          example: { deviceName: Alex's iPhone }
+          example:
+            code: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+            verifier: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+            deviceName: Alex's iPhone
     responses:
       '201':
         description: Signed in
@@ -128,10 +49,10 @@ fromWeb:
         $ref: common.yaml#/responses/BadRequest
       '401':
         $ref: common.yaml#/responses/Unauthorized
-      '403':
-        $ref: common.yaml#/responses/Forbidden
       '413':
         $ref: common.yaml#/responses/TooLarge
+      '429':
+        $ref: common.yaml#/responses/TooManyRequests
       default:
         $ref: common.yaml#/responses/Error
 self:

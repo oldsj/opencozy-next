@@ -8,11 +8,14 @@ import { createRoot } from 'react-dom/client';
 import { List, ListRow, PageHeader, ProfileAvatar, Button } from '@app/design';
 
 import { createAppRouter } from '../src/router';
+import { browser } from '../src/signin';
 import { demoFetch } from './api';
 import './demo.css';
 import { household, kids, setDeviceChild } from './family';
 
 globalThis.fetch = demoFetch;
+// Signing in always works, and comes straight back.
+browser.go = (url) => { history.push(new URL(url, window.location.origin).searchParams.get('next') ?? '/'); };
 
 // The app's address lives in ?at=, so the page works from any folder and needs nothing from the
 // host. Without it: the start page.

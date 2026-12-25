@@ -22,13 +22,16 @@ today:
 completeChore:
   post:
     operationId: completeChore
-    summary: Mark today's chore done; it waits for an adult's approval
+    summary: Mark a chore done; it waits for an adult's approval
+    description: |
+      `day` is the day it was done. Today and the two days before count; any other day, or a day the
+      chore wasn't on, is 409 `not_today`.
     tags: [today]
     x-actors: [adult, phone, display, device-web, assistant]
     x-scopes: [today:complete]
     x-display-scopes: [today]
     x-command: true
-    x-body-limit: 1
+    x-body-limit: 256
     parameters:
       - $ref: common.yaml#/parameters/IdempotencyKey
       - name: choreId
@@ -36,6 +39,8 @@ completeChore:
         required: true
         schema:
           $ref: common.yaml#/schemas/Id
+    requestBody:
+      $ref: '#/requestBodies/ForDay'
     responses:
       '200':
         description: Done, waiting for approval
@@ -43,6 +48,8 @@ completeChore:
           application/json:
             schema:
               $ref: '#/schemas/TodayItem'
+      '400':
+        $ref: common.yaml#/responses/BadRequest
       '401':
         $ref: common.yaml#/responses/Unauthorized
       '403':
@@ -51,6 +58,8 @@ completeChore:
         $ref: common.yaml#/responses/NotFound
       '409':
         $ref: common.yaml#/responses/Conflict
+      '413':
+        $ref: common.yaml#/responses/TooLarge
       '422':
         $ref: common.yaml#/responses/UnprocessableEntity
       default:
@@ -58,13 +67,16 @@ completeChore:
 checkStep:
   post:
     operationId: checkRoutineStep
-    summary: Tick a step of today's routine; the last one sends the routine for approval
+    summary: Tick a step of a routine; the last one sends the routine for approval
+    description: |
+      `day` is the day it was done. Today and the two days before count; any other day, or a day the
+      routine wasn't on, is 409 `not_today`.
     tags: [today]
     x-actors: [adult, phone, display, device-web, assistant]
     x-scopes: [today:complete]
     x-display-scopes: [today]
     x-command: true
-    x-body-limit: 1
+    x-body-limit: 256
     parameters:
       - $ref: common.yaml#/parameters/IdempotencyKey
       - name: routineId
@@ -77,6 +89,8 @@ checkStep:
         required: true
         schema:
           $ref: common.yaml#/schemas/Id
+    requestBody:
+      $ref: '#/requestBodies/ForDay'
     responses:
       '200':
         description: Ticked
@@ -84,6 +98,8 @@ checkStep:
           application/json:
             schema:
               $ref: '#/schemas/TodayGroup'
+      '400':
+        $ref: common.yaml#/responses/BadRequest
       '401':
         $ref: common.yaml#/responses/Unauthorized
       '403':
@@ -92,10 +108,27 @@ checkStep:
         $ref: common.yaml#/responses/NotFound
       '409':
         $ref: common.yaml#/responses/Conflict
+      '413':
+        $ref: common.yaml#/responses/TooLarge
       '422':
         $ref: common.yaml#/responses/UnprocessableEntity
       default:
         $ref: common.yaml#/responses/Error
+
+requestBodies:
+  ForDay:
+    required: false
+    content:
+      application/json:
+        schema:
+          type: object
+          additionalProperties: false
+          properties:
+            day:
+              type: string
+              format: date
+              description: The household's date it was done on. Optional for now; today when left out.
+        example: { day: '2026-12-24' }
 
 schemas:
   Today:

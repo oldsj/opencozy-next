@@ -12,8 +12,8 @@ import {
 
 import { meQuery, onSignedOut } from './api/client';
 import { AdultShell } from './shell';
-import { LoginPage, isSsoError, type SsoError } from './routes/login';
-import { AccountPage } from './routes/account';
+import { LoginPage } from './routes/login';
+import { appPath, isSignInError, type SignInError } from './signin';
 import { HomePage } from './routes/home';
 import { DisplayPage } from './routes/display';
 import { ChildrenPage } from './routes/children';
@@ -56,10 +56,10 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
 
 // Signed-in pages: redirect to /login when there is no session. The server enforces this
 // independently; this only spares the user a page of errors.
-async function signedIn({ context }: { context: RouterContext }) {
+async function signedIn({ context, location }: { context: RouterContext; location: { href: string } }) {
   const me = await context.queryClient.query({ ...meQuery, staleTime: 'static' });
   // eslint-disable-next-line @typescript-eslint/only-throw-error -- TanStack Router's redirect is thrown by design
-  if (!me) throw redirect({ to: '/login' });
+  if (!me) throw redirect({ to: '/login', search: location.href === '/' ? {} : { next: location.href } });
   return { me };
 }
 
@@ -96,14 +96,16 @@ const loginRoute = createRoute({
   getParentRoute: () => pageRoute,
   path: '/login',
   staticData: { title: 'Sign in' },
-  // ?ended=true: sent here because the session ended. ?error=<code>: back from single sign-on.
-  validateSearch: (search: Record<string, unknown>): { ended?: boolean; error?: SsoError } => ({
+  // ?ended=true: sent here because the session ended. ?error=<code>: a sign-in that failed.
+  // ?next=<path>: the page to come back to.
+  validateSearch: (search: Record<string, unknown>): { ended?: boolean; error?: SignInError; next?: string } => ({
     ...(search.ended === true ? { ended: true } : {}),
-    ...(isSsoError(search.error) ? { error: search.error } : {}),
+    ...(isSignInError(search.error) ? { error: search.error } : {}),
+    ...(appPath(search.next) !== '/' ? { next: appPath(search.next) } : {}),
   }),
   component: function Login() {
     const search = loginRoute.useSearch();
-    return <LoginPage ended={search.ended === true} ssoError={search.error} />;
+    return <LoginPage ended={search.ended === true} error={search.error} next={search.next} />;
   },
 });
 
@@ -215,14 +217,6 @@ const screenTimeRoute = createRoute({
   beforeLoad: signedIn,
   component: ScreenTimePage,
 });
-// Account: how the signed-in adult signs in.
-const accountRoute = createRoute({
-  getParentRoute: () => pageRoute,
-  path: '/account',
-  staticData: { title: 'Account' },
-  beforeLoad: signedIn,
-  component: AccountPage,
-});
 const householdRoute = createRoute({
   getParentRoute: () => pageRoute,
   path: '/household',
@@ -327,7 +321,7 @@ const displayRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
-  pageRoute.addChildren([homeRoute, loginRoute, displaysRoute, childrenRoute, choresRoute, routinesRoute, inboxRoute, pointsRoute, mealsRoute, recipesRoute, recipeRoute, rewardsRoute, calendarRoute, calendarEventRoute, calendarsRoute, connectionsRoute, learningRoute, devicesRoute, redemptionsRoute, screenTimeRoute, householdRoute, tvsRoute, accountRoute]),
+  pageRoute.addChildren([homeRoute, loginRoute, displaysRoute, childrenRoute, choresRoute, routinesRoute, inboxRoute, pointsRoute, mealsRoute, recipesRoute, recipeRoute, rewardsRoute, calendarRoute, calendarEventRoute, calendarsRoute, connectionsRoute, learningRoute, devicesRoute, redemptionsRoute, screenTimeRoute, householdRoute, tvsRoute]),
   displayRoute,
   kidRoute,
   deviceExpiredRoute,
@@ -340,7 +334,7 @@ export function createAppRouter(queryClient: QueryClient, history?: RouterHistor
   onSignedOut(() => {
     if (queryClient.getQueryData(meQuery.queryKey) === null) return;
     queryClient.setQueryData(meQuery.queryKey, null);
-    void router.navigate({ to: '/login', search: { ended: true } });
+    void router.navigate({ to: '/login', search: { ended: true, next: router.state.location.href } });
   });
   return router;
 }

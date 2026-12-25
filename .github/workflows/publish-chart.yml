@@ -1,7 +1,8 @@
 name: Publish chart
 
 # After CI passes on main, push charts/<repo name> to oci://ghcr.io/oldsj/charts when its version
-# is new. A GitOps tool (e.g. Argo CD) can pin the chart version.
+# is new. Only when that CI run pushed the image, which it does only when the Go server's files
+# changed. A GitOps tool (e.g. Argo CD) can pin the chart version.
 
 on:
   workflow_run:
@@ -26,6 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read # the triggering run's jobs
       contents: read
       packages: write
     steps:
@@ -34,12 +36,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Publish only the commit CI passed
+      - name: Publish only the commit CI passed, when it is a Go server change
         id: same
         env:
           PASSED: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$(git rev-parse HEAD)" = "$PASSED" ]; then
+          image=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "Image (amd64 + arm64)") | .conclusion')
+          if [ "$image" != success ]; then
+            echo "This CI run pushed no image (${image:-no such job}); skipping."
+          elif [ "$(git rev-parse HEAD)" = "$PASSED" ]; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
             echo "main is now $(git rev-parse HEAD), not $PASSED; skipping."

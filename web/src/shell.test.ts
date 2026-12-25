@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { manageGroups } from './shell';
 
-const current = (path: string, sso = false) =>
-  manageGroups(path, undefined, sso)
+const current = (path: string) =>
+  manageGroups(path, undefined)
     .flatMap((g) => g.items)
     .filter((i) => i.current)
     .map((i) => i.label);
@@ -21,15 +21,8 @@ describe('manageGroups', () => {
   });
 
   it('counts the inbox, and shows no badge when nothing waits', () => {
-    const inbox = (n: number) => manageGroups('/', n, false)[0]?.items.find((i) => i.href === '/inbox');
+    const inbox = (n: number) => manageGroups('/', n)[0]?.items.find((i) => i.href === '/inbox');
     expect(inbox(3)?.badge).toBe(3);
     expect(inbox(0)?.badge).toBeUndefined();
-  });
-
-  it('lists Account only with single sign-on', () => {
-    const labels = (sso: boolean) => manageGroups('/', 0, sso).flatMap((g) => g.items.map((i) => i.label));
-    expect(labels(false)).not.toContain('Account');
-    expect(labels(true)).toContain('Account');
-    expect(current('/account', true)).toEqual(['Account']);
   });
 });

@@ -1,5 +1,5 @@
 // Package authz holds the authorization table: who may call each operation, read from the
-// operation's x- extensions in api/openapi.yaml. The declaration is the check: an operation
+// operation's x- extensions in internal/api/openapi.yaml. The declaration is the check: an operation
 // without one is refused, and the server does not start.
 //
 //	x-actors:         [adult, phone, ...] or [public]
