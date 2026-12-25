@@ -26,7 +26,9 @@ test("a key for the house does one thing, is shown once, and ends when a parent 
   assert.ok(!JSON.stringify([await home.everything(), await home.rows("SELECT json_object('answer', answer) AS json FROM command")]).includes(body.secret), "it is stored somewhere");
 
   const router = caller(world, { kind: "service", secret: body.secret });
-  assert.deepEqual((await router.get("/credential")).body, body.credential);
+  const { madeBy, ...itself } = body.credential;
+  assert.equal(madeBy.id, home.adults[0]);
+  assert.deepEqual((await router.get("/credential")).body, itself, "without a parent's name");
   assert.deepEqual((await parent.get("/credentials")).body.items, [body.credential]);
   refused(await router.get("/children"), 403, "forbidden");
   refused(await parent.send("DELETE", `/credentials/${home.adults[0]}`), 404, "not_found");
