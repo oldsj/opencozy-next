@@ -15,7 +15,7 @@ struct InboxWireTests {
     }
 
     @Test func approvePostsAnEmptyObjectWithTheKey() async throws {
-        let decision = try await api().approve(id: Self.id, idempotencyKey: "\(Self.id):approve")
+        let decision = try await api().approve(id: Self.id, version: nil, idempotencyKey: "\(Self.id):approve")
         #expect(decision == Decision(id: Self.id, state: .approved))
         let request = try #require(InboxCapturingProtocol.last)
         #expect(request.httpMethod == "POST")
@@ -27,7 +27,7 @@ struct InboxWireTests {
     }
 
     @Test func rejectSendsItsKey() async throws {
-        _ = try await api().reject(id: Self.id, RejectRequest(reason: nil), idempotencyKey: "\(Self.id):reject")
+        _ = try await api().reject(id: Self.id, version: nil, RejectRequest(reason: nil), idempotencyKey: "\(Self.id):reject")
         let request = try #require(InboxCapturingProtocol.last)
         #expect(request.url?.path == "/api/inbox/\(Self.id)/reject")
         #expect(request.value(forHTTPHeaderField: "Idempotency-Key") == "\(Self.id):reject")

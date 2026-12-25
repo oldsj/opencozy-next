@@ -32,6 +32,8 @@ info:
     - In the iOS app, `/signin?for=app&challenge=<hash>`: redirects to `opencozy://signin?code=…`.
       `challenge` is the SHA-256 of the app's `verifier`, base64url, 43 characters.
       `POST /phone/sessions` swaps the code and the verifier for a session.
+      The app's web view gets its own session from that one (`POST /phone/web-session`) and never
+      opens `/signin` itself.
     - A failure redirects to `/login?error=<code>`, or in the iOS app to
       `opencozy://signin?error=<code>`: `no_adult` (no adult here has that email), `sign_in_failed`
       (Access's answer was missing, wrong or too old) or `kid_device` (a child's device: the request
@@ -91,6 +93,8 @@ paths:
     post:
       operationId: logout
       summary: Sign out and end the session
+      description: |
+        A parent phone's web view has a session that belongs to the phone's (`POST /phone/web-session`). Signing out of it signs the phone out too.
       tags:
         - auth
       x-actors:
@@ -1481,6 +1485,51 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /phone/web-session:
+    post:
+      operationId: createPhoneWebSession
+      summary: Sign the app's web view in as this phone's adult
+      description: |
+        Google signs nobody in inside an app's web view, so the web view gets its session from the
+        phone's. The app sends this request itself, not the page, and puts the `__Host-session` cookie
+        from `Set-Cookie` in its web view. The cookie is in that header only, never in a body, and the
+        answer has `Cache-Control: no-store`.
+
+        The web session is an adult session like the one from `/signin?next=`, with these differences:
+
+        - **It belongs to the phone session.** It ends when that one does: signed out, removed in
+          Manage, replaced or expired. It never lives longer than it. One per phone: a second call
+          ends the first web session.
+        - **Signing out of it (`POST /auth/logout`) signs the phone out too.** Otherwise the app would
+          sign the web view straight back in.
+        - **Its `signedInAt` is the phone's own**, the time of `POST /phone/sessions`, never the time
+          of this call. So a stolen phone token doesn't pass `x-recent-auth`.
+
+        When the page goes to `/signin?next=<path>`, for a recent sign-in, the app stops that page. It
+        signs in again with `/signin?for=app` in the system's sheet, gets a new phone session, signs the
+        one before out, calls this again and opens `next`. When the page goes to `/login`, the app
+        calls this again and opens `next`; a 401 here means that the phone has to sign in again.
+      tags:
+        - phones
+      x-actors:
+        - phone
+      x-body-limit: 64
+      responses:
+        '204':
+          description: The web session's cookie
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SetSession'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/Error'
   /phone/session/push:
@@ -3461,11 +3510,12 @@ paths:
       operationId: openLive
       summary: Live updates (WebSocket)
       description: |
-        A same-origin WebSocket that tells the client what to refetch. The server only sends; each
-        message is `{"topic": "...", "childId": "..."}` (childId when the change is about one
+        A same-origin WebSocket that tells the client what to refetch. The client sends nothing but the
+        text `ping`, to find out whether the connection still works; the answer is the text `pong`. Each
+        other message is `{"topic": "...", "childId": "..."}` (childId when the change is about one
         child), or `{"topic": "resync"}` when the server may have missed changes and the client
         should refetch everything. Messages carry no names or values. Topics: resync, household,
-        children, credentials, today, tv, calendar, meals, home (a home tile), views (a view, or which one a display
+        children, credentials, today (chores, routines, points and rewards), tv, calendar, meals, home (a home tile), views (a view, or which one a display
         shows, changed; every display gets it).
 
         A cookie-authenticated upgrade must carry an Origin equal to the app's own origin; the
@@ -5946,8 +5996,8 @@ components:
           type: string
           format: date-time
           description: |
-            When the adult last came through `/signin` in this session (for a phone, when it signed
-            in). Operations with `x-recent-auth` need it to be at most 10 minutes ago.
+            When the adult last came through `/signin` in this session (for a phone and its web view,
+            when the phone signed in). Operations with `x-recent-auth` need it to be at most 10 minutes ago.
     ProfileColor:
       type: string
       enum:
@@ -9284,6 +9334,11 @@ components:
       description: Sets or clears the __Host-session cookie
       schema:
         type: string
+    NoStore:
+      description: Always `no-store`
+      schema:
+        type: string
+        const: no-store
   parameters:
     IdempotencyKey:
       name: Idempotency-Key

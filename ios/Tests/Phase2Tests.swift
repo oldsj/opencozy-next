@@ -50,35 +50,6 @@ struct DeviceReassignmentTests {
 
 // MARK: Parent
 
-/// This server answers the previous server's parent paths 410 `update_app`: parent mode on
-/// the phone isn't here yet, which isn't the same as the app being out of date.
-@MainActor
-struct ParentModeLaterTests {
-    struct Gone: ParentAPI {
-        static let gone = APIError.server(status: 410, message: "This app is out of date. Update OpenCozy on this device.")
-        func signIn(_ request: SignInRequest) async throws -> SignInResponse { throw Self.gone }
-        func passkeyOptions() async throws -> PasskeyOptionsResponse { throw Self.gone }
-        func signIn(passkey request: PasskeySessionRequest) async throws -> SignInResponse { throw Self.gone }
-        func session() async throws -> SessionResponse { throw Self.gone }
-        func signOut() async throws { throw Self.gone }
-        func inbox() async throws -> InboxResponse { throw Self.gone }
-        func approve(id: String, idempotencyKey: String) async throws -> Decision { throw Self.gone }
-        func reject(id: String, _ request: RejectRequest, idempotencyKey: String) async throws -> Decision { throw Self.gone }
-        func answer(id: String, _ request: TimeAnswerRequest, idempotencyKey: String) async throws -> Decision { throw Self.gone }
-        func registerPushToken(_ request: PushTokenRequest) async throws { throw Self.gone }
-        func unregisterPushToken() async throws { throw Self.gone }
-    }
-
-    @Test func signInSaysParentModeComesLater() async {
-        let unique = UUID().uuidString
-        let store = ParentStore(keychain: Keychain(service: "org.opencozy.tests.\(unique)"), defaultsSuite: "org.opencozy.tests.\(unique)")
-        let model = ParentModel(store: store, makeAPI: { _, _ in Gone() }, notifier: .none)
-        let ok = await model.signIn(server: "https://opencozy.example.org", email: "adult@example.test", password: "x", deviceName: "Phone")
-        #expect(!ok)
-        #expect(model.errorMessage == ParentModel.parentModeLater)
-    }
-}
-
 struct ApprovalPushTests {
     @Test func pendingPayload() throws {
         let info: [AnyHashable: Any] = [
@@ -227,8 +198,6 @@ actor FakeParentServer {
         return Decision(id: id, state: state)
     }
 
-    var passkeyRequests: [PasskeySessionRequest] = []
-    func recordPasskey(_ r: PasskeySessionRequest) { passkeyRequests.append(r) }
     func register(_ r: PushTokenRequest) { pushTokens.append(r) }
     func signOut() { signedOut = true }
 }
@@ -237,34 +206,27 @@ struct FakeParentAPI: ParentAPI {
     let server: FakeParentServer
     let token: String?
 
-    func signIn(_ request: SignInRequest) async throws -> SignInResponse {
-        guard request.password == "correct horse" else { throw APIError.server(status: 401, message: "Invalid email or password.") }
-        return SignInResponse(token: "ocp_test", session: Self.session, me: Self.me)
+    /// The sheet of a parent who signs in.
+    static let sheet: PhoneSignIn.Sheet = { _ in URL(string: "opencozy://signin?code=\(String(repeating: "c", count: 43))")! }
+
+    func signIn(_ request: PhoneSignInRequest) async throws -> SignInResponse {
+        SignInResponse(token: "ocp_test", session: Self.session, me: Self.me)
     }
-    func passkeyOptions() async throws -> PasskeyOptionsResponse {
-        PasskeyOptionsResponse(challengeId: "ch1", options: .init(challenge: Data("challenge-bytes".utf8).base64URL, rpId: "opencozy.example.org"))
-    }
-    func signIn(passkey request: PasskeySessionRequest) async throws -> SignInResponse {
-        await server.recordPasskey(request)
-        guard request.challengeId == "ch1", request.credential.response.signature == "c2ln" else {
-            throw APIError.server(status: 401, message: "Passkey not recognized.")
-        }
-        return SignInResponse(token: "ocp_passkey", session: Self.session, me: Self.me)
-    }
-    func session() async throws -> SessionResponse { SessionResponse(session: Self.session, me: Self.me, pushMutedUntil: nil) }
+    func webSession() async throws -> [HTTPCookie] { [] }
+    func session() async throws -> SessionResponse { SessionResponse(session: Self.session, me: Self.me) }
     func signOut() async throws { await server.signOut() }
     func inbox() async throws -> InboxResponse { try await server.list() }
-    func approve(id: String, idempotencyKey: String) async throws -> Decision { try await server.approve(id, key: idempotencyKey) }
-    func reject(id: String, _ request: RejectRequest, idempotencyKey: String) async throws -> Decision {
+    func approve(id: String, version: Int?, idempotencyKey: String) async throws -> Decision { try await server.approve(id, key: idempotencyKey) }
+    func reject(id: String, version: Int?, _ request: RejectRequest, idempotencyKey: String) async throws -> Decision {
         try await server.reject(id, request, key: idempotencyKey)
     }
-    func answer(id: String, _ request: TimeAnswerRequest, idempotencyKey: String) async throws -> Decision {
+    func answer(id: String, version: Int?, _ request: TimeAnswerRequest, idempotencyKey: String) async throws -> Decision {
         try await server.answer(id, request.choice, key: idempotencyKey)
     }
     func registerPushToken(_ request: PushTokenRequest) async throws { await server.register(request) }
     func unregisterPushToken() async throws {}
 
-    static let me = ParentMe(adult: .init(id: "a", name: "Alex"), household: HouseholdInfo(id: "h", name: "The Example House"))
+    static let me = ParentMe(household: HouseholdInfo(id: "h", name: "The Example House"))
     static let session = ParentSessionInfo(id: "s", name: "Test phone", createdAt: Date(), expiresAt: Date().addingTimeInterval(90 * 86_400), lastUsedAt: nil)
 }
 
@@ -280,7 +242,7 @@ struct ParentModelTests {
         let unique = UUID().uuidString
         let store = ParentStore(keychain: Keychain(service: "org.opencozy.tests.\(unique)"), defaultsSuite: "org.opencozy.tests.\(unique)")
         let model = ParentModel(store: store, makeAPI: { _, token in FakeParentAPI(server: server, token: token) }, notifier: .none)
-        let ok = await model.signIn(server: "https://opencozy.example.org", email: "parent@example.org", password: "correct horse", deviceName: "Test phone")
+        let ok = await model.signIn(at: URL(string: "https://opencozy.example.org")!, sheet: FakeParentAPI.sheet)
         #expect(ok)
         return (model, server)
     }
@@ -290,17 +252,6 @@ struct ParentModelTests {
         #expect(model.store.token == "ocp_test")
         #expect(model.approvals.map(\.id) == ["old", "new"])
         #expect(model.household?.name == "The Example House")
-    }
-
-    @Test func wrongPasswordShowsServerMessageAndStoresNothing() async {
-        let server = FakeParentServer(approvals: [])
-        let unique = UUID().uuidString
-        let store = ParentStore(keychain: Keychain(service: "org.opencozy.tests.\(unique)"), defaultsSuite: "org.opencozy.tests.\(unique)")
-        let model = ParentModel(store: store, makeAPI: { _, t in FakeParentAPI(server: server, token: t) }, notifier: .none)
-        let ok = await model.signIn(server: "https://opencozy.example.org", email: "p@example.org", password: "nope", deviceName: "x")
-        #expect(!ok)
-        #expect(model.errorMessage == "Invalid email or password.")
-        #expect(store.token == nil)
     }
 
     @Test func timeActionAnswersWithAStableKey() async throws {
@@ -361,43 +312,23 @@ struct ParentModelTests {
 
     @Test func unauthorizedSignsOut() async {
         let (model, server) = await signedIn([Self.approval("a", minutesAgo: 5)])
-        await server.failList(.server(status: 401, message: "Unauthorized."))
+        // An error page with the same status says nothing about this phone.
+        await server.failList(.server(status: 401, message: "Unauthorized"))
+        await model.refresh()
+        #expect(model.isSignedIn)
+        await server.failList(.server(status: 401, message: "Sign in first.", code: "unauthorized"))
         await model.refresh()
         #expect(!model.isSignedIn)
         #expect(model.store.token == nil)
         #expect(model.approvals.isEmpty)
     }
 
-    /// Review S5: an adult revoked this phone in Manage → Devices. The web view
-    /// still holds the adult cookie, but the app must not quietly mint a new
-    /// session, even after a relaunch, until a manual sign-in from the bell sheet.
-    @Test func revokeSticksAcrossRelaunchUntilManualSignIn() async {
-        let (model, server) = await signedIn([Self.approval("a", minutesAgo: 5)])
-        await server.failList(.server(status: 401, message: "Unauthorized."))
-        await model.refresh()
-        #expect(!model.isSignedIn)
-        #expect(model.store.webHandoffOff)
-
-        // Relaunch: a new model on the same storage.
-        let relaunched = ParentModel(store: model.store, makeAPI: { _, token in FakeParentAPI(server: server, token: token) }, notifier: .none)
-        var minted = false
-        let result = await relaunched.enableFromWebSession(deviceName: "Phone") { _ in minted = true; return (201, Data()) }
-        #expect(result == .skipped)
-        #expect(!minted)
-        #expect(!relaunched.isSignedIn)
-
-        // Manual sign-in from the bell sheet turns the automatic path back on.
-        await server.failList(nil)
-        #expect(await relaunched.signIn(server: "https://opencozy.example.org", email: "parent@example.org", password: "correct horse", deviceName: "Phone"))
-        #expect(!relaunched.store.webHandoffOff)
-    }
-
-    @Test func offlineSaysHomeOrVPN() async {
+    @Test func offlineKeepsTheInbox() async {
         let (model, server) = await signedIn([Self.approval("a", minutesAgo: 5)])
         await server.failList(.transport("The request timed out."))
         await model.refresh()
         #expect(model.isUnreachable)
-        #expect(model.errorMessage == ParentModel.unreachableMessage)
+        #expect(model.errorMessage == ServerSide.new.unreachableMessage)
         // The last good inbox stays visible.
         #expect(model.approvals.count == 1)
     }

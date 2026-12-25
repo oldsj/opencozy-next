@@ -2,34 +2,54 @@ import CryptoKit
 import Foundation
 import Observation
 
-/// Parent device settings: the server origin (not secret) and the parent session
-/// token (Keychain only).
+/// Parent device settings for one server: its origin (not secret) and the parent session token
+/// (Keychain only).
 struct ParentStore: Sendable {
-    private static let baseURLKey = "parent.baseURL.v1"
-    private static let tokenAccount = "parent-session.v1"
+    /// Whose settings these are. The old server's keep the names they have always had, so they survive
+    /// the update. The new server's sit beside them (`on(_:)`).
+    private(set) var side = ServerSide.old
+    private var prefix: String { side == .old ? "" : "new." }
+    private var baseURLKey: String { prefix + "parent.baseURL.v1" }
+    private var tokenAccount: String { prefix + "parent-session.v1" }
+    private var sessionIdKey: String { prefix + "parent.sessionId.v1" }
     private static let webHandoffOffKey = "parent.webHandoffOff.v1"
     private static let phoneNameKey = "parent.phoneName.v1"
-    private static let sessionIdKey = "parent.sessionId.v1"
 
     var keychain = Keychain()
     var defaultsSuite: String?
 
-    private var defaults: UserDefaults { defaultsSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard }
-
-    var baseURL: URL? {
-        get { defaults.string(forKey: Self.baseURLKey).flatMap(URL.init(string:)) }
-        nonmutating set { defaults.set(newValue?.absoluteString, forKey: Self.baseURLKey) }
+    init(keychain: Keychain = Keychain(), defaultsSuite: String? = nil) {
+        self.keychain = keychain
+        self.defaultsSuite = defaultsSuite
     }
 
-    /// The name this phone's notification session gets in Manage → Devices.
+    private var defaults: UserDefaults { defaultsSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard }
+
+    func on(_ side: ServerSide) -> ParentStore {
+        var store = self
+        store.side = side
+        return store
+    }
+
+    /// Which server the phone follows when it knows both.
+    var inCharge: ServerInCharge { ServerInCharge(prefix: "parent.", defaultsSuite: defaultsSuite) }
+
+    var isKnown: Bool { baseURL != nil }
+
+    var baseURL: URL? {
+        get { defaults.string(forKey: baseURLKey).flatMap(URL.init(string:)) }
+        nonmutating set { defaults.set(newValue?.absoluteString, forKey: baseURLKey) }
+    }
+
+    /// The name this phone's session gets in Manage → Devices.
     var phoneName: String? {
         get { defaults.string(forKey: Self.phoneNameKey) }
         nonmutating set { defaults.set(newValue, forKey: Self.phoneNameKey) }
     }
 
-    /// Set by Stop notifications, and when an adult revokes this phone (401 on its
+    /// Old server only. Set by Stop notifications, and when an adult revokes this phone (401 on its
     /// session), so a web sign-in doesn't quietly turn notifications back on. Only
-    /// a sign-in from the bell sheet clears it.
+    /// Turn on notifications under the bell clears it.
     var webHandoffOff: Bool {
         get { defaults.bool(forKey: Self.webHandoffOffKey) }
         nonmutating set { defaults.set(newValue, forKey: Self.webHandoffOffKey) }
@@ -39,155 +59,248 @@ struct ParentStore: Sendable {
     /// idempotency key, so it must be known even on a cold launch from a
     /// notification action, before the session is loaded.
     var sessionId: String? {
-        get { defaults.string(forKey: Self.sessionIdKey) }
-        nonmutating set { defaults.set(newValue, forKey: Self.sessionIdKey) }
+        get { defaults.string(forKey: sessionIdKey) }
+        nonmutating set { defaults.set(newValue, forKey: sessionIdKey) }
     }
 
     var token: String? {
-        get { keychain.string(for: Self.tokenAccount) }
-        nonmutating set { keychain.set(newValue, for: Self.tokenAccount) }
+        get { keychain.string(for: tokenAccount).flatMap { $0.isEmpty ? nil : $0 } }
+        nonmutating set { keychain.set(newValue, for: tokenAccount) }
     }
 }
 
-/// Parent mode, native side: the server address the web view opens, and this
-/// phone's parent session for push and lock-screen Approve/Reject (the approval
+/// Parent mode, native side: the server the web view opens, and this phone's parent session for
+/// push, lock-screen Approve/Reject and, on the new server, the web view's own sign-in (the approval
 /// list is kept only to sync the badge and delivered notifications). The inbox
 /// itself is the web app. Never touches Family Controls.
 @MainActor
 @Observable
 final class ParentModel {
-    /// The OpenCozy server the web view opens.
-    private(set) var origin: URL?
     private(set) var household: HouseholdInfo?
-    private(set) var session: ParentSessionInfo? {
-        didSet { store.sessionId = session?.id }
-    }
+    private(set) var session: ParentSessionInfo?
     private(set) var approvals: [InboxItem] = []
     private(set) var pendingCount = 0
     private(set) var isLoading = false
     /// Approval IDs with a decision in flight.
     private(set) var busy: Set<String> = []
-    /// The last request couldn't reach the server (LAN only: away from home, no VPN).
+    /// The last request couldn't reach the server.
     private(set) var isUnreachable = false
     var errorMessage: String?
 
-    static let unreachableMessage = WebShell.unreachableMessage
-    static let parentModeLater = "Parent mode on the iPhone comes in a later update. Use OpenCozy in the browser for now."
     static let addressHint = "Enter the OpenCozy address, for example https://opencozy.example.org."
 
-    let store: ParentStore
-    private let makeAPI: @Sendable (URL, String?) -> any ParentAPI
+    /// What the phone knows of both servers (`ParentStore.on`).
+    let stores: ParentStore
+    private let makeAPI: (@Sendable (URL, String?) -> any ParentAPI)?
+    private let urlSession: URLSession
     /// Badge and delivered-notification housekeeping; replaced in tests.
     private let notifier: ApprovalNotifier
     private let webData: WebDataGate
     private var pushToken: String?
     private var registeredPushToken: String?
+    /// Counts changes to `stores`, which views can't observe.
+    private var revision = 0
 
+    /// `makeAPI` stands in for the server in tests. Without it the app's own clients use `session`.
     init(store: ParentStore = ParentStore(),
-         makeAPI: @escaping @Sendable (URL, String?) -> any ParentAPI = { HTTPParentAPI(baseURL: $0, token: $1) },
+         makeAPI: (@Sendable (URL, String?) -> any ParentAPI)? = nil,
+         session: URLSession = .shared,
          notifier: ApprovalNotifier = .system,
          webData: WebDataGate = .shared) {
-        self.store = store
+        self.stores = store
         self.webData = webData
         self.makeAPI = makeAPI
+        self.urlSession = session
         self.notifier = notifier
-        self.origin = store.baseURL
     }
 
-    /// Sets the server the web view opens. Returns false for an address that
-    /// isn't https (or this machine).
-    @discardableResult
-    func connect(_ server: String) -> Bool {
-        guard let url = BaseURL.parse(server) else { return false }
-        if url != store.baseURL { clearSession() }
-        store.baseURL = url
-        origin = url
+    // MARK: Which server
+
+    /// The server this phone follows: the only one it knows, or the one in charge.
+    var side: ServerSide {
+        _ = revision
+        return stores.inCharge.side(old: stores.on(.old).isKnown, new: stores.on(.new).isKnown)
+    }
+
+    var store: ParentStore { stores.on(side) }
+
+    /// The OpenCozy server the web view opens.
+    var origin: URL? { store.baseURL }
+
+    /// The other server, while the phone knows both.
+    var otherSide: ServerSide? {
+        let other = side.other
+        return stores.on(side).isKnown && stores.on(other).isKnown ? other : nil
+    }
+
+    /// Whose the web view's cookies are. The same for both servers, so changing sides keeps the old
+    /// server's sign-in for a way back.
+    var webDataOwner: URL? { stores.on(.old).baseURL ?? origin }
+
+    var isSignedIn: Bool { isSignedIn(on: side) }
+
+    func isSignedIn(on side: ServerSide) -> Bool {
+        _ = revision
+        return stores.on(side).isKnown && stores.on(side).token != nil
+    }
+
+    private var api: (any ParentAPI)? { api(on: side) }
+
+    /// The server and session that requests go out with. An answer to another one no longer counts:
+    /// the phone changed sides or signed in again, and a 401 for the session before says nothing.
+    private var credential: [String] { [side.rawValue, store.token ?? ""] }
+
+    private func api(on side: ServerSide) -> (any ParentAPI)? {
+        let store = stores.on(side)
+        guard let url = store.baseURL, let token = store.token else { return nil }
+        return api(at: url, token: token, side)
+    }
+
+    private func api(at url: URL, token: String?, _ side: ServerSide) -> any ParentAPI {
+        if let makeAPI { return makeAPI(url, token) }
+        return switch side {
+        case .old: OldParentAPI(baseURL: url, token: token, session: urlSession)
+        case .new: HTTPParentAPI(baseURL: url, token: token, session: urlSession)
+        }
+    }
+
+    private var isAskingWhoIsInCharge = false
+
+    /// Asks the new server whether it has started, while this phone knows both.
+    private func followServerInCharge() async {
+        let new = stores.on(.new)
+        guard stores.on(.old).isKnown, let url = new.baseURL, let token = new.token, !isAskingWhoIsInCharge else { return }
+        isAskingWhoIsInCharge = true
+        defer { isAskingWhoIsInCharge = false }
+        guard let started = await ServerInCharge.ask(url, headers: ["Authorization": "Bearer \(token)"], session: urlSession),
+              // Not signed out or in again in the meantime.
+              new.token == token, stores.inCharge.heard(started: started) else { return }
+        await sideChanged()
+    }
+
+    /// A parent changes sides by hand.
+    func follow(_ side: ServerSide) async {
+        guard side != self.side, stores.on(side).isKnown else { return }
+        stores.inCharge.choose(side)
+        await sideChanged()
+    }
+
+    private func sideChanged() async {
+        revision += 1
+        forgetWhatWasSaid()
         errorMessage = nil
-        return true
+        isUnreachable = false
+        await registerPushTokenIfNeeded()
+        await sync()
     }
 
-    /// Forgets the server (and this phone's notification session), and wipes the
+    // MARK: Connecting
+
+    /// Connects this phone to the OpenCozy at an address, old or new. The new one is signed in to in
+    /// `sheet` first; the old one in the web view, later. Returns false for an address that isn't
+    /// https (or this machine), or when it didn't work; `errorMessage` says why.
+    @discardableResult
+    func connect(_ server: String, sheet: PhoneSignIn.Sheet) async -> Bool {
+        guard let url = BaseURL.parse(server) else {
+            errorMessage = Self.addressHint
+            return false
+        }
+        do {
+            switch try await ServerInCharge.side(of: url, session: urlSession) {
+            case .new: return await signIn(at: url, sheet: sheet)
+            case .old:
+                let old = stores.on(.old)
+                if url != old.baseURL { clearSession(on: .old) }
+                old.baseURL = url
+                revision += 1
+                errorMessage = nil
+                return true
+            }
+        } catch {
+            handle(error, signingIn: true)
+            return false
+        }
+    }
+
+    /// Signs in to the new server: once to connect the phone, and again whenever the web app needs a
+    /// recent sign-in. The session it replaces is signed out. Errors are left in `errorMessage`.
+    @discardableResult
+    func signIn(at url: URL, sheet: PhoneSignIn.Sheet) async -> Bool {
+        let attempt = PhoneSignIn()
+        let new = stores.on(.new)
+        do {
+            let code = try PhoneSignIn.code(in: try await sheet(attempt.page(at: url)))
+            let result = try await api(at: url, token: nil, .new)
+                .signIn(PhoneSignInRequest(code: code, verifier: attempt.verifier, deviceName: phoneName))
+            let replaced = api(on: .new)
+            if url != new.baseURL { new.inCharge.forgetAnswer() }
+            new.baseURL = url
+            new.token = result.token
+            new.sessionId = result.session.id
+            revision += 1
+            // Nothing waits for this one: it expires by itself if it can't be reached.
+            if let replaced { Task { try? await replaced.signOut() } }
+            errorMessage = nil
+            isUnreachable = false
+            // Beside the old server, nothing else changes until the new one is in charge.
+            if side == .new {
+                session = result.session
+                household = result.me.household
+                registeredPushToken = nil
+                await registerPushTokenIfNeeded()
+            }
+            await refresh()
+            return true
+        } catch {
+            handle(error, signingIn: true)
+            return false
+        }
+    }
+
+    /// The cookie that signs the web view in to the new server as this phone's adult.
+    func webSession() async throws -> [HTTPCookie] {
+        guard let api else { throw APIError.notConfigured }
+        let asked = credential
+        do {
+            return try await api.webSession()
+        } catch {
+            if asked == credential { handle(error) }
+            throw error
+        }
+    }
+
+    /// Forgets both servers (and this phone's sessions), and wipes the
     /// web view's cookies so nothing signed in survives into another role.
     func disconnect() async {
         webData.reset()
-        await signOut()
-        store.baseURL = nil
-        origin = nil
+        let apis = [ServerSide.old, .new].compactMap(api(on:))
+        for side in [ServerSide.old, .new] {
+            clearSession(on: side)
+            stores.on(side).baseURL = nil
+        }
+        stores.inCharge.forget()
+        revision += 1
+        await signOut(apis)
+    }
+
+    /// Best effort: the server also drops the push token when the session goes.
+    private func signOut(_ apis: [any ParentAPI]) async {
+        await withTaskGroup { group in
+            for api in apis { group.addTask { try? await api.signOut() } }
+        }
     }
 
     /// What this phone is called in Manage → Devices: the parent's choice, or a
     /// suggestion that tells phones apart (`DeviceName`).
     var phoneName: String {
-        get { store.phoneName ?? DeviceName.suggested() }
+        get { stores.phoneName ?? DeviceName.suggested() }
         set {
             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            store.phoneName = trimmed.isEmpty ? nil : String(trimmed.prefix(80))
+            stores.phoneName = trimmed.isEmpty ? nil : String(trimmed.prefix(80))
         }
     }
 
-    var isSignedIn: Bool { store.baseURL != nil && !(store.token ?? "").isEmpty }
-
-    private var api: (any ParentAPI)? {
-        guard let url = store.baseURL, let token = store.token, !token.isEmpty else { return nil }
-        return makeAPI(url, token)
-    }
-
-    // MARK: Sign-in
-
-    /// Returns whether sign-in succeeded. Errors are left in `errorMessage`.
-    @discardableResult
-    func signIn(server: String, email: String, password: String, deviceName: String) async -> Bool {
-        guard let url = BaseURL.parse(server) else {
-            errorMessage = Self.addressHint
-            return false
-        }
-        let name = String(deviceName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
-        do {
-            let result = try await makeAPI(url, nil).signIn(SignInRequest(
-                email: email.trimmingCharacters(in: .whitespacesAndNewlines), password: password,
-                deviceName: name.isEmpty ? "Parent device" : name))
-            store.baseURL = url
-            origin = url
-            store.token = result.token
-            return await signedIn(result.session, result.me.household)
-        } catch {
-            handle(error, signingIn: true)
-            return false
-        }
-    }
-
-    /// Passkey sign-in. `authenticate` shows the system passkey sheet for the
-    /// server's relying party and challenge (injected for tests).
-    @discardableResult
-    func signInWithPasskey(server: String, deviceName: String,
-                           authenticate: @MainActor (_ rpId: String, _ challenge: Data) async throws -> PasskeyAssertion) async -> Bool {
-        guard let url = BaseURL.parse(server) else {
-            errorMessage = Self.addressHint
-            return false
-        }
-        let api = makeAPI(url, nil)
-        do {
-            let options = try await api.passkeyOptions()
-            guard let challenge = Data(base64URL: options.options.challenge) else { throw APIError.decoding("challenge") }
-            let assertion = try await authenticate(options.options.rpId, challenge)
-            let name = String(deviceName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
-            let result = try await api.signIn(passkey: PasskeySessionRequest(
-                challengeId: options.challengeId, credential: AuthenticationResponseJSON(assertion),
-                deviceName: name.isEmpty ? "Parent device" : name))
-            store.baseURL = url
-            origin = url
-            store.token = result.token
-            return await signedIn(result.session, result.me.household)
-        } catch PasskeyAuthenticator.PasskeyError.cancelled {
-            errorMessage = nil
-            return false
-        } catch {
-            handle(error, signingIn: true)
-            return false
-        }
-    }
-
-    // MARK: From the web sign-in
+    // MARK: From the old server's web sign-in
 
     enum WebHandoff: Equatable {
         /// This phone now has its notification session.
@@ -196,22 +309,20 @@ final class ParentModel {
         case skipped
         /// The web view isn't signed in as an adult (401/403).
         case notSignedIn
-        /// The server has no `POST /api/phone/sessions/web` (404/405): manual sign-in only.
-        case unsupported
-        /// Unreachable or a server error; the bell sheet still works.
+        /// Unreachable or a server error; the next page tries again.
         case failed
     }
 
     private var handingOff = false
 
     /// Turns the web view's adult sign-in into this phone's notification session
-    /// (`POST /api/phone/sessions/web` with the web cookie, sent natively by `mint`),
+    /// (`POST /api/parent-sessions` with the web cookie, sent natively by `mint`),
     /// so the parent doesn't sign in twice. `mint` returns nil when there's no web
-    /// cookie to use. Quiet on failure: the manual sign-in in the bell sheet remains.
+    /// cookie to use. Quiet on failure.
     @discardableResult
     func enableFromWebSession(deviceName: String,
                               mint: @MainActor (_ deviceName: String) async throws -> (status: Int, body: Data)?) async -> WebHandoff {
-        guard let url = origin, !isSignedIn, !store.webHandoffOff, !handingOff else { return .skipped }
+        guard side == .old, let url = origin, !isSignedIn, !store.webHandoffOff, !handingOff else { return .skipped }
         handingOff = true
         defer { handingOff = false }
         let name = String(deviceName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
@@ -219,15 +330,20 @@ final class ParentModel {
             guard let (status, body) = try await mint(name.isEmpty ? "Parent device" : name) else { return .notSignedIn }
             switch status {
             case 200, 201:
-                let result = try APIDates.decoder().decode(SignInResponse.self, from: body)
+                let result = try APIDates.decoder().decode(OldPhoneSession.self, from: body)
                 // The server may have changed while the request was out.
-                guard origin == url, !isSignedIn else { return .skipped }
-                store.token = result.token
-                _ = await signedIn(result.session, result.me.household)
+                guard side == .old, origin == url, !isSignedIn, let token = result.token else { return .skipped }
+                store.token = token
+                store.sessionId = result.session.id
+                revision += 1
+                session = result.session.info
+                household = result.household
+                errorMessage = nil
+                isUnreachable = false
+                await registerPushTokenIfNeeded()
+                await refresh()
                 return .enabled
-            // 403: the web sign-in isn't recent enough (or isn't an adult's); the bell sheet remains.
             case 401, 403: return .notSignedIn
-            case 404, 405: return .unsupported
             default: return .failed
             }
         } catch {
@@ -235,35 +351,35 @@ final class ParentModel {
         }
     }
 
-    /// Stores the session from any sign-in method and loads the inbox.
-    func signedIn(_ session: ParentSessionInfo, _ household: HouseholdInfo) async -> Bool {
-        store.webHandoffOff = false
-        self.session = session
-        self.household = household
-        errorMessage = nil
-        isUnreachable = false
-        await registerPushTokenIfNeeded()
-        await refresh()
-        return true
-    }
-
-    /// Stop notifications in the bell sheet: signs this phone's notification
+    /// Stop notifications under the bell, on the old server: signs this phone's notification
     /// session out and keeps later web sign-ins from turning it back on.
     func stopNotifications() async {
         store.webHandoffOff = true
         await signOut()
     }
 
+    /// Turn on notifications under the bell: the next `enableFromWebSession` may work again.
+    func allowNotifications() { stores.webHandoffOff = false }
+
+    /// Signs this phone out of the server in charge. On the new server that ends the web view's
+    /// session too, so its cookies go.
     func signOut() async {
-        if let api {
-            // Best effort: the server also drops the push token when the session goes.
-            try? await api.signOut()
-        }
-        clearSession()
+        let side = self.side, apis = [api].compactMap(\.self)
+        if side == .new { webData.reset() }
+        clearSession(on: side)
+        await signOut(apis)
     }
 
-    private func clearSession() {
-        store.token = nil
+    private func clearSession(on side: ServerSide) {
+        let isInUse = side == self.side
+        stores.on(side).token = nil
+        stores.on(side).sessionId = nil
+        revision += 1
+        if isInUse { forgetWhatWasSaid() }
+    }
+
+    /// What the server in use said about this phone and its inbox.
+    private func forgetWhatWasSaid() {
         session = nil
         household = nil
         approvals = []
@@ -274,24 +390,51 @@ final class ParentModel {
 
     // MARK: Inbox
 
+    /// While the phone knows both servers, it also asks which one is in charge. The inbox doesn't
+    /// wait for that.
     func refresh() async {
-        guard let api, !isLoading else { return }
+        async let change: Void = followServerInCharge()
+        await sync()
+        await change
+    }
+
+    private var syncAgain = false
+
+    private func sync() async {
+        guard !isLoading else {
+            syncAgain = true
+            return
+        }
         isLoading = true
         defer { isLoading = false }
+        repeat {
+            syncAgain = false
+            await syncOnce()
+        } while syncAgain
+    }
+
+    private func syncOnce() async {
+        guard let api else { return }
+        let asked = credential
         do {
-            apply(try await api.inbox())
-            if household == nil, let info = try? await api.session() {
-                session = info.session
-                household = info.me.household
-            }
+            let inbox = try await api.inbox()
+            guard asked == credential else { return }
+            apply(inbox)
+            if household == nil, let info = try? await api.session(), asked == credential { know(info) }
         } catch {
-            handle(error)
+            if asked == credential { handle(error) }
         }
+    }
+
+    private func know(_ info: SessionResponse) {
+        session = info.session
+        household = info.me.household
+        store.sessionId = info.session.id
     }
 
     private func apply(_ result: InboxResponse) {
         approvals = result.items.sorted { ($0.submittedAt, $0.id) < ($1.submittedAt, $1.id) }
-        pendingCount = approvals.count
+        pendingCount = result.pendingCount ?? approvals.count
         isUnreachable = false
         errorMessage = nil
         let ids = Set(approvals.map(\.id)), count = pendingCount
@@ -327,25 +470,31 @@ final class ParentModel {
         "\(session.lowercased()):\(id.lowercased()):answer:\(choice.wire)"
     }
 
-    /// The session id for the key: in memory, else stored, else asked of the server.
+    /// The session id for the key: stored, else asked of the server.
     private func sessionIdForKey(_ api: any ParentAPI) async throws -> String {
-        if let id = session?.id ?? store.sessionId { return id }
+        if let id = store.sessionId { return id }
         let info = try await api.session()
-        session = info.session
-        household = info.me.household
+        know(info)
         return info.session.id
     }
 
-    private func decide(_ id: String, decision: ApprovalDecision, reason: String? = nil, choice: TimeChoice? = nil, retries: Int) async -> Outcome {
+    private func decide(_ id: String, version: Int?, decision: ApprovalDecision, reason: String? = nil, choice: TimeChoice? = nil,
+                        retries: Int) async -> Outcome {
         guard let api, !busy.contains(id) else { return .failed }
         busy.insert(id)
         defer { busy.remove(id) }
+        let asked = credential
         let key: String
         do {
-            let session = try await sessionIdForKey(api)
-            key = choice.map { Self.answerKey(session: session, id, $0) } ?? Self.idempotencyKey(session: session, id, decision, reason: reason)
+            if side == .old {
+                // The old server wants one ID per tap, reused across retries of that tap.
+                key = UUID().uuidString.lowercased()
+            } else {
+                let session = try await sessionIdForKey(api)
+                key = choice.map { Self.answerKey(session: session, id, $0) } ?? Self.idempotencyKey(session: session, id, decision, reason: reason)
+            }
         } catch {
-            handle(error)
+            if asked == credential { handle(error) }
             return .failed
         }
         var attempt = 0
@@ -353,11 +502,11 @@ final class ParentModel {
             do {
                 switch (choice, decision) {
                 case (let choice?, _):
-                    _ = try await api.answer(id: id, TimeAnswerRequest(choice: choice.wire), idempotencyKey: key)
+                    _ = try await api.answer(id: id, version: version, TimeAnswerRequest(choice: choice.wire), idempotencyKey: key)
                 case (nil, .approve):
-                    _ = try await api.approve(id: id, idempotencyKey: key)
+                    _ = try await api.approve(id: id, version: version, idempotencyKey: key)
                 case (nil, .reject):
-                    _ = try await api.reject(id: id, RejectRequest(reason: reason), idempotencyKey: key)
+                    _ = try await api.reject(id: id, version: version, RejectRequest(reason: reason), idempotencyKey: key)
                 }
                 removeLocally(id)
                 errorMessage = nil
@@ -368,9 +517,10 @@ final class ParentModel {
                 attempt += 1
                 try? await Task.sleep(for: .seconds(2))
             } catch {
+                guard asked == credential else { return .failed }
                 handle(error)
                 // 404/409: someone else acted or it was withdrawn; show the truth.
-                if case APIError.server(let status, _, _) = error, status == 404 || status == 409 {
+                if case APIError.server(let status, _, _?) = error, status == 404 || status == 409 {
                     removeLocally(id)
                     let explanation = errorMessage
                     await refresh()
@@ -397,11 +547,12 @@ final class ParentModel {
     func handleAction(_ decision: ApprovalDecision, push: ApprovalPush) async -> Outcome {
         // A stale push is fine: the server's 409 already_decided says so.
         guard push.event == .pending, !push.isTimeRequest else { return .failed }
+        guard push.side == side else { return await refuseOtherSide(push, title: Self.notSentTitle) }
         guard isSignedIn else {
-            await notifier.post(Self.notSentTitle, "Turn on notifications in OpenCozy on this phone first.")
+            await notifier.post(Self.notSentTitle, Self.signInFirst)
             return .failed
         }
-        let outcome = await decide(push.approvalId, decision: decision, retries: 2)
+        let outcome = await decide(push.approvalId, version: push.version, decision: decision, retries: 2)
         switch outcome {
         case .done:
             await notifier.remove(push.approvalId)
@@ -419,11 +570,12 @@ final class ParentModel {
     @discardableResult
     func handleTimeAction(_ choice: TimeChoice, push: ApprovalPush) async -> Outcome {
         guard push.event == .pending, push.isTimeRequest else { return .failed }
+        guard push.side == side else { return await refuseOtherSide(push, title: Self.timeNotSentTitle) }
         guard isSignedIn else {
-            await notifier.post(Self.timeNotSentTitle, "Turn on notifications in OpenCozy on this phone first.")
+            await notifier.post(Self.timeNotSentTitle, Self.signInFirst)
             return .failed
         }
-        let outcome = await decide(push.approvalId, decision: choice == .no ? .reject : .approve, choice: choice, retries: 2)
+        let outcome = await decide(push.approvalId, version: push.version, decision: choice == .no ? .reject : .approve, choice: choice, retries: 2)
         switch outcome {
         case .done:
             await notifier.remove(push.approvalId)
@@ -436,7 +588,15 @@ final class ParentModel {
         return outcome
     }
 
+    /// A notification from before the phone changed sides. Deciding there would change nothing here.
+    private func refuseOtherSide(_ push: ApprovalPush, title: String) async -> Outcome {
+        await notifier.remove(push.approvalId)
+        await notifier.post(title, "This came from the \(push.side.rawValue) OpenCozy, which this phone doesn't use now. Open OpenCozy to see what's waiting.")
+        return .failed
+    }
+
     static let timeNotSentTitle = "Answer not sent"
+    private static let signInFirst = "Sign in to OpenCozy on this phone first."
     static let notSentTitle = "Approval not sent"
     static let alreadyHandledTitle = "Already handled"
 
@@ -446,6 +606,7 @@ final class ParentModel {
     func handleResolvedPush(_ push: ApprovalPush) async {
         guard push.event == .resolved else { return }
         await notifier.remove(push.approvalId)
+        guard push.side == side else { return }
         removeLocally(push.approvalId)
         if let count = push.pendingCount {
             pendingCount = max(0, count)
@@ -462,12 +623,13 @@ final class ParentModel {
 
     private func registerPushTokenIfNeeded() async {
         guard let api, let pushToken, pushToken != registeredPushToken else { return }
+        let asked = credential
         do {
             try await api.registerPushToken(PushTokenRequest(token: pushToken, environment: .current))
-            registeredPushToken = pushToken
+            if asked == credential { registeredPushToken = pushToken }
         } catch {
             // Not fatal: the inbox still works by pull to refresh. Retried at next launch.
-            if case APIError.server(401, _, _) = error { handle(error) }
+            if asked == credential, case APIError.server(401, _, _) = error { handle(error) }
         }
     }
 
@@ -476,24 +638,24 @@ final class ParentModel {
     private func handle(_ error: Error, signingIn: Bool = false) {
         isUnreachable = false
         switch error {
+        case let failure as PhoneSignIn.Failure:
+            errorMessage = failure.message
         case APIError.transport:
             isUnreachable = true
-            errorMessage = Self.unreachableMessage
-        case APIError.server(410, _, _):
-            // This server answers the previous server's parent paths `update_app`; parent
-            // mode on the phone moves to this server in a later update (slices 10 and 11).
-            errorMessage = Self.parentModeLater
-        case APIError.server(401, let message, _) where signingIn:
-            errorMessage = message
-        case APIError.server(401, _, _):
-            // An adult revoked this phone (or its session ended). Make it stick: no
-            // automatic re-mint from the web sign-in until a manual sign-in here.
-            store.webHandoffOff = true
-            clearSession()
-            errorMessage = "This phone was signed out of notifications. Sign in here to turn them back on."
-        case APIError.server(403, _, _) where signingIn:
-            errorMessage = "That account doesn't manage an OpenCozy household."
-        case APIError.server(let status, let message, _) where status < 500:
+            // While connecting it isn't known yet whether that's a server at home.
+            errorMessage = signingIn ? "Can't reach OpenCozy at that address." : side.unreachableMessage
+        case APIError.server(401, _, _) where signingIn:
+            // The code was used, too late, or for another sign-in.
+            errorMessage = PhoneSignIn.Failure.refused("sign_in_failed").message
+        // Only the server's own word signs the phone out, not an error page with the same status.
+        case APIError.server(401, _, "unauthorized"):
+            // An adult revoked this phone (or its session ended). Make it stick on the old server: no
+            // automatic re-mint from the web sign-in until a parent turns it on again here.
+            let side = self.side
+            if side == .old { store.webHandoffOff = true }
+            clearSession(on: side)
+            errorMessage = side == .old ? "This phone was signed out of notifications. Turn them back on here." : "This phone was signed out. Sign in again."
+        case APIError.server(let status, let message, _?) where status < 500:
             errorMessage = message
         case APIError.server:
             errorMessage = "OpenCozy had a problem. Try again in a moment."

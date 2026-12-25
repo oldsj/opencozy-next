@@ -37,6 +37,7 @@ const settled = (device: Device, ticks: number) => vi.waitFor(() => { expect(dev
 beforeEach(() => {
   localStorage.clear();
   sent = [];
+  vi.stubGlobal('WebSocket', class { close() { /* never opens */ } });
   vi.stubGlobal('fetch', async (request: Request) => {
     if (request.method === 'GET') return server.who();
     const { day } = (await request.json()) as { day: string };

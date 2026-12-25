@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import OpenCozy
 
-// Contract "Phase 2 server API, part 2": pairing, signed requests, passkeys.
+// Contract "Phase 2 server API, part 2": pairing, signed requests.
 
 struct SignedRequestTests {
     static let deviceId = "0f3c2a1e-5b6d-4e7f-8a9b-0c1d2e3f4a5b"
@@ -243,54 +243,5 @@ struct UnassignedDeviceTests {
         #expect(model.accessProblem == AppModel.reconnectMessage)
         #expect(model.unlockedUntil == nil)
         #expect(model.childId == nil)
-    }
-}
-
-struct PasskeyWireTests {
-    @Test func authenticationResponseJSONShape() throws {
-        let body = AuthenticationResponseJSON(PasskeyAssertion(credentialId: "Y3JlZA", clientDataJSON: "Y2Q", authenticatorData: "YWQ",
-                                                               signature: "c2ln", userHandle: "dQ"))
-        let json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: Any])
-        #expect(json["id"] as? String == "Y3JlZA")
-        #expect(json["rawId"] as? String == "Y3JlZA")
-        #expect(json["type"] as? String == "public-key")
-        #expect((json["clientExtensionResults"] as? [String: Any])?.isEmpty == true)
-        let response = try #require(json["response"] as? [String: Any])
-        #expect(response.keys.sorted() == ["authenticatorData", "clientDataJSON", "signature", "userHandle"])
-    }
-}
-
-@MainActor
-struct PasskeySignInTests {
-    @Test func passkeySignInUsesServerRelyingPartyAndChallenge() async throws {
-        let server = FakeParentServer(approvals: [])
-        let unique = UUID().uuidString
-        let store = ParentStore(keychain: Keychain(service: "org.opencozy.tests.\(unique)"), defaultsSuite: "org.opencozy.tests.\(unique)")
-        let model = ParentModel(store: store, makeAPI: { _, t in FakeParentAPI(server: server, token: t) }, notifier: .none)
-        var seen: (String, Data)?
-        let ok = await model.signInWithPasskey(server: "https://opencozy.example.org", deviceName: "Test phone") { rpId, challenge in
-            seen = (rpId, challenge)
-            return PasskeyAssertion(credentialId: "Y3JlZA", clientDataJSON: "Y2Q", authenticatorData: "YWQ", signature: "c2ln", userHandle: nil)
-        }
-        #expect(ok)
-        #expect(seen?.0 == "opencozy.example.org")
-        #expect(seen?.1 == Data("challenge-bytes".utf8))
-        #expect(store.token == "ocp_passkey")
-        let sent = try #require(await server.passkeyRequests.first)
-        #expect(sent.challengeId == "ch1")
-        #expect(sent.deviceName == "Test phone")
-    }
-
-    @Test func cancelledPasskeyIsQuiet() async {
-        let server = FakeParentServer(approvals: [])
-        let unique = UUID().uuidString
-        let store = ParentStore(keychain: Keychain(service: "org.opencozy.tests.\(unique)"), defaultsSuite: "org.opencozy.tests.\(unique)")
-        let model = ParentModel(store: store, makeAPI: { _, t in FakeParentAPI(server: server, token: t) }, notifier: .none)
-        let ok = await model.signInWithPasskey(server: "https://opencozy.example.org", deviceName: "x") { _, _ in
-            throw PasskeyAuthenticator.PasskeyError.cancelled
-        }
-        #expect(!ok)
-        #expect(model.errorMessage == nil)
-        #expect(store.token == nil)
     }
 }

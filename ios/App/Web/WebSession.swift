@@ -1,14 +1,17 @@
 import Foundation
 import Observation
 
-/// Signs the kid device's web view in as its child: a signed
-/// `POST /api/device/web-session` returns a one-time exchange URL, and opening
-/// it sets the child-device session cookie. Done on launch and whenever the web
-/// view reports the session ended (sign-in page or 401). Exchanges are capped so a
-/// server that keeps refusing the cookie can't make the app loop.
+/// Signs the web view in with what the app itself holds. Done on launch and whenever the web view
+/// reports that its session ended (sign-in page or 401). Exchanges are capped so a server that keeps
+/// refusing the cookie can't make the app loop.
+///
+/// - A child's device: a signed `POST /api/device/web-session` returns a one-time URL, and opening it
+///   sets the child's session cookie.
+/// - A parent's phone: `POST /api/phone/web-session` answers with the cookie, and `exchange` returns
+///   the page to open.
 @MainActor
 @Observable
-final class KidWebSession {
+final class WebSession {
     enum State: Equatable {
         case idle
         case signingIn
@@ -20,17 +23,21 @@ final class KidWebSession {
     static let maxExchanges = 3
     static let exchangeWindow: TimeInterval = 2 * 60
     static let loopMessage = "OpenCozy keeps ending this device's session. A parent can check it in OpenCozy under Manage → Devices, then try again."
+    static let parentLoopMessage = "OpenCozy keeps ending this phone's session. Try again, or sign this phone out under the bell and sign in again."
     static let unsupportedMessage = "This OpenCozy server doesn't support the app's web view yet. Update OpenCozy on the server, then try again."
 
     private(set) var state: State = .idle
     @ObservationIgnored private var recent: [Date] = []
+    @ObservationIgnored private let loopMessage: String
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let exchange: @MainActor () async throws -> URL
     @ObservationIgnored private let load: @MainActor (URL) -> Void
 
-    init(now: @escaping () -> Date = Date.init,
+    init(loopMessage: String = WebSession.loopMessage,
+         now: @escaping () -> Date = Date.init,
          exchange: @escaping @MainActor () async throws -> URL,
          load: @escaping @MainActor (URL) -> Void) {
+        self.loopMessage = loopMessage
         self.now = now
         self.exchange = exchange
         self.load = load
@@ -44,7 +51,7 @@ final class KidWebSession {
         if userInitiated { recent = [] }
         recent = recent.filter { time.timeIntervalSince($0) < Self.exchangeWindow }
         guard recent.count < Self.maxExchanges else {
-            state = .failed(Self.loopMessage)
+            state = .failed(loopMessage)
             return
         }
         recent.append(time)
