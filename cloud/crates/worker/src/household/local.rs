@@ -1,10 +1,11 @@
 //! What tests and `make dev` need and no installation has: made-up families, a clock that can be
 //! moved, and a look into the tables. None of it is in the build that ships; a test makes sure.
 use super::{
-    Household, credentials, credentials::New, displays, jobs, people, sessions, work::Change,
+    Household, credentials, credentials::New, devices, displays, jobs, people, sessions,
+    work::Change,
 };
 use crate::{directory, fault::Fault, objects, store::Store};
-use api::access::Kind;
+use api::{access::Kind, types::Platform};
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -125,12 +126,20 @@ impl Household {
                     name: &name,
                     lasts: match kind {
                         Kind::Adult | Kind::Phone => Some(sessions::WEB_S),
+                        Kind::DeviceWeb => Some(devices::PAGE_S),
                         Kind::Display => Some(displays::LASTS_S),
                         _ => None,
                     },
                     public_key: public_key.as_deref(),
                 };
-                let issued = self.once(|change| credentials::issue(change, &new)).await?;
+                let issue = |change: &Change| {
+                    let issued = credentials::issue(change, &new)?;
+                    if kind == Kind::Device {
+                        devices::add(change, issued.0, Platform::Ios)?;
+                    }
+                    Ok(issued)
+                };
+                let issued = self.once(issue).await?;
                 Ok(serde_json::to_value(issued)?)
             }
             Call::RemoveAdult(adult) => {
