@@ -3,6 +3,7 @@
 use super::{
     Asked, Household,
     credentials::{self, Caller, New},
+    people,
     push::{self, What},
     views,
     work::{Change, Look},
@@ -96,6 +97,7 @@ pub fn read(look: &Look, caller: &Caller, wanted: DisplaysRead) -> Result<Answer
         DisplaysRead::ListDisplays => ok(&displays(look, None)?),
         DisplaysRead::GetDisplaySession => ok(&DisplaySession {
             cards: views::cards(look, caller)?,
+            household: people::household(look)?,
             scopes: serde_json::from_value(json!(caller.scopes))?,
         }),
     }

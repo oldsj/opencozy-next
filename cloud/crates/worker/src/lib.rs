@@ -93,7 +93,7 @@ async fn answer(request: &mut Request, env: &Env) -> Result<Response, Fault> {
         let name = done
             .operation
             .map_or("none", |operation| operation.rule().id);
-        (name, respond(answer, done.cookie)?, code)
+        (name, respond(answer, done.cookies)?, code)
     };
     for (name, value) in SAFE {
         response.headers().set(name, value)?;
@@ -102,7 +102,7 @@ async fn answer(request: &mut Request, env: &Env) -> Result<Response, Fault> {
     Ok(response)
 }
 
-fn respond(answer: Answer, cookie: Option<String>) -> Result<Response, Fault> {
+fn respond(answer: Answer, cookies: Vec<String>) -> Result<Response, Fault> {
     let mut response = ResponseBuilder::new().with_status(answer.status);
     if answer.status == 401 {
         response = response.with_header("WWW-Authenticate", "Bearer realm=\"opencozy\"")?;
@@ -113,15 +113,16 @@ fn respond(answer: Answer, cookie: Option<String>) -> Result<Response, Fault> {
     if answer.replayed {
         response = response.with_header("Idempotent-Replayed", "true")?;
     }
-    if let Some(cookie) = answer.cookie.or(cookie) {
-        response = response.with_header("Set-Cookie", &cookie)?;
-    }
-    Ok(match answer.json {
+    let response = match answer.json {
         Some(json) => response
             .with_header("Content-Type", "application/json")?
             .fixed(json.into_bytes()),
         None => response.empty(),
-    })
+    };
+    for cookie in answer.cookie.into_iter().chain(cookies) {
+        response.headers().append("Set-Cookie", &cookie)?;
+    }
+    Ok(response)
 }
 
 /// Whether this Worker is asked under its own name. Without a setting it answers nobody.
