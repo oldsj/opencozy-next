@@ -152,19 +152,25 @@ schemas:
           $ref: '#/schemas/HistoryEntry'
   HistoryEntry:
     type: object
-    required: [id, at, kind, title, points]
+    required: [id, kind, title, points]
+    description: Until it is 30 days old it has `at`, and from then on only the `day`.
     properties:
       id:
         $ref: common.yaml#/schemas/Id
       at:
         type: string
         format: date-time
+      day:
+        type: string
+        format: date
+        description: The household's day it was on
       kind:
         type: string
         enum: [earned, reversed, redeemed, refunded, corrected, one_more_minute]
         description: corrected is a parent putting the points right; one_more_minute is the child asking for one more minute on the locked iPad (no points)
       title:
         type: string
+        description: After a year only general words, and no reason
       points:
         type: integer
         description: Signed; negative takes points away

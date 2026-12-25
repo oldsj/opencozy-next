@@ -34,14 +34,14 @@ session:
     operationId: getDisplaySession
     summary: What this wall display may show
     description: |
-      Its scopes, so the board offers only what it can load, and the cards of the view a parent chose
-      for it. Cards outside its scopes are left out. Ask again on the live topic `views`.
+      Whose wall it is, its scopes, so the board offers only what it can load, and the cards of the
+      view a parent chose for it. Cards outside its scopes are left out. Ask again on the live topic `views`.
     tags: [displays]
     x-actors: [display]
     x-display-scopes: [today]
     responses:
       '200':
-        description: This display's scopes and view
+        description: This display's household, scopes and view
         content:
           application/json:
             schema:
@@ -176,8 +176,10 @@ display:
 schemas:
   DisplaySession:
     type: object
-    required: [scopes]
+    required: [household, scopes]
     properties:
+      household:
+        $ref: household.yaml#/schemas/Household
       scopes:
         type: array
         items:
@@ -244,6 +246,8 @@ schemas:
       viewId:
         $ref: common.yaml#/schemas/Id
         description: The view it shows; missing for the standard wall
+      madeBy:
+        $ref: adults.yaml#/schemas/Maker
       createdAt:
         type: string
         format: date-time

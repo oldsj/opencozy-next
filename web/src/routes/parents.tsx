@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type SyntheticEvent } from 'react';
 
-import { Button, ButtonPrimary, ConfirmDialog, Input, List, ListRow, Notice, PageHeader, Section, Sheet } from '@app/design';
+import { Button, ButtonPrimary, Checkbox, ConfirmDialog, Input, List, ListRow, Notice, PageHeader, Section, Sheet } from '@app/design';
 
 import { $api, errorMessage, useAttempts, type Adult } from '../api/client';
 import { useReauth } from './reauth';
@@ -20,6 +20,21 @@ export function ParentsPage() {
 
   const [editing, setEditing] = useState<Adult | 'new' | null>(null);
   const [removing, setRemoving] = useState<Adult | null>(null);
+  const [withMade, setWithMade] = useState(true);
+
+  // What the one who is being removed has paired or made. Their assistants go with them anyway.
+  const asks = { enabled: removing !== null };
+  const walls = $api.useQuery('get', '/displays', {}, asks);
+  const devices = $api.useQuery('get', '/devices', {}, asks);
+  const keys = $api.useQuery('get', '/credentials', {}, asks);
+  const theirs = <T extends { madeBy?: { id: string } }>(list: T[] = []) => list.filter((one) => one.madeBy?.id === removing?.id);
+  const theirKeys = theirs(keys.data?.items).filter((c) => c.kind === 'service');
+  const made = [
+    ...theirs(walls.data).map((d) => `${d.name} (wall display)`),
+    ...theirs(devices.data?.devices).map((d) => `${d.name} (child’s device)`),
+    ...theirKeys.map((c) => `${c.name} (house key)`),
+  ];
+  const notListed = walls.isError || devices.isError || keys.isError;
 
   const open = (who: Adult | 'new') => { reauth.first(() => { add.reset(); update.reset(); setEditing(who); }); };
   const close = () => { setEditing(null); };
@@ -32,9 +47,9 @@ export function ParentsPage() {
     else update.mutate({ params: { ...params, path: { adultId: id } }, body }, then);
   };
   const confirmRemove = (who: Adult) => {
-    const attempt = `parent:remove:${who.id}`;
+    const attempt = `parent:remove:${who.id}:${String(withMade)}`;
     remove.mutate(
-      { params: { ...attempts.params(attempt), path: { adultId: who.id } } },
+      { params: { ...attempts.params(attempt), path: { adultId: who.id }, query: { withMade } } },
       { onSettled: attempts.settleIfAnswered(attempt), onSuccess: () => { setRemoving(null); }, onError: reauth.ask },
     );
   };
@@ -63,7 +78,7 @@ export function ParentsPage() {
                       Change
                     </Button>
                     {!p.you && (
-                      <Button variant="quiet" aria-label={`Remove ${p.name}`} onClick={() => { reauth.first(() => { remove.reset(); setRemoving(p); }); }}>
+                      <Button variant="quiet" aria-label={`Remove ${p.name}`} onClick={() => { reauth.first(() => { remove.reset(); setWithMade(true); setRemoving(p); }); }}>
                         Remove…
                       </Button>
                     )}
@@ -98,11 +113,24 @@ export function ParentsPage() {
         description="They are signed out everywhere at once, on phones too, and their Google calendars are disconnected. What they did stays in the history."
         confirmLabel="Remove"
         tone="danger"
-        pending={remove.isPending}
+        pending={remove.isPending || walls.isLoading || devices.isLoading || keys.isLoading}
         error={remove.error && !reauth.needsSignIn(remove.error) ? errorMessage(remove.error) : undefined}
         onCancel={() => { setRemoving(null); }}
         onConfirm={() => { if (removing) confirmRemove(removing); }}
-      />
+      >
+        {(made.length > 0 || notListed) && (
+          <div className="grid gap-3">
+            {made.length > 0 && <List aria-label="What they paired or made">{made.map((one, n) => <ListRow key={n} title={one} />)}</List>}
+            {notListed && <Notice tone="attention">Not everything they paired or made could be listed.</Notice>}
+            <Checkbox
+              label="Remove what they paired or made, too"
+              hint={theirKeys.length > 0 || keys.isError ? 'Whatever uses a removed house key at home stops working.' : undefined}
+              checked={withMade}
+              onChange={(e) => { setWithMade(e.target.checked); }}
+            />
+          </div>
+        )}
+      </ConfirmDialog>
       {reauth.dialog}
     </>
   );

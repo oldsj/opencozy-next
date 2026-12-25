@@ -397,6 +397,8 @@ schemas:
         oneOf:
           - $ref: '#/schemas/DeviceChild'
           - type: 'null'
+      madeBy:
+        $ref: adults.yaml#/schemas/Maker
       pairedAt:
         type: string
         format: date-time

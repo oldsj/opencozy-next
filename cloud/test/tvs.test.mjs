@@ -136,6 +136,16 @@ test("time given or taken back while a TV runs counts what was watched first", a
   assert.equal((await cancel(more)).refundedPoints, 6, "none of it was watched");
   about((await time()).watching.secondsRemaining, HOUR - 900);
   assert.deepEqual(await at.online(), { "tv-1": 300 });
+
+  // A parent's gift, and the end of it.
+  const grant = (body) => parent.post(`/children/${robin}/screen-time/grant`, { minutes: 30, target: "tv", ...body });
+  refused(await grant({ startNow: true }), 422, "start_now_tv");
+  const { tv, spend } = (await grant({ startNow: false })).body;
+  about(tv.watching.secondsRemaining, HOUR - 900 + 1800);
+  assert.deepEqual([spend, tv.credits.at(-1).grantedBy], [undefined, "Olive"]);
+  const taken = await parent.post(`/children/${robin}/tv/credits/${tv.credits.at(-1).id}/forfeit`);
+  assert.equal(taken.body.forfeitedSeconds, 1800);
+  about(taken.body.tv.watching.secondsRemaining, HOUR - 900);
   await pass(930);
   const half = await cancel(credit);
   assert.deepEqual([half.refundedPoints, half.usedMinutes], [2, 31], "a little more than half was watched");

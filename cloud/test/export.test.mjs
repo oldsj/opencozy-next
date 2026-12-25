@@ -35,6 +35,7 @@ const LEFT_OUT = {
   google_leave: "a permission that Google hears is over, gone within a day",
   google_start: "a parent is on Google's page, for ten minutes",
   house: "when the house last asked, and whether parents were told that it stopped",
+  "household.asked": "a hash of what the operator made it from",
   job: "what is to be done next",
   key_rule: "which rules a learning app's key may use, by their IDs",
   "learning_award.event": "the app's ID",

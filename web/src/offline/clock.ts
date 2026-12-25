@@ -27,6 +27,9 @@ export function useFamilyTime(format?: Intl.DateTimeFormatOptions): (iso: string
   return (iso) => timeIn(zone, Date.parse(iso), format);
 }
 
+/** A household date: "Nov 3, 2026". Of something old it is all that the server still has. */
+export const dateLabel = (day = '') => day && new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', dateStyle: 'medium' }).format(Date.parse(day));
+
 /** A household date as a weekday: "Thursday". */
 export const weekday = (day: string) => new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', weekday: 'long' }).format(Date.parse(day));
 

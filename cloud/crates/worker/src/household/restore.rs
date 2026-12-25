@@ -297,8 +297,10 @@ pub async fn take_over(
         };
         let _: directory::Reply = objects::directory(env, &call).await?;
     }
-    let wake = "UPDATE backup SET resting = 0";
-    household.store.run(wake, json!({}))?;
+    household.store.run(
+        "UPDATE backup SET resting = 0, told = 0, worked = ?1->>'now' WHERE resting = 1",
+        json!({"now": now.at.0}),
+    )?;
     credentials::send_doors(household).await?;
     jobs::set_alarm(household).await?;
     nothing()
@@ -311,7 +313,7 @@ pub async fn rest(household: &Household) -> Result<Answer, Fault> {
     nothing()
 }
 
-async fn stop(household: &Household) -> Result<(), Fault> {
+pub async fn stop(household: &Household) -> Result<(), Fault> {
     let rest = "UPDATE backup SET resting = 1";
     household.store.run(rest, json!({}))?;
     for socket in household.state.get_websockets() {
@@ -356,7 +358,7 @@ fn still_open(change: &Change, open: &[String], parents: &[Uuid]) -> Result<Vec<
         } else if parents.contains(&id) {
             again.push(door);
         } else {
-            adults::remove(change, id)?;
+            adults::remove(change, id, false)?;
         }
     }
     if adults::addresses(change)?.is_empty() {

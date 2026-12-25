@@ -28,7 +28,8 @@ info:
     - On the web, `/signin?next=<path>`: sets the `__Host-session` cookie (30 days) and redirects to
       `next`. `next` must be a path of this app: it starts with one `/`, names no other site once
       resolved, and isn't under `/api`, `/signin` or `/login`. Anything else counts as `/`. Going
-      through it while signed in makes the sign-in recent again.
+      through it while signed in makes the sign-in recent again. A browser that was a wall display
+      stops being one: the server ends the display and its cookie.
     - In the iOS app, `/signin?for=app&challenge=<hash>`: redirects to `opencozy://signin?code=…`.
       `challenge` is the SHA-256 of the app's `verifier`, base64url, 43 characters.
       `POST /phone/sessions` swaps the code and the verifier for a session.
@@ -53,7 +54,8 @@ info:
     acts only for its own child. Its web view uses the `__Host-device` cookie (`device-web`, 24
     hours, also only its child). A present device cookie decides the request on its own: when it
     is no longer valid the request gets 401, never the adult or display cookie beside it, and
-    signing in while it is present is refused (`kid_device`, above).
+    signing in while it is present is refused (`kid_device`, above). A display cookie decides the
+    same way over an adult's beside it, and pairing a display ends the adult session in that browser.
     Clients send `X-OpenCozy-Client: <app>/<version>`; a client too old for the server gets 426.
 servers:
   - url: /api
@@ -410,8 +412,9 @@ paths:
       operationId: removeAdult
       summary: Remove a parent
       description: |
-        Ends all their sessions, phones and assistants at once. What they did stays in the history. Nobody
-        removes themselves, so the last one always stays: 409 `own_account`.
+        Ends all their sessions, phones and assistants at once, and what they have offered to a new device.
+        What they did stays in the history. Nobody removes themselves, so the last one always stays: 409
+        `own_account`.
       tags:
         - adults
       x-actors:
@@ -419,6 +422,12 @@ paths:
       x-recent-auth: true
       x-command: true
       parameters:
+        - name: withMade
+          in: query
+          description: Also remove the wall displays, children's devices and keys that they paired or made (`madeBy`)
+          schema:
+            type: boolean
+            default: false
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '204':
@@ -878,8 +887,8 @@ paths:
       operationId: getDisplaySession
       summary: What this wall display may show
       description: |
-        Its scopes, so the board offers only what it can load, and the cards of the view a parent chose
-        for it. Cards outside its scopes are left out. Ask again on the live topic `views`.
+        Whose wall it is, its scopes, so the board offers only what it can load, and the cards of the
+        view a parent chose for it. Cards outside its scopes are left out. Ask again on the live topic `views`.
       tags:
         - displays
       x-actors:
@@ -888,7 +897,7 @@ paths:
         - today
       responses:
         '200':
-          description: This display's scopes and view
+          description: This display's household, scopes and view
           content:
             application/json:
               schema:
@@ -6253,6 +6262,17 @@ components:
       minLength: 1
       maxLength: 40
       pattern: \S
+    Maker:
+      type: object
+      description: The parent who paired or made it, also one who was removed. Missing when nobody noted it.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
     Credential:
       type: object
       required:
@@ -6288,6 +6308,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Id'
+        madeBy:
+          $ref: '#/components/schemas/Maker'
         createdAt:
           type: string
           format: date-time
@@ -6336,6 +6358,8 @@ components:
         viewId:
           $ref: '#/components/schemas/Id'
           description: The view it shows; missing for the standard wall
+        madeBy:
+          $ref: '#/components/schemas/Maker'
         createdAt:
           type: string
           format: date-time
@@ -6382,8 +6406,11 @@ components:
     DisplaySession:
       type: object
       required:
+        - household
         - scopes
       properties:
+        household:
+          $ref: '#/components/schemas/Household'
         scopes:
           type: array
           items:
@@ -6535,6 +6562,8 @@ components:
           oneOf:
             - $ref: '#/components/schemas/DeviceChild'
             - type: 'null'
+        madeBy:
+          $ref: '#/components/schemas/Maker'
         pairedAt:
           type: string
           format: date-time
@@ -6889,16 +6918,20 @@ components:
       type: object
       required:
         - id
-        - at
         - kind
         - title
         - points
+      description: Until it is 30 days old it has `at`, and from then on only the `day`.
       properties:
         id:
           $ref: '#/components/schemas/Id'
         at:
           type: string
           format: date-time
+        day:
+          type: string
+          format: date
+          description: The household's day it was on
         kind:
           type: string
           enum:
@@ -6911,6 +6944,7 @@ components:
           description: corrected is a parent putting the points right; one_more_minute is the child asking for one more minute on the locked iPad (no points)
         title:
           type: string
+          description: After a year only general words, and no reason
         points:
           type: integer
           description: Signed; negative takes points away
@@ -7084,14 +7118,13 @@ components:
           $ref: '#/components/schemas/ProfileColor'
     RedemptionRow:
       type: object
-      description: A redemption as an adult sees it. approved is waiting to be given; fulfilled has been given.
+      description: A redemption as an adult sees it. approved is waiting to be given; fulfilled has been given. 30 days after it is over, only the `day` is left of its times.
       required:
         - id
         - child
         - title
         - cost
         - status
-        - requestedAt
         - refundedPoints
         - cancellable
         - version
@@ -7102,6 +7135,7 @@ components:
           $ref: '#/components/schemas/RedemptionChild'
         title:
           type: string
+          description: A year after it is over only general words
         cost:
           type: integer
         status:
@@ -7115,6 +7149,10 @@ components:
         cancelledAt:
           type: string
           format: date-time
+        day:
+          type: string
+          format: date
+          description: The household's day of the last of these
         minutes:
           type: integer
           description: Screen time bought

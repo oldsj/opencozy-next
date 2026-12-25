@@ -36,6 +36,7 @@ const NOT_MOVED = {
   push_address: "a phone registers again",
   push_mute: "a parent mutes it again",
   push_proof: "what shows Apple that it is us",
+  screen_day: "how much time it was on each day there. The balance has moved",
   step: "the versions of the tables",
   tile: "new here",
   time_request: "nothing waits, and a yes is in the balance",

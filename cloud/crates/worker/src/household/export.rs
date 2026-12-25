@@ -10,7 +10,8 @@ use crate::{
 use serde_json::json;
 
 const ABOUT: &str = "Everything that OpenCozy has about your family. Times are in UTC. Days are your \
-    household's own. Something with `archived` or `removed` was taken off your lists, at that time if it says one.";
+    household's own, and after 30 days they are all that is kept of a time. Something with `archived` or \
+    `removed` was taken off your lists, at that time if it says one.";
 
 /// A list in the file: its name, and a SELECT that gives each of its rows. The patch leaves out what is
 /// empty.
@@ -30,14 +31,15 @@ const FAMILY: &[List] = &[
     (
         "devicesAndSessions",
         "SELECT json_patch('{}', json_object('kind', credential.kind, 'name', nullif(credential.name, ''),
-            'parent', adult.name, 'platform', device.platform, 'shows', view.name, 'mayUse', json(nullif(credential.scopes, '[]')),
+            'parent', adult.name, 'madeBy', maker.name, 'platform', device.platform, 'shows', view.name, 'mayUse', json(nullif(credential.scopes, '[]')),
             'children', json(iif(credential.children IS NULL, 'null', (SELECT json_group_array(child.name) FROM child
                 WHERE child.id IN (SELECT value FROM json_each(credential.children))))),
             'since', strftime('%FT%TZ', credential.created, 'unixepoch'),
             'signedIn', strftime('%FT%TZ', credential.signed_in, 'unixepoch'),
             'lastUsed', strftime('%FT%TZ', credential.used, 'unixepoch'),
             'until', strftime('%FT%TZ', credential.until, 'unixepoch'))) AS json
-         FROM credential LEFT JOIN adult ON adult.id = credential.adult LEFT JOIN device ON device.id = credential.id
+         FROM credential LEFT JOIN adult ON adult.id = credential.adult
+            LEFT JOIN adult AS maker ON maker.id = credential.maker LEFT JOIN device ON device.id = credential.id
             LEFT JOIN wall_view ON wall_view.wall = credential.id LEFT JOIN view ON view.id = wall_view.view
          ORDER BY credential.created, credential.rowid",
     ),
@@ -159,39 +161,39 @@ const CHILD: &[List] = &[
         "whatWasDone",
         "SELECT json_patch('{}', json_object('day', occurrence.day, 'title', task.title, 'points', occurrence.points,
             'state', occurrence.state, 'sentBackBecause', occurrence.reason,
-            'steps', json(iif(task.kind = 'chore', 'null', (SELECT json_group_array(value->>'title') FROM json_each(task.steps)
+            'steps', json(iif(occurrence.ticked = '[]', 'null', (SELECT json_group_array(value->>'title') FROM json_each(task.steps)
                 WHERE value->>'id' IN (SELECT value FROM json_each(occurrence.ticked))))),
-            'finished', (SELECT json_group_array(json_object('at', strftime('%FT%TZ', finish.at, 'unixepoch'),
+            'finished', json(nullif((SELECT json_group_array(json_object('at', strftime('%FT%TZ', finish.at, 'unixepoch'),
                 'title', finish.title, 'points', finish.points,
                 'answer', CASE finish.approved WHEN 1 THEN 'approved' WHEN 0 THEN 'sent back' ELSE 'waiting' END,
                 'answered', strftime('%FT%TZ', finish.decided, 'unixepoch'), 'by', adult.name))
                 FROM finish LEFT JOIN adult ON adult.id = finish.adult
-                WHERE finish.occurrence = occurrence.id))) AS json
+                WHERE finish.occurrence = occurrence.id), '[]')))) AS json
          FROM occurrence JOIN task ON task.id = occurrence.task
          WHERE occurrence.child = ?1->>'child' ORDER BY occurrence.day, occurrence.rowid",
     ),
     (
         "pointsHistory",
-        "SELECT json_patch('{}', json_object('at', strftime('%FT%TZ', entry.at, 'unixepoch'),
+        "SELECT json_patch('{}', json_object('at', strftime(iif(entry.day_only, '%F', '%FT%TZ'), entry.at, 'unixepoch'),
             'kind', CASE entry.kind WHEN 'award' THEN 'earned' WHEN 'reversal' THEN 'reversed'
                 WHEN 'spend' THEN 'redeemed' WHEN 'refund' THEN 'refunded' ELSE 'corrected' END,
-            'points', entry.points, 'title', entry.title, 'reason', entry.reason, 'by', adult.name)) AS json
+            'points', entry.points, 'title', nullif(entry.title, ''), 'reason', entry.reason, 'by', adult.name)) AS json
          FROM entry LEFT JOIN adult ON adult.id = entry.adult
          WHERE entry.child = ?1->>'child' ORDER BY entry.number",
     ),
     (
         "rewardsAskedFor",
-        "SELECT json_patch('{}', json_object('title', redemption.title, 'cost', redemption.cost,
+        "SELECT json_patch('{}', json_object('title', nullif(redemption.title, ''), 'cost', redemption.cost,
             'target', redemption.target, 'minutes', redemption.minutes, 'status', redemption.status,
-            'requestedAt', strftime('%FT%TZ', redemption.at, 'unixepoch'),
-            'fulfilledAt', strftime('%FT%TZ', redemption.fulfilled, 'unixepoch'),
-            'cancelledAt', strftime('%FT%TZ', redemption.cancelled, 'unixepoch'))) AS json
+            'requestedAt', strftime(iif(redemption.day_only, '%F', '%FT%TZ'), redemption.at, 'unixepoch'),
+            'fulfilledAt', strftime(iif(redemption.day_only, '%F', '%FT%TZ'), redemption.fulfilled, 'unixepoch'),
+            'cancelledAt', strftime(iif(redemption.day_only, '%F', '%FT%TZ'), redemption.cancelled, 'unixepoch'))) AS json
          FROM redemption WHERE redemption.child = ?1->>'child' ORDER BY redemption.at, redemption.rowid",
     ),
     (
         "bankedTime",
-        "SELECT json_patch('{}', json_object('at', strftime('%FT%TZ', credit.created, 'unixepoch'), 'target', credit.screen,
-            'boughtWith', redemption.title, 'by', adult.name, 'seconds', credit.seconds, 'secondsUsed', credit.used,
+        "SELECT json_patch('{}', json_object('at', strftime(iif(credit.day_only, '%F', '%FT%TZ'), credit.created, 'unixepoch'), 'target', credit.screen,
+            'boughtWith', nullif(redemption.title, ''), 'by', adult.name, 'seconds', credit.seconds, 'secondsUsed', credit.used,
             'secondsLeft', iif(credit.closed, 0, credit.seconds - credit.used))) AS json
          FROM credit LEFT JOIN adult ON adult.id = credit.adult LEFT JOIN redemption ON redemption.id = credit.redemption
          WHERE credit.child = ?1->>'child' ORDER BY credit.created, credit.rowid",
@@ -226,6 +228,11 @@ const CHILD: &[List] = &[
          WHERE tv_session.child = ?1->>'child' ORDER BY tv_session.started, tv_session.rowid",
     ),
     (
+        "olderTimeByDay",
+        "SELECT json_object('day', screen_day.day, 'target', screen_day.screen, 'minutes', (screen_day.seconds + 59) / 60) AS json
+         FROM screen_day WHERE screen_day.child = ?1->>'child' ORDER BY screen_day.day, screen_day.screen",
+    ),
+    (
         "learningAccounts",
         "SELECT json_patch('{}', json_object('provider', learning_link.provider, 'externalId', learning_link.account,
             'linkedAt', strftime('%FT%TZ', learning_link.at, 'unixepoch'))) AS json
@@ -233,8 +240,8 @@ const CHILD: &[List] = &[
     ),
     (
         "learningAwards",
-        "SELECT json_patch('{}', json_object('day', learning_award.day, 'activityKey', learning_award.activity,
-            'points', learning_award.points, 'provider', learning_award.provider, 'externalId', learning_award.account)) AS json
+        "SELECT json_patch('{}', json_object('day', learning_award.day, 'activityKey', nullif(learning_award.activity, ''),
+            'points', learning_award.points, 'provider', learning_award.provider, 'externalId', nullif(learning_award.account, ''))) AS json
          FROM learning_award WHERE learning_award.child = ?1->>'child' ORDER BY learning_award.day, learning_award.rowid",
     ),
 ];

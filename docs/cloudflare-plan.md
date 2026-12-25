@@ -95,7 +95,7 @@ This changes three things in the rewrite:
 
 **When the house and the server lose each other,** each side alerts the parents by itself, since either one can be the
 one that is down. Paid TV time doesn't start until they are back in touch. The Go server doesn't
-have this rule and `crates/rules` follows Go, so step 6 adds it.
+have this rule; `crates/rules` does.
 
 ## 3. Design
 
@@ -197,7 +197,8 @@ Neither app stores surnames, birthdays or photos, and the apps picked on an iPad
 | Which networks a wall was on | As a keyed hash, the last eight, until the wall is removed |
 | Hardware addresses, internet addresses, names in logs | Never |
 
-Thinning isn't needed on the first day. It has to exist before the first data is 30 days old.
+Every household thins its own data at night. Nothing that is still open is touched, however old it is: a chore that waits
+for an answer, a reward that wasn't given yet, time that is left.
 
 **Who can see it:** the family, through the app. Technically also Cloudflare, the operator, and anyone who may
 deploy, because that right includes opening the database. Another family has to know this and agree before it joins.

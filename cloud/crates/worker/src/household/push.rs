@@ -74,6 +74,8 @@ pub enum What {
     /// This wall screen turned up on another network.
     WallMoved(Uuid),
     BackupFailed,
+    /// The operator added this parent.
+    ParentAdded(Uuid),
     /// Google doesn't let us read the calendars of this account any more.
     GoogleRefused(Uuid),
 }
@@ -155,9 +157,14 @@ fn words(what: Option<What>) -> Words {
             format!("wall/{wall}"),
         ),
         Some(What::BackupFailed) => notice(
-            "Last night’s backup didn’t work",
-            "OpenCozy still works. The newest backup is an older one.",
+            "Backups have stopped working",
+            "OpenCozy still works. The newest backup is more than two days old.",
             "backup".into(),
+        ),
+        Some(What::ParentAdded(parent)) => notice(
+            "A parent was added",
+            "Whoever runs OpenCozy for you did this. If you don’t know about it, ask them.",
+            format!("parent/{parent}"),
         ),
         Some(What::GoogleRefused(account)) => notice(
             "Google wants you to sign in again",

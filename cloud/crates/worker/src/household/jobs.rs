@@ -2,7 +2,7 @@
 //! next, and sleeps until then.
 use super::{
     Household, backup, calendar, commands, credentials, devices, google, house, push, restore,
-    screen_time, sessions, tvs, wakes,
+    screen_time, sessions, thin, tvs, wakes,
     work::{Change, Look},
 };
 use crate::fault::Fault;
@@ -45,6 +45,7 @@ pub enum Kind {
     LeaveGoogle,
     SendDoors,
     SendPush,
+    Thin,
     WakeIpads,
     WatchHouse,
 }
@@ -67,6 +68,7 @@ async fn run(household: &Household, kind: Kind, key: &str) -> Result<(), Fault> 
         Kind::LeaveGoogle => google::leave(household, key).await,
         Kind::SendDoors => credentials::send_doors(household).await,
         Kind::SendPush => push::send(household, key).await,
+        Kind::Thin => household.change(&household.now()?, thin::portion),
         Kind::WakeIpads => household.change(&household.now()?, |change| wakes::again(change, key)),
         Kind::WatchHouse => household.change(&household.now()?, house::watch),
     }
@@ -93,10 +95,12 @@ pub async fn run_due(household: &Household) -> Result<(), Fault> {
     if restore::stopped(household).await? {
         return Ok(());
     }
+    let _ = backup::overdue(household); // it has logged why, and the jobs don't wait for it
     for _ in 0..AT_ONCE {
         let Some((job, again)) = take(household)? else {
             break;
         };
+        household.storage().sync().await?; // or a crash would undo that it was put off
         if run(household, job.kind, &job.key).await.is_ok() {
             let _ = household.store.run(
                 // Unless it has put itself off in the meantime.
@@ -165,5 +169,7 @@ fn clean_up(change: &Change) -> Result<(), Fault> {
     screen_time::clean(change)?;
     sessions::clean(change)?;
     tvs::clean(change)?;
+    // By itself, so that a mistake in the one doesn't stop the other.
+    change.later(Kind::Thin, "", change.now.at)?;
     change.later(Kind::CleanUp, "", change.now.at + DAY_S)
 }

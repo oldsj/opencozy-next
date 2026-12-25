@@ -142,8 +142,9 @@ export interface paths {
         post?: never;
         /**
          * Remove a parent
-         * @description Ends all their sessions, phones and assistants at once. What they did stays in the history. Nobody
-         *     removes themselves, so the last one always stays: 409 `own_account`.
+         * @description Ends all their sessions, phones and assistants at once, and what they have offered to a new device.
+         *     What they did stays in the history. Nobody removes themselves, so the last one always stays: 409
+         *     `own_account`.
          */
         delete: operations["removeAdult"];
         options?: never;
@@ -294,8 +295,8 @@ export interface paths {
         };
         /**
          * What this wall display may show
-         * @description Its scopes, so the board offers only what it can load, and the cards of the view a parent chose
-         *     for it. Cards outside its scopes are left out. Ask again on the live topic `views`.
+         * @description Whose wall it is, its scopes, so the board offers only what it can load, and the cards of the
+         *     view a parent chose for it. Cards outside its scopes are left out. Ask again on the live topic `views`.
          */
         get: operations["getDisplaySession"];
         put?: never;
@@ -2384,6 +2385,11 @@ export interface components {
             version: number;
         };
         ChildName: string;
+        /** @description The parent who paired or made it, also one who was removed. Missing when nobody noted it. */
+        Maker: {
+            id: components["schemas"]["Id"];
+            name: string;
+        };
         Credential: {
             id: components["schemas"]["Id"];
             /** @enum {string} */
@@ -2393,6 +2399,7 @@ export interface components {
             allChildren: boolean;
             childIds: components["schemas"]["Id"][];
             awardRuleIds: components["schemas"]["Id"][];
+            madeBy?: components["schemas"]["Maker"];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -2415,6 +2422,7 @@ export interface components {
             scopes: components["schemas"]["DisplayScope"][];
             /** @description The view it shows; missing for the standard wall */
             viewId?: components["schemas"]["Id"];
+            madeBy?: components["schemas"]["Maker"];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -2440,6 +2448,7 @@ export interface components {
             size: components["schemas"]["CardSize"];
         };
         DisplaySession: {
+            household: components["schemas"]["Household"];
             scopes: components["schemas"]["DisplayScope"][];
             /** @description The cards of its view, from top to bottom. Missing for the standard wall. */
             cards?: components["schemas"]["ViewCard"][];
@@ -2487,6 +2496,7 @@ export interface components {
             name: components["schemas"]["DeviceName"];
             platform: components["schemas"]["Platform"];
             child: components["schemas"]["DeviceChild"] | null;
+            madeBy?: components["schemas"]["Maker"];
             /** Format: date-time */
             pairedAt: string;
             /** Format: date-time */
@@ -2638,15 +2648,22 @@ export interface components {
             serverTime: string;
             children: components["schemas"]["TodayChild"][];
         };
+        /** @description Until it is 30 days old it has `at`, and from then on only the `day`. */
         HistoryEntry: {
             id: components["schemas"]["Id"];
             /** Format: date-time */
-            at: string;
+            at?: string;
+            /**
+             * Format: date
+             * @description The household's day it was on
+             */
+            day?: string;
             /**
              * @description corrected is a parent putting the points right; one_more_minute is the child asking for one more minute on the locked iPad (no points)
              * @enum {string}
              */
             kind: "earned" | "reversed" | "redeemed" | "refunded" | "corrected" | "one_more_minute";
+            /** @description After a year only general words, and no reason */
             title: string;
             /** @description Signed; negative takes points away */
             points: number;
@@ -2719,19 +2736,25 @@ export interface components {
             name: string;
             color: components["schemas"]["ProfileColor"];
         };
-        /** @description A redemption as an adult sees it. approved is waiting to be given; fulfilled has been given. */
+        /** @description A redemption as an adult sees it. approved is waiting to be given; fulfilled has been given. 30 days after it is over, only the `day` is left of its times. */
         RedemptionRow: {
             id: components["schemas"]["Id"];
             child: components["schemas"]["RedemptionChild"];
+            /** @description A year after it is over only general words */
             title: string;
             cost: number;
             status: components["schemas"]["RedemptionStatus"];
             /** Format: date-time */
-            requestedAt: string;
+            requestedAt?: string;
             /** Format: date-time */
             fulfilledAt?: string;
             /** Format: date-time */
             cancelledAt?: string;
+            /**
+             * Format: date
+             * @description The household's day of the last of these
+             */
+            day?: string;
             /** @description Screen time bought */
             minutes?: number;
             /** @description For screen time, which screen */
@@ -4075,7 +4098,10 @@ export interface operations {
     };
     removeAdult: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Also remove the wall displays, children's devices and keys that they paired or made (`madeBy`) */
+                withMade?: boolean;
+            };
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
@@ -4483,7 +4509,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description This display's scopes and view */
+            /** @description This display's household, scopes and view */
             200: {
                 headers: {
                     [name: string]: unknown;

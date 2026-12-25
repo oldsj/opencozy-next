@@ -29,6 +29,7 @@ mod restore;
 mod rewards;
 mod screen_time;
 pub mod sessions;
+mod thin;
 mod tiles;
 mod today;
 mod tvs;
@@ -85,6 +86,7 @@ const AREAS: &[Area] = &[
     ("rewards", rewards::STEPS),
     ("screen_time", screen_time::STEPS),
     ("sessions", sessions::STEPS),
+    ("thin", thin::STEPS),
     ("tiles", tiles::STEPS),
     ("tvs", tvs::STEPS),
     ("views", views::STEPS),
@@ -150,8 +152,6 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
 pub const NOT_READY: &[Operation] = &[
     // mcp
     Operation::CallMcp,
-    // screentime
-    Operation::GetGamesAllowances,
 ];
 
 /// Everything that the Worker asks of a household.
@@ -390,7 +390,7 @@ impl Household {
         match api::find(&asked.method, &asked.path) {
             Found::Operation(Operation::AddAdult | Operation::UpdateAdult, _) => {
                 let (operation, parameters, _) = self.admit(asked, &self.now()?)?;
-                adults::claim(self, &wanted(asked, operation, &parameters)?).await?;
+                adults::claim_for(self, &wanted(asked, operation, &parameters)?).await?;
             }
             Found::Operation(Operation::GoogleCallback | Operation::ListGoogleCalendars, _) => {
                 return google::answer(self, asked).await;
