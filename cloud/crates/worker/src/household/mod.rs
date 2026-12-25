@@ -29,7 +29,7 @@ use crate::{
 use api::{
     Found, Invalid, Operation, Parameters,
     access::{Refused, Rule},
-    requests::Request as Wanted,
+    requests::{DevicesChange, Request as Wanted},
 };
 use credentials::Caller;
 use rules::{Moment, Now};
@@ -50,6 +50,7 @@ const AREAS: &[Area] = &[
     ("local", local::STEPS),
     ("people", people::STEPS),
     ("points", points::STEPS),
+    ("push", push::STEPS),
     ("sessions", sessions::STEPS),
 ];
 
@@ -76,6 +77,12 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
         Wanted::ChildrenChange(wanted) => people::change_children(change, caller, wanted),
         Wanted::ChoresChange(wanted) => chores::change(change, caller, wanted),
         Wanted::CredentialsChange(wanted) => keys::change(change, caller, wanted),
+        Wanted::DevicesChange(DevicesChange::RegisterDevicePush { body }) => {
+            push::register(change, caller, &body)
+        }
+        Wanted::DevicesChange(DevicesChange::UnregisterDevicePush) => {
+            push::unregister(change, caller)
+        }
         Wanted::DisplaysChange(wanted) => displays::change(change, caller, wanted),
         Wanted::HouseholdChange(wanted) => people::change_household(change, caller, wanted),
         Wanted::InboxChange(wanted) => inbox::change(change, caller, wanted),
@@ -115,8 +122,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::PairDevice,
     Operation::CreateDeviceWebSession,
     Operation::GetDeviceWebSession,
-    Operation::RegisterDevicePush,
-    Operation::UnregisterDevicePush,
     // learning
     Operation::ListAwardRules,
     Operation::CreateAwardRule,
@@ -139,10 +144,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::UpdateRecipe,
     // phones
     Operation::CreatePhoneWebSession,
-    Operation::RegisterPhonePush,
-    Operation::UnregisterPhonePush,
-    Operation::GetPushMute,
-    Operation::SetPushMute,
     // rewards
     Operation::ListRewards,
     Operation::CreateReward,
@@ -323,7 +324,6 @@ impl Household {
     }
 
     /// Seals and opens this family's secrets for one purpose.
-    #[allow(dead_code, reason = "the areas with something to seal come one by one")]
     fn seal(&self, purpose: &'static str) -> Result<Seal, Fault> {
         Seal::new(&self.env, people::id(&self.store)?, purpose)
     }

@@ -78,7 +78,7 @@ test("the Worker that would ship is closed, and nobody can make a household in i
   assert.deepEqual(Object.keys(shipped).sort(), settings);
   assert.deepEqual([shipped.workers_dev, shipped.preview_urls], [false, false]);
   assert.deepEqual(shipped.observability, { enabled: true, logs: { invocation_logs: false }, traces: { enabled: false } });
-  assert.deepEqual(shipped.vars, { HOST: "", ACCESS_TEAM: "", ACCESS_AUDIENCE: "" });
+  assert.deepEqual(shipped.vars, { HOST: "", ACCESS_TEAM: "", ACCESS_AUDIENCE: "", APNS_KEY_ID: "", APNS_TEAM_ID: "", APNS_TOPIC: "" });
   assert.deepEqual(shipped.assets.run_worker_first, ["/api/*", "/signin", "/.well-known/*"]);
   assert.equal(shipped.build.command, "worker-build --release");
   const { scripts, devDependencies } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));

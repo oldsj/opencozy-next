@@ -8,6 +8,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createTestHarness, experimental_readRawConfig } from "wrangler";
 import * as access from "./outside/access.mjs";
+import * as apple from "./outside/apple.mjs";
 
 export { token } from "./outside/access.mjs";
 
@@ -15,14 +16,15 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 export const shipped = experimental_readRawConfig({ config: `${root}wrangler.jsonc` }).rawConfig;
 export const SITE = "https://opencozy.example.test";
 
-/** The services outside. A new file in that folder is all it takes: `address`, and `answer` for a Request. */
+/** The services outside. A new file in that folder is all it takes: `address`, one or a list, and `answer` for a Request. */
 const outside = () => {
   const folder = new URL("outside/", import.meta.url);
   return Promise.all(readdirSync(folder).map((file) => import(new URL(file, folder))));
 };
-globalThis.fetch = async (url, init) => {
-  const asked = new Request(url, { duplex: "half", ...init });
-  const service = (await outside()).find(({ address }) => asked.url.startsWith(`${address}/`));
+globalThis.fetch = async (url, { method, headers, body } = {}) => {
+  // By name: the harness hands over a Request of its own, and `...` copies nothing from one.
+  const asked = new Request(url, { method, headers, body, duplex: "half" });
+  const service = (await outside()).find(({ address }) => [address].flat().some((one) => asked.url.startsWith(`${one}/`)));
   if (!service) throw new Error("Nothing here reaches the outside");
   return service.answer(asked);
 };
@@ -45,9 +47,9 @@ export const here = {
   config: {
     ...shipped,
     main: "crates/worker/build-local/index.js",
-    vars: { HOST: new URL(SITE).host, ACCESS_TEAM: access.team, ACCESS_AUDIENCE: access.audience },
+    vars: { HOST: new URL(SITE).host, ACCESS_TEAM: access.team, ACCESS_AUDIENCE: access.audience, ...apple.vars },
   },
-  secrets: { ADDRESS_KEY: randomBytes(32).toString("hex"), SEAL_KEY: randomBytes(32).toString("base64") },
+  secrets: { ADDRESS_KEY: randomBytes(32).toString("hex"), SEAL_KEY: randomBytes(32).toString("base64"), APNS_KEY: apple.key },
 };
 
 /** Whether the process at the other end was gone. Any answer, also a bad one, is something else. */

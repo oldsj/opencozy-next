@@ -114,7 +114,6 @@ impl<'a> Change<'a> {
     }
 
     /// Seals and opens this family's secrets for one purpose.
-    #[allow(dead_code, reason = "the areas with something to seal come one by one")]
     pub fn seal(&self, purpose: &'static str) -> Result<Seal, Fault> {
         Seal::new(self.env, people::id(self.look.store)?, purpose)
     }
