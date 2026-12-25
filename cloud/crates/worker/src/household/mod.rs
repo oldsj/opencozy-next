@@ -3,6 +3,7 @@
 mod chores;
 mod commands;
 mod credentials;
+pub mod displays;
 mod inbox;
 mod jobs;
 mod live;
@@ -55,6 +56,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
         Wanted::AuthRead(wanted) => people::read_me(look, caller, wanted),
         Wanted::ChildrenRead(wanted) => people::read_children(look, caller, wanted),
         Wanted::ChoresRead(wanted) => chores::read(look, caller, wanted),
+        Wanted::DisplaysRead(wanted) => displays::read(look, caller, wanted),
         Wanted::HouseholdRead(wanted) => people::read_household(look, caller, wanted),
         Wanted::InboxRead(wanted) => inbox::read(look, caller, wanted),
         Wanted::PhonesRead(wanted) => sessions::read(look, caller, wanted),
@@ -69,6 +71,7 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
     match wanted {
         Wanted::ChildrenChange(wanted) => people::change_children(change, caller, wanted),
         Wanted::ChoresChange(wanted) => chores::change(change, caller, wanted),
+        Wanted::DisplaysChange(wanted) => displays::change(change, caller, wanted),
         Wanted::HouseholdChange(wanted) => people::change_household(change, caller, wanted),
         Wanted::InboxChange(wanted) => inbox::change(change, caller, wanted),
         Wanted::PhonesChange(wanted) => sessions::change(change, caller, wanted),
@@ -114,13 +117,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::GetDeviceWebSession,
     Operation::RegisterDevicePush,
     Operation::UnregisterDevicePush,
-    // displays
-    Operation::StartDisplayPairing,
-    Operation::ClaimDisplayPairing,
-    Operation::GetDisplaySession,
-    Operation::ListDisplays,
-    Operation::CreateDisplay,
-    Operation::RevokeDisplay,
     // learning
     Operation::ListAwardRules,
     Operation::CreateAwardRule,
@@ -220,6 +216,8 @@ pub enum Call {
         challenge: String,
         name: String,
     },
+    /// A wall waits behind this door: `Answer` once it is one of the family's.
+    Claim(String),
     /// The session behind this door ends: `Answer`.
     SignOut(String),
     #[cfg(feature = "local")]
@@ -237,6 +235,8 @@ pub struct Asked {
     /// The `Idempotency-Key`.
     pub key: Option<String>,
     pub shown: Shown,
+    /// For `createDisplay`: the door of the wall that shows this code, as the Directory knows it.
+    pub wall: Option<String>,
 }
 
 #[durable_object]
@@ -276,6 +276,12 @@ impl DurableObject for Household {
             } => {
                 let swap = |change: &Change| sessions::swap(change, &code, &challenge, &name);
                 objects::answer(self.once(swap).await)
+            }
+            Call::Claim(door) => {
+                let now = self.now();
+                objects::answer(
+                    now.and_then(|now| displays::claim(&Look::new(&self.store, &now), &door)),
+                )
             }
             Call::SignOut(door) => {
                 objects::answer(self.once(|change| sessions::sign_out(change, &door)).await)

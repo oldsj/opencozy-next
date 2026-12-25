@@ -22,6 +22,11 @@ pub fn created(value: &impl Serialize) -> Result<Answer, Fault> {
     with(201, value)
 }
 
+/// Not yet.
+pub fn waiting(value: &impl Serialize) -> Result<Answer, Fault> {
+    with(202, value)
+}
+
 pub fn nothing() -> Result<Answer, Fault> {
     Ok(plain(204, None))
 }

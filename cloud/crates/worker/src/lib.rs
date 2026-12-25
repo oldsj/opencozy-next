@@ -8,8 +8,10 @@ mod door;
 mod fault;
 mod front;
 mod household;
+mod limit;
 mod objects;
 mod page;
+mod pairing;
 mod runtime;
 mod settings;
 mod signin;
@@ -94,6 +96,9 @@ fn respond(answer: Answer, cookie: Option<String>) -> Result<Response, Fault> {
     let mut response = ResponseBuilder::new().with_status(answer.status);
     if answer.status == 401 {
         response = response.with_header("WWW-Authenticate", "Bearer realm=\"opencozy\"")?;
+    }
+    if matches!(answer.status, 429 | 503) {
+        response = response.with_header("Retry-After", "60")?;
     }
     if answer.replayed {
         response = response.with_header("Idempotent-Replayed", "true")?;
