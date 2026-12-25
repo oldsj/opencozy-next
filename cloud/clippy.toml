@@ -4,6 +4,7 @@ allow-unwrap-in-tests = true
 disallowed-methods = [
   { path = "worker::Env::durable_object", reason = "objects are reached through `objects::ask`" },
   { path = "worker::Env::get_binding", reason = "it reaches an object too" },
+  { path = "worker::Env::bucket", reason = "the backups are reached through `backup::bucket`" },
   { path = "worker::Env::var", reason = "it reads a secret too. `settings.rs` reads them all" },
   { path = "worker::Env::object_var", reason = "it reads a secret too" },
   { path = "worker::Env::secret", reason = "`settings.rs` reads them all" },

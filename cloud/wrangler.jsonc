@@ -32,6 +32,9 @@
   },
   // How often one network may try a code, or ask whether its own was entered (limit.rs).
   "ratelimits": [{ "name": "TRIES", "namespace_id": "4207", "simple": { "limit": 90, "period": 60 } }],
+  // Each household's backups, sealed (backup.rs). Make the bucket before the first deploy: where it is can't
+  // be changed later. README.md has the rule that keeps anybody from deleting a new one.
+  "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "opencozy-backups" }],
   // The only host this Worker answers for, and Cloudflare Access: the team's name and the tag of the
   // application in front of /signin. While they are empty nobody gets in. The secret ADDRESS_KEY is the
   // key under which the directory knows parents' addresses: 32 random bytes. The secret SEAL_KEY encrypts

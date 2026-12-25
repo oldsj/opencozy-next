@@ -1,7 +1,7 @@
 //! What a household does by itself at a certain time. It has one alarm, set to the job that is due
 //! next, and sleeps until then.
 use super::{
-    Household, commands, credentials, push, sessions,
+    Household, backup, commands, credentials, push, sessions,
     work::{Change, Look},
 };
 use crate::fault::Fault;
@@ -27,12 +27,15 @@ pub const STEPS: &[&str] = &["
         PRIMARY KEY (kind, key)
     ) STRICT;
     CREATE INDEX job_due ON job (due);
+    -- From the first day on, whoever makes the household. After that `backup.rs` says when.
+    INSERT INTO job (kind, key, due) VALUES ('backup', '', unixepoch() + 86400);
 "];
 
 /// One line per kind of job. `key` says which one of its kind, such as the TV it is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
+    Backup,
     CleanUp,
     SendDoors,
     SendPush,
@@ -43,6 +46,7 @@ pub enum Kind {
 /// the household can stop between the work and the note that it is done.
 async fn run(household: &Household, kind: Kind, key: &str) -> Result<(), Fault> {
     match kind {
+        Kind::Backup => backup::nightly(household).await,
         Kind::CleanUp => household.change(&household.now()?, clean_up),
         Kind::SendDoors => credentials::send_doors(household).await,
         Kind::SendPush => push::send(household, key).await,

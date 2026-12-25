@@ -1,6 +1,11 @@
 //! Who may come in, and as what: sessions, phones, wall screens, children's devices, programs and
 //! assistants. Each has a door (`door.rs`), which the Directory has to know too.
-use super::{Asked, Household, jobs, live::Topic, people, work::Change};
+use super::{
+    Asked, Household, jobs,
+    live::Topic,
+    people,
+    work::{Change, Look},
+};
 use crate::{
     directory::{self, Door},
     door::{self, Shown, Signed},
@@ -276,6 +281,14 @@ pub fn add(change: &Change, id: Uuid, new: &New, door: &str) -> Result<(), Fault
     }
     change.tell(Topic::Credentials, None);
     open_door(change, door, until)
+}
+
+/// Every credential, with its door.
+pub fn all(look: &Look) -> Result<Vec<(Uuid, Kind, String)>, Fault> {
+    look.rows(
+        "SELECT json_array(id, kind, door) AS json FROM credential",
+        json!({}),
+    )
 }
 
 /// Ends every credential with this ID or door, of this parent, or opened by this device. Whoever holds

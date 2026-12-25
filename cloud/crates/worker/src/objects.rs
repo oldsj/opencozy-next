@@ -1,5 +1,5 @@
 //! Asking our own objects, the Directory and the households.
-use crate::{answer::Answer, directory, fault::Fault, household, runtime::read};
+use crate::{answer::Answer, directory, fault::Fault, front, household, runtime::read};
 use base64ct::{Base64UrlUnpadded, Encoding};
 use serde::{Serialize, de::DeserializeOwned};
 use worker::{
@@ -10,6 +10,8 @@ use worker::{
 const LARGEST: usize = 8 << 20;
 /// Has the call when somebody opens a WebSocket: such a request has no body.
 const CALL: &str = "X-Call";
+/// What a household's object answers when another one has the family now.
+const GONE: u16 = 410;
 
 pub async fn directory<T: DeserializeOwned>(env: &Env, call: &directory::Call) -> Result<T, Fault> {
     ask(named(env, "DIRECTORY", "directory")?, call).await
@@ -40,6 +42,7 @@ pub async fn listen(
     match answer.status_code() {
         101 => Ok(Ok(answer)),
         200 => Ok(Err(serde_json::from_str(&answer.text().await?)?)),
+        GONE => moved(),
         _ => Err(Fault::Broken), // it has logged why
     }
 }
@@ -57,10 +60,17 @@ async fn ask<T: DeserializeOwned>(object: Stub, call: &impl Serialize) -> Result
         .with_body(Some(serde_json::to_string(call)?.into()));
     let asked = Request::new_with_init("https://object/", &asked)?;
     let mut answer = object.fetch_with_request(asked).await?;
-    if answer.status_code() != 200 {
-        return Err(Fault::Broken); // it has logged why
+    match answer.status_code() {
+        200 => Ok(serde_json::from_str(&answer.text().await?)?),
+        GONE => moved(),
+        _ => Err(Fault::Broken), // it has logged why
     }
-    Ok(serde_json::from_str(&answer.text().await?)?)
+}
+
+/// The next request asks the Directory where the family is now.
+fn moved<T>() -> Result<T, Fault> {
+    front::forget_ways();
+    household::moved()
 }
 
 /// The other end, in the object: reads what it is asked.
@@ -71,6 +81,10 @@ pub async fn asked<T: DeserializeOwned>(request: &mut Request) -> Result<T, Faul
     }
     let body = read(request.stream()?, LARGEST).await?;
     Ok(serde_json::from_slice(&body.unwrap_or_default())?)
+}
+
+pub fn gone() -> worker::Result<Response> {
+    Ok(ResponseBuilder::new().with_status(GONE).empty())
 }
 
 /// What the object answers. A refusal is part of `T`; a fault here is ours.

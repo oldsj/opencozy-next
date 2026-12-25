@@ -72,6 +72,14 @@ pub enum Call {
     },
     /// Which wall shows this code?
     FindWall(String),
+    /// Where is this household, and which doors lead there?
+    Home(Uuid),
+    /// From now on it is in this object. Of its doors these stay, and their changes are counted anew.
+    Move {
+        household: Uuid,
+        store: String,
+        doors: Vec<String>,
+    },
     #[cfg(feature = "local")]
     Make {
         household: Uuid,
@@ -92,7 +100,14 @@ pub enum Reply {
     Busy,
     /// The token was used before.
     Used,
+    Home(Home),
     Done,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Home {
+    pub store: String,
+    pub doors: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -175,6 +190,34 @@ impl Directory {
                     json!({"code": code, "now": now}),
                 )?;
                 Ok(door.map_or(Reply::Nowhere, Reply::Wall))
+            }
+            Call::Home(household) => {
+                let home = self.store.one(
+                    "SELECT json_object('store', store, 'doors', (SELECT json_group_array(key) FROM door
+                        WHERE household = household.id AND (until IS NULL OR until > ?1->>'now'))) AS json
+                     FROM household WHERE id = ?1->>'household'",
+                    json!({"household": household, "now": now}),
+                )?;
+                Ok(home.map_or(Reply::Nowhere, Reply::Home))
+            }
+            Call::Move {
+                household,
+                store,
+                doors,
+            } => {
+                let values = json!({"household": household, "store": store, "doors": doors});
+                self.store.together(|| {
+                    self.store.run(
+                        "UPDATE household SET store = ?1->>'store', doors = 0 WHERE id = ?1->>'household'",
+                        values.clone(),
+                    )?;
+                    self.store.run(
+                        "DELETE FROM door WHERE household = ?1->>'household'
+                            AND key NOT IN (SELECT value FROM json_each(?1->'doors'))",
+                        values,
+                    )
+                })?;
+                Ok(Reply::Done)
             }
             #[cfg(feature = "local")]
             Call::Make {

@@ -87,12 +87,35 @@ delete what they have saved), and a command sent again later, also with a child'
   read again, such as a calendar link, is stored as `change.seal("calendar")?.close_text(&row_id, &link)?` gives it.
 - Put anything behind the feature `local` that a real household could need, or reach it from a request.
 
+## Backups
+
+`household/backup.rs` writes one each night at 3 AM, on the family's clock: every table, as it finds them in the
+database, so yours is in it without a word from you. It holds only `TEXT` and `INTEGER` columns, exactly; with any other
+it fails. It is sealed with `SEAL_KEY` and lies in R2 as `<household>/<time>`. After 30 days it goes. When none has worked
+for six hours, the parents are told.
+
+`household/restore.rs` brings one back. The operator asks the objects, as `{"Operator": …}`:
+
+1. `"BackUp"`, at the object that has the family, if it still answers: what came after the last backup is lost otherwise.
+2. `{"Restore": "<household>/<time>"}`, at an object with a new name. It takes all of the file or nothing, reads it again
+   from its tables, and answers how many rows it has. Nobody can ask it yet.
+3. `{"TakeOver": {"lost": false, "parents": []}}`, at the same one. The old object stops, and then the Directory sends
+   everybody to the new one. If it fails, ask again. With `lost` it goes on although the old one doesn't answer.
+
+- An object that has stopped refuses everything (503 `moved`), and the Worker asks the Directory again. It keeps its data,
+  and `TakeOver` at that one is the way back, also when step 3 stopped halfway.
+- Whoever was removed since the backup stays out, and whoever came since has to sign in or pair again. A parent whose
+  address was changed since is out too, unless their ID is in `parents`. It refuses to leave a family without a parent.
+- The bucket gets a rule, once, so that nobody can delete a backup in its first 14 days:
+  `wrangler r2 bucket lock add opencozy-backups two-weeks "" --retention-days 14`.
+- `SEAL_KEY` isn't in the backups. Without it they are worth nothing, so it has to be kept somewhere else too.
+
 ## What isn't here yet
 
 - Limits on how often somebody may try to sign in, needed before the first deploy. Pairing a wall has one
   (`limit::tries`).
 - Adding a household, and parents to it. Only tests do it now (`household/local.rs`, `people::add_adult`).
-- Restoring a backup into a new object. The Worker remembers for a minute which object a door leads to, so the old one
-  can still be asked. It has to refuse from the moment the new one takes over, and close its sockets (`live.rs`).
+- The operator's way in. Making a household, `Operator` (above) and the import are asked straight at an object, which
+  only a program that holds the binding can do. Tests do it with `world.object`.
 - The import. A household that hasn't started answers 409 `not_started` to all but `/started` and what is in
   `BEFORE_THE_START` (`front.rs`), so the import has to go in there.
