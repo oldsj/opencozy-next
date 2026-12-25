@@ -189,7 +189,7 @@ Neither app stores surnames, birthdays or photos, and the apps picked on an iPad
 | Points, banked iPad and TV time | Balances always. Exact times become just the day after 30 days, titles go after a year |
 | What was done each day | Details 30 days, then done or not done for a year |
 | iPad and TV history | Details 30 days, then minutes per day for a year |
-| Recorded answers to commands | 7 days |
+| Recorded answers to commands | 7 days. To reports from the house: an hour |
 | Calendar | Title and time of the days shown. No descriptions, no past |
 | Home tiles | The last value only. Never a camera, a lock or who is home |
 | Adults' Google addresses | In Access's list and its sign-in log. Never a child's: children don't use Access |
