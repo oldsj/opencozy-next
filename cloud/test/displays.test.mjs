@@ -136,6 +136,6 @@ test("nobody can try many codes, or fill up the list of waiting walls", async ()
   for (let n = 0; n < 20; n++) assert.equal((await start()).status, 201);
   assert.equal(code(await start()), "pairing_busy");
   const adult = await (await family("Maple House")).as("adult");
-  const answers = await Promise.all(Array.from({ length: 100 }, () => adult.post("/displays", { code: "ZZZZZZ", name: "x", scopes: ["today"] }, { headers })));
+  const answers = await Promise.all(Array.from({ length: 200 }, () => adult.post("/displays", { code: "ZZZZZZ", name: "x", scopes: ["today"] }, { headers })));
   assert.ok(answers.some((answer) => answer.status === 429 && answer.headers.get("Retry-After") === "60"));
 });

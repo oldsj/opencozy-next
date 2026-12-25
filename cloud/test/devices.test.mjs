@@ -125,7 +125,8 @@ test("a device that is removed, or given to another child, takes its page with i
 
 test("nobody can try many codes", async () => {
   const headers = { "CF-Connecting-IP": address() };
-  const tries = await Promise.all(Array.from({ length: 100 }, () => pair({ code: "ZZZZ-ZZZZ" }, { headers })));
+  // More than twice the limit, which counts by the minute: a new one may begin in between.
+  const tries = await Promise.all(Array.from({ length: 200 }, () => pair({ code: "ZZZZ-ZZZZ" }, { headers })));
   assert.ok(tries.some(({ status }) => status === 429));
 });
 
