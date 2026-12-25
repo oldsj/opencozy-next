@@ -74,9 +74,9 @@ export async function start({ config, secrets, site = SITE, beside = [] } = here
 
   /** Asks an object itself, past the Worker. Only a program that holds the binding can. */
   world.object = async (binding, name, call, file) => {
+    const asked = file === undefined ? { body: JSON.stringify(call) } : { body: file, headers: { "X-Call": Buffer.from(JSON.stringify(call)).toString("base64url") } };
     // Not with `getEnv`: its `getByName` stops all of Node until the runtime answers, and the runtime can be
     // waiting for Node to read its log. Then both wait forever.
-    const asked = file === undefined ? { body: JSON.stringify(call) } : { body: file, headers: { "X-Call": Buffer.from(JSON.stringify(call)).toString("base64url") } };
     const answer = await server.getWorker("direct").fetch(`https://direct/${binding}/${encodeURIComponent(name)}`, {
       method: "POST",
       ...asked,

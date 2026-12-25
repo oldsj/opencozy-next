@@ -8,7 +8,7 @@ use super::{
     live::Topic,
     people,
     points::{self, KindName, Note},
-    restore, tvs,
+    restore, tvs, web_filter,
     work::Change,
 };
 use crate::{
@@ -17,7 +17,7 @@ use crate::{
     fault::{Fault, refuse, refused},
     runtime,
 };
-use api::types::{MealSlot, OpenHours, RoutineStepsItem as Step, Target, ViewCard};
+use api::types::{MealSlot, OpenHours, RoutineStepsItem as Step, Target, ViewCard, WebFilterEdit};
 use jiff::{Timestamp, civil::Date};
 use rules::{
     Moment,
@@ -48,6 +48,7 @@ const FILLED: &[&str] = &[
     "credit",
     "hours",
     "lock_message",
+    "blocked_site",
     "award_rule",
     "learning_link",
     "learning_award",
@@ -65,11 +66,17 @@ const FILLED: &[&str] = &[
 )]
 enum Line {
     /// The first one.
-    Move { format: u32 },
+    Move {
+        format: u32,
+    },
     /// Who decided something there. Their address leads to who they are here.
-    Parent { id: String, email: String },
+    Parent {
+        id: String,
+        email: String,
+    },
     /// What a locked iPad says.
     LockMessage(String),
+    BlockedSites(WebFilterEdit),
     /// One of the household's, as they were there.
     Child {
         id: Uuid,
@@ -357,6 +364,18 @@ impl<'a> Import<'a> {
                     json!({"words": words}),
                 )?;
                 "lockMessage"
+            }
+            Line::BlockedSites(sites) => {
+                web_filter::set(self.change, &sites).map_err(|fault| match fault {
+                    // Its own words have the name.
+                    Fault::Refused(why) => refused(
+                        422,
+                        why.code,
+                        "A blocked website isn't one, or is on both lists.",
+                    ),
+                    Fault::Broken => Fault::Broken,
+                })?;
+                "blockedSites"
             }
             Line::Child {
                 id,

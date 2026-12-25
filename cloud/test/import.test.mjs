@@ -61,6 +61,7 @@ function family(home) {
     { child: { id: robin, created: at("2024-01-02"), archived: null } },
     { child: { id: wren, created: at("2024-01-01"), archived: made } },
     { lockMessage: "Come and find us" },
+    { blockedSites: { gamePortals: ["Portal.example.test"], games: ["game.example.test", "other.example.test"] } },
     { hours: { child: robin, schoolNights: ["15:00", "19:00"], weekends: ["09:00", "20:00"] } },
     { reward: { id: ice, title: "Ice cream", cost: 4, target: null, minutes: null, created: made, archived: null, version: 2 } },
     { reward: { id: ipad, title: "30 minutes of iPad", cost: 3, target: "ipad", minutes: 30, created: made, archived: null, version: 1 } },
@@ -125,7 +126,7 @@ test("a family arrives with every point and second, and nothing from before can 
   assert.deepEqual(await home.everything(), empty, "only tried");
   const { status, body } = await send(home, write(lines));
   assert.deepEqual([status, body.match, body.kept, body.byNobodyHere], [200, true, true, 2]);
-  assert.deepEqual(body.lines, { awardRule: 2, child: 2, day: 4, entry: 12, hours: 1, learningAward: 2, learningLink: 1, lockMessage: 1, meal: 1, parent: 2, recipe: 1, redemption: 3, reward: 2, task: 3, time: 4, tv: 2, view: 1 });
+  assert.deepEqual(body.lines, { awardRule: 2, blockedSites: 1, child: 2, day: 4, entry: 12, hours: 1, learningAward: 2, learningLink: 1, lockMessage: 1, meal: 1, parent: 2, recipe: 1, redemption: 3, reward: 2, task: 3, time: 4, tv: 2, view: 1 });
   assert.equal((await send(home, write(lines))).code, "not_empty", "once");
 
   await world.object("DIRECTORY", "directory", { Started: { household: home.household, started: true } });
@@ -159,6 +160,7 @@ test("a family arrives with every point and second, and nothing from before can 
   const [old, fresh] = [await did(event), await did(id())];
   assert.deepEqual([old.status, old.body.points, old.body.balance, fresh.status, fresh.body.points, fresh.body.balance], [200, 5, 6, 201, 7, 13]);
 
+  assert.deepEqual(await get("/household/web-filter"), { gamePortals: ["portal.example.test"], games: ["game.example.test", "other.example.test"] });
   const { days } = await get(`/meals?week=${home.today(1)}`);
   assert.deepEqual(days.flatMap(({ meals }) => meals.map(({ slot, title, recipeId }) => [slot, title, recipeId])), [["dinner", "Soup", soup]]);
   assert.deepEqual((await get(`/recipes/${soup}`)).ingredients, ["Leeks", "Potatoes"]);
@@ -221,6 +223,8 @@ test("what doesn't add up leaves nothing", async () => {
     "an event that wasn't paid": [changed(is("entry", (entry) => entry.for.learningAward !== undefined)), "loose_end"],
     "an event worth more than was paid": [more("learningAward", undefined, { points: 6 }), "loose_end"],
     "an event paid twice": [changed(is("learningAward"), (line) => [line, { learningAward: { ...line.learningAward, id: id(), event: line.learningAward.event.toLowerCase() } }]), "bad_line"],
+    "a website on both lists": [more("blockedSites", undefined, { games: ["portal.example.test"] }), "on_both_lists"],
+    "a website that isn't one": [more("blockedSites", undefined, { games: ["cat"] }), "invalid_domain"],
     "two TVs with one number": [more("tv", undefined, { number: 2 }), "bad_line"],
     "a reward that wasn't paid for": [changed(is("entry", (entry) => entry.for.redemption === whole.bought)), "loose_end"],
   };

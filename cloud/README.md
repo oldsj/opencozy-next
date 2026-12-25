@@ -164,6 +164,7 @@ those that it names. A kind or a field that isn't here is refused, so nothing ge
 | `move` | The first line: `format`, which is 1 |
 | `parent` | `id`, any text, and `email`. In `by` below the `id` says who decided. If no parent here has the address, `by` stays empty, and the answer counts those |
 | `lockMessage` | What a locked iPad says: just the text |
+| `blockedSites` | `gamePortals`, always blocked, and `games`, blocked while no iPad time runs: the names, as in the contract |
 | `child` | `id`, `created`, `archived`. The child has to be in the household |
 | `hours` | `child`, `schoolNights` and `weekends`, each `["15:00", "19:00"]` |
 | `reward` | `id`, `title`, `cost`, `target` (`ipad` or `tv`) and `minutes` for screen time, `created`, `archived`, `version` |
@@ -185,9 +186,8 @@ those that it names. A kind or a field that isn't here is refused, so nothing ge
 
 A kind of line in `Line` and what `Import::line` does with it, your tables in `FILLED`, and a row above. Points only
 through `points::bring`, time only through `bank::changed`. `test/import.test.mjs` asks about every table that is neither
-filled nor in its list. Points for something else need another `Source`, and a check in `nothing_is_loose`.
-
-Blocked websites are missing, because their table is.
+filled nor in its list. Points for something else need another `Source`, and a check in `nothing_is_loose`. A refusal's
+words can't quote what is in the file.
 
 ## Backups
 
