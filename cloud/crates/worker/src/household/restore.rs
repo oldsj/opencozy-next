@@ -392,6 +392,8 @@ fn still_open(change: &Change, open: &[String], parents: &[Uuid]) -> Result<Vec<
     }
     // A code that waited that night may have been used since. One line per table that has any.
     change.run("DELETE FROM code", json!({}))?;
+    change.run("DELETE FROM link", json!({}))?;
+    change.run("DELETE FROM pairing", json!({}))?;
     // The Directory counts anew, and what it hadn't heard on that night is long over.
     change.run("DELETE FROM door_change", json!({}))?;
     for door in again {

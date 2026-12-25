@@ -142,7 +142,7 @@ pub fn me(look: &Look, adult: Uuid, signed_in: i64) -> Result<Me, Fault> {
     })
 }
 
-fn household(look: &Look) -> Result<Household, Fault> {
+pub fn household(look: &Look) -> Result<Household, Fault> {
     must(look.one(
         "SELECT json_object('id', id, 'name', name, 'timeZone', zone, 'version', version) AS json FROM household",
         json!({}),

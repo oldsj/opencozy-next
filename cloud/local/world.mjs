@@ -220,8 +220,8 @@ export function caller(world, { id, kind, secret, key, clock }) {
   return { id, kind, secret, cookie, key, send, made, listen, get: (path) => send("GET", path), post: (path, body = {}, more) => send("POST", path, body, more) };
 }
 
-/** An uncompressed point, as the kid app sends its key. */
-function point(publicKey) {
+/** An uncompressed point: a key as the household keeps it. */
+export function point(publicKey) {
   const { x, y } = publicKey.export({ format: "jwk" });
   return Buffer.concat([Buffer.of(4), Buffer.from(x, "base64url"), Buffer.from(y, "base64url")]).toString("base64url");
 }

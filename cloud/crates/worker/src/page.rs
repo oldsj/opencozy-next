@@ -6,7 +6,13 @@ use worker::{Env, Request, RequestInit, Response};
 /// A missing file must be a 404 and not the page: an old version of the app would take the page for its
 /// script, and browsers would keep it.
 pub fn is_one(path: &str) -> bool {
-    let not = ["/api/", "/signin", "/assets/", "/.well-known/"];
+    let not = [
+        "/api/",
+        "/signin",
+        "/device/session",
+        "/assets/",
+        "/.well-known/",
+    ];
     let mut parts = path.rsplit('/');
     let file = parts.next().is_some_and(|last| last.contains('.'));
     !file && !not.iter().any(|not| path.starts_with(not))
