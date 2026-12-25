@@ -7,9 +7,10 @@ import { createRoot } from 'react-dom/client';
 
 import { List, ListRow, PageHeader, ProfileAvatar, Button } from '@app/design';
 
+import { storage } from '../src/offline/saved';
 import { createAppRouter } from '../src/router';
 import { browser } from '../src/signin';
-import { demoFetch } from './api';
+import { demoFetch, setOffline } from './api';
 import './demo.css';
 import { household, kids, setDeviceChild } from './family';
 
@@ -29,26 +30,40 @@ const history = createBrowserHistory({
   },
 });
 
-function useWhere() {
-  const href = useSyncExternalStore((changed) => history.subscribe(changed), () => history.location.href);
+function where(href: string) {
   const url = new URL(href, window.location.origin);
   const child = url.pathname === '/kid' ? url.searchParams.get('child') : null;
   const screen = url.pathname === START ? 'start' : url.pathname === '/display' ? 'wall' : (child ?? 'parent');
   return { child, screen };
 }
+const useWhere = () => where(useSyncExternalStore((changed) => history.subscribe(changed), () => history.location.href));
+// Each screen stands for a device of its own, so what it keeps in the browser is its own too.
+storage.name = () => `demo:${where(history.location.href).screen}`;
 
 function Demo() {
   const { child, screen } = useWhere();
+  const [offline, setOfflineScreens] = useState<ReadonlySet<string>>(new Set());
+  const [restarts, setRestarts] = useState(0);
   if (screen === 'start') return <Start />;
   setDeviceChild(child);
+  setOffline(offline.has(screen));
+  const turn = () => {
+    setOfflineScreens(new Set(offline.has(screen) ? [...offline].filter((s) => s !== screen) : [...offline, screen]));
+    // What a browser says when its network goes or comes back.
+    setTimeout(() => window.dispatchEvent(new Event(offline.has(screen) ? 'online' : 'offline')));
+  };
   const name = screen === 'wall' ? 'The wall' : screen === 'parent' ? 'Parent’s app' : `${kids.find((k) => k.id === child)?.name ?? ''}’s iPad`;
   return (
     <>
       <div className="demo-strip">
         <span>Made-up family · {name}</span>
-        <button type="button" onClick={() => { history.push(START); }}>All screens</button>
+        <span className="demo-strip__actions">
+          <button type="button" onClick={turn}>{offline.has(screen) ? 'Go online' : 'Go offline'}</button>
+          <button type="button" onClick={() => { setRestarts(restarts + 1); }}>Restart</button>
+          <button type="button" onClick={() => { history.push(START); }}>All screens</button>
+        </span>
       </div>
-      <Screen key={screen} />
+      <Screen key={`${screen}:${String(restarts)}`} />
     </>
   );
 }
@@ -56,7 +71,7 @@ function Demo() {
 // Each screen stands for a device of its own: a fresh cache and router, the same family.
 function Screen() {
   const [app] = useState(() => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false }, mutations: { networkMode: 'always' } } });
     return { queryClient, router: createAppRouter(queryClient, history) };
   });
   return (
@@ -72,7 +87,7 @@ function Start() {
   );
   return (
     <main className="mx-auto max-w-2xl px-4 py-10">
-      <PageHeader title="OpenCozy click-through" description="Every screen, with a made-up family. What you do on one screen shows on the others, here in this window. Reload to start over." />
+      <PageHeader title="OpenCozy click-through" description="Every screen, with a made-up family. What you do on one screen shows on the others, here in this window. Each can go offline and restart on its own. Reload to start over." />
       <List aria-label="Screens">
         <ListRow title="Parent’s app" meta={`Signed in to ${household.name}`} trailing={go('/', 'the parent’s app')} />
         <ListRow title="The wall" meta="The family’s shared screen" trailing={go('/display', 'the wall')} />

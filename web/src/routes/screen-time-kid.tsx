@@ -5,6 +5,7 @@ import { Button, ChoiceGroup, Countdown, Notice, Panel, Tag } from '@app/design'
 
 import { $api, errorMessage, useAttempts, type Child } from '../api/client';
 import { screenTimeChanged } from '../api/native';
+import { useOffline } from '../offline/on-device';
 import { minutesLabel, screenState, spendChoices, useServerNow, type ScreenTime } from './screen-time-logic';
 
 const clockTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -38,12 +39,13 @@ export function KidScreenTime({ kid }: { kid: Child }) {
   const spend = $api.useMutation('post', '/children/{childId}/screen-time/spend', { onSuccess: (d) => { put(d.screenTime); screenTimeChanged(); } });
   const ask = $api.useMutation('post', '/children/{childId}/time-requests', { onSuccess: () => void query.refetch() });
   const attempts = useAttempts('kid-screen-time');
+  const offline = useOffline();
 
   const st = query.data;
   if (!st) {
     return (
       <Panel heading="iPad time" aria-busy={query.isPending || undefined}>
-        {query.isError ? <Notice tone="error">{errorMessage(query.error)}</Notice> : <p className="m-0 text-muted-foreground">Checking your time…</p>}
+        {query.isError ? <Notice tone="error">{errorMessage(query.error)}</Notice> : <p className="m-0 text-muted-foreground">{offline ? 'Your time shows here once OpenCozy is back.' : 'Checking your time…'}</p>}
       </Panel>
     );
   }
@@ -78,21 +80,23 @@ export function KidScreenTime({ kid }: { kid: Child }) {
         {closed ? (
           <Notice tone="info">{opens ? `iPad time opens at ${opens}.` : 'iPad time is closed for today.'}</Notice>
         ) : (
-          choices.length > 0 && (
+          choices.length > 0 && (offline ? (
+            <div><Button disabled>Can’t start time offline</Button></div>
+          ) : (
             <ChoiceGroup
               label={s.runningSeconds > 0 ? 'Add time after this' : 'Start iPad time'}
               busy={spend.isPending}
               choices={choices}
               onChoose={(m) => { start(Number(m)); }}
             />
-          )
+          ))
         )}
         {waiting ? (
           <p className="m-0 text-muted-foreground">You asked for more time. A grown-up will answer soon.</p>
         ) : (
           <div>
-            <Button variant="secondary" disabled={ask.isPending} onClick={askForMore}>
-              Ask for more time
+            <Button variant="secondary" disabled={ask.isPending || offline} onClick={askForMore}>
+              {offline ? 'Can’t ask for more offline' : 'Ask for more time'}
             </Button>
           </div>
         )}

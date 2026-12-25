@@ -5,18 +5,19 @@ import { pointsLabel } from '../points';
 import { Button } from './Button';
 import { CheckCircle, type CheckCircleProps } from './CheckCircle';
 
-export type TaskRowStatus = 'open' | 'pending' | 'sending' | 'complete' | 'failed';
+export type TaskRowStatus = 'open' | 'pending' | 'sending' | 'held' | 'complete' | 'failed';
 
 const STATUS_LABELS: Record<TaskRowStatus, string | null> = {
   open: null,
   pending: 'Waiting for approval',
   sending: 'Saving…',
+  held: 'Saved, will send',
   complete: 'Completed · confirmed',
   failed: null,
 };
 
 export interface TaskRowCheck extends Pick<CheckCircleProps, 'checked' | 'disabled' | 'label' | 'onClick'> {
-  status: 'open' | 'sending' | 'pending' | 'complete' | 'failed';
+  status: 'open' | 'sending' | 'held' | 'pending' | 'complete' | 'failed';
 }
 
 export interface TaskRowProps extends Omit<HTMLAttributes<HTMLElement>, 'title'> {
@@ -30,7 +31,8 @@ export interface TaskRowProps extends Omit<HTMLAttributes<HTMLElement>, 'title'>
   metadata?: ReactNode;
   /**
    * Honest state. `pending`: done by the child, waiting for an adult's approval (a lasting state,
-   * not loading). `sending`: the tick is in flight. `complete`: confirmed. `failed`: not saved.
+   * not loading). `sending`: the tick is in flight. `held`: ticked while offline, to be sent later.
+   * `complete`: confirmed. `failed`: not saved.
    */
   status?: TaskRowStatus;
   /** Label for the built-in action button. */
@@ -108,8 +110,10 @@ export function TaskRow({
             {metadata}
           </p>
         )}
-        {/* Beside a check circle there is no room for a status, and only this one needs words. */}
-        {check?.status === 'pending' && <p className="oc-task-row__status oc-task-row__status--pending">{STATUS_LABELS.pending}</p>}
+        {/* Beside a check circle there is no room for a status, and only these need words. */}
+        {(check?.status === 'pending' || check?.status === 'held') && (
+          <p className={`oc-task-row__status oc-task-row__status--${check.status}`}>{STATUS_LABELS[check.status]}</p>
+        )}
       </div>
       {statusLabel && <span className={cx('oc-task-row__status', `oc-task-row__status--${effective}`)}>{statusLabel}</span>}
       {trailing}

@@ -1,10 +1,10 @@
 import type { ButtonHTMLAttributes } from 'react';
-import { Check, Hourglass, LoaderCircle, RotateCcw } from 'lucide-react';
+import { Check, CloudUpload, Hourglass, LoaderCircle, RotateCcw } from 'lucide-react';
 
 import { cx } from '../cx';
 
-/** `pending`: ticked, and waiting for an adult's approval. */
-export type CheckCircleStatus = 'open' | 'sending' | 'pending' | 'complete' | 'failed';
+/** `held`: ticked while offline, to be sent later. `pending`: ticked, and waiting for an adult's approval. */
+export type CheckCircleStatus = 'open' | 'sending' | 'held' | 'pending' | 'complete' | 'failed';
 
 export interface CheckCircleProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   status?: CheckCircleStatus;
@@ -27,9 +27,10 @@ export function CheckCircle({ checked, className, disabled, label, onClick, stat
       aria-busy={status === 'sending' || undefined}
       aria-checked={isCheckbox ? checked : undefined}
       role={isCheckbox ? 'checkbox' : undefined}
-      disabled={Boolean(disabled) || status === 'sending' || status === 'pending' || (status === 'complete' && !onClick)}
+      disabled={Boolean(disabled) || status === 'sending' || status === 'held' || status === 'pending' || (status === 'complete' && !onClick)}
     >
       {status === 'sending' && <LoaderCircle aria-hidden="true" size={25} strokeWidth={2.2} />}
+      {status === 'held' && <CloudUpload aria-hidden="true" size={25} strokeWidth={2.2} />}
       {status === 'pending' && <Hourglass aria-hidden="true" size={25} strokeWidth={2.2} />}
       {status === 'complete' && <Check aria-hidden="true" size={27} strokeWidth={2.5} />}
       {status === 'failed' && <RotateCcw aria-hidden="true" size={23} strokeWidth={2.2} />}

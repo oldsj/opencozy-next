@@ -13,8 +13,9 @@ no JavaScript bridge.
 - **Only your server:** pages on the saved origin load; any other host, `http:`, `file:`, `intent:`
   or other scheme is refused without opening another app. TLS errors are never bypassed; cleartext
   and mixed content are off. Backups are off, so the session can't be restored onto another device.
-- **Unattended:** when the server can't be reached it says so and tries again every 30 seconds
-  (a fresh load of `/display`, never a replay). If the page's renderer dies, the app restarts it.
+- **Unattended:** once `/display` has loaded, it opens without the server too and shows the saved day
+  (a service worker, `web/src/offline`). Before that, when the server can't be reached, the app says so
+  and tries again every 30 seconds (a fresh load of `/display`, never a replay). If the page's renderer dies, the app restarts it.
 - **Change server:** from the "Can't reach OpenCozy" screen; it also clears the session.
 
 ## Build

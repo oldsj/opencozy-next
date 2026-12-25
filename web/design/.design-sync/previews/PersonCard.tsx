@@ -78,11 +78,11 @@ function KidFrame({ tab = 'today', children, busy = false }: { tab?: 'today' | '
 function kidCheck(item: TodayItem) {
   if (item.state === 'complete' || item.state === 'pending') return { status: 'complete' as const, checked: true, label: item.title };
   if (item.state === 'sending') return { status: 'sending' as const, checked: true, label: item.title };
-  if (item.state === 'failed') return { status: 'failed' as const, label: `Try again: ${item.title}` };
+  if (item.state === 'held') return { status: 'held' as const, checked: true, label: item.title };
   return { status: 'open' as const, checked: false, label: item.title };
 }
 
-function KidDay({ failed = false }: { failed?: boolean }) {
+function KidDay({ offline = false }: { offline?: boolean }) {
   if (!abby) return null;
   return (
     <>
@@ -99,18 +99,17 @@ function KidDay({ failed = false }: { failed?: boolean }) {
           pending={group.pending}
         >
           {group.items.map((item) => {
-            const state = failed && item.state === 'sending' ? 'failed' : item.state;
+            const state = offline && item.state === 'sending' ? 'held' : item.state;
             const shown = { ...item, state };
             return (
               <TaskRow
                 key={item.id}
                 title={item.title}
                 points={item.points}
-                status={state === 'failed' ? 'open' : state}
+                status={state}
                 check={kidCheck(shown)}
                 celebrate={item.celebrate}
                 message={item.rejectedReason}
-                error={state === 'failed' ? 'Couldn’t save — tap to try again.' : undefined}
               />
             );
           })}
@@ -153,12 +152,12 @@ export function KidLoading() {
   );
 }
 
-/** Offline: the last day it had, ticks wait, and a tap that failed offers to try again. */
+/** Offline: the last day it had, and a tick waits to be sent. */
 export function KidOffline() {
   return (
     <KidFrame>
-      <ConnectionBanner status="offline" lastUpdated="7:38 am" actions={<Button variant="secondary">Try again</Button>} />
-      <KidDay failed />
+      <ConnectionBanner status="offline" lastUpdated="7:38 am" />
+      <KidDay offline />
     </KidFrame>
   );
 }

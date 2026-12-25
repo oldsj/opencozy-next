@@ -5,6 +5,7 @@
 
 /* The strip above every screen; the wall (one screen, no scrolling) gives up its height. */
 .demo-strip { display: flex; height: 2.5rem; align-items: center; justify-content: space-between; gap: 1rem; padding-inline: 1rem; background: var(--foreground); color: var(--surface); font-size: var(--font-size-meta); }
+.demo-strip__actions { display: flex; gap: 1rem; }
 .demo-strip button { min-height: 2.5rem; font-weight: 700; text-decoration: underline; cursor: pointer; }
 @media (min-width: 761px) and (min-height: 901px) {
   :root[data-surface='kiosk'] .oc-app-frame { height: calc(100dvh - 2.5rem); min-height: 0; }

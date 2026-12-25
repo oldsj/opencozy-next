@@ -7,6 +7,8 @@ import { Button, ChoiceGroup, Notice, PageHeader, PointsBadge, pointsLabel, Rewa
 import { client, errorMessage, useAttempts, type Today } from '../api/client';
 import { screenTimeChanged } from '../api/native';
 import type { components } from '../api/schema.gen';
+import { useOffline } from '../offline/on-device';
+import { keep } from '../offline/saved';
 
 type Reward = components['schemas']['Reward'];
 
@@ -28,6 +30,7 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState<string | null>(null); // the sheet's own problem: try again
   const attempts = useAttempts('redeem');
+  const offline = useOffline();
   const rewards = useQuery({
     queryKey: rewardsKey,
     queryFn: async () => {
@@ -36,6 +39,7 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
       return data.rewards;
     },
     refetchInterval: 60_000,
+    ...keep,
   });
 
   const children = today?.children.map((c) => c.child) ?? [];
@@ -122,6 +126,7 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
         )
       )}
       {problem && <Notice tone="error">{problem}</Notice>}
+      {offline && !rewards.data && <p className="m-0 text-muted-foreground">Rewards show here once OpenCozy is back.</p>}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         {(rewards.data ?? []).map((reward) => (
           <RewardTile
@@ -149,7 +154,7 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
           <>
             <Button onClick={cancel}>Not now</Button>
             {short <= 0 && (
-              <Button variant="primary" disabled={busy} onClick={() => void ask()}>Ask for it</Button>
+              <Button variant="primary" disabled={busy || offline} onClick={() => void ask()}>{offline ? 'Can’t spend points offline' : 'Ask for it'}</Button>
             )}
           </>
         }
