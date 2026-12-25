@@ -15,6 +15,7 @@ pub enum Operation {
     UpdateAdult,
     RemoveAdult,
     Logout,
+    LogoutOthers,
     GetMe,
     GetCalendar,
     GetCalendarEvent,
@@ -163,6 +164,7 @@ impl Operation {
         Self::UpdateAdult,
         Self::RemoveAdult,
         Self::Logout,
+        Self::LogoutOthers,
         Self::GetMe,
         Self::GetCalendar,
         Self::GetCalendarEvent,
@@ -370,6 +372,19 @@ impl Operation {
                 recent_sign_in: false,
                 command: false,
                 recorded: false,
+                body_limit: 1,
+            },
+            Self::LogoutOthers => &Rule {
+                id: "logoutOthers",
+                method: "POST",
+                path: "/auth/logout-others",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
                 body_limit: 1,
             },
             Self::GetMe => &Rule {
@@ -2317,6 +2332,7 @@ pub enum AuthRead {
 #[derive(Clone, Debug, PartialEq)]
 pub enum AuthChange {
     Logout,
+    LogoutOthers,
 }
 
 /// `calendar`, GET.
@@ -2818,6 +2834,7 @@ pub fn read(
             adult_id: parameters.read("adultId")?,
         }),
         Operation::Logout => Request::AuthChange(AuthChange::Logout),
+        Operation::LogoutOthers => Request::AuthChange(AuthChange::LogoutOthers),
         Operation::GetMe => Request::AuthRead(AuthRead::GetMe),
         Operation::GetCalendar => Request::CalendarRead(CalendarRead::GetCalendar {
             query: from_query(query, &[("from", Written::Text), ("to", Written::Text)])?,

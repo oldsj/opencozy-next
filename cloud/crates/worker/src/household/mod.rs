@@ -118,6 +118,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
 fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
     match wanted {
         Wanted::AdultsChange(wanted) => adults::change(change, caller, wanted),
+        Wanted::AuthChange(wanted) => sessions::change_browsers(change, caller, wanted),
         Wanted::ChildrenChange(wanted) => people::change_children(change, caller, wanted),
         Wanted::ChoresChange(wanted) => chores::change(change, caller, wanted),
         Wanted::CredentialsChange(wanted) => keys::change(change, caller, wanted),

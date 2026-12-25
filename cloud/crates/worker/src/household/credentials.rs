@@ -334,6 +334,16 @@ pub fn close_pages(change: &Change, of: Uuid) -> Result<bool, Fault> {
     end(change, &pages)
 }
 
+/// Ends this parent's sessions in other browsers. The web view of a phone's app belongs to the phone.
+pub fn close_other_browsers(change: &Change, caller: &Caller) -> Result<bool, Fault> {
+    let others = change.rows(
+        "SELECT json_quote(id) AS json FROM credential
+         WHERE kind = 'adult' AND adult = ?1->>'adult' AND device IS NULL AND id <> ?1->>'id'",
+        json!({"adult": caller.adult, "id": caller.id}),
+    )?;
+    end(change, &others)
+}
+
 /// Whatever was opened by one of them goes with it, so nobody who removes one has to think of that.
 fn end(change: &Change, those: &[Uuid]) -> Result<bool, Fault> {
     #[derive(Deserialize)]
