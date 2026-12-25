@@ -24,9 +24,9 @@ import {
 } from '@app/design';
 
 import { $api, errorMessage, useAttempts } from '../api/client';
+import { useFamilyTime } from '../offline/clock';
 import { EditError } from './edit-error';
 import {
-  clockLabel,
   clockSkew,
   endReasonLabel,
   fromWeekdays,
@@ -76,6 +76,7 @@ export function useTurnOff() {
  * Open 1 hour, Not now. One tap answers; the first answer anywhere wins.
  */
 export function WhoIsWatching({ tv, kids }: { tv: TvState; kids: readonly TvChild[] }) {
+  const time = useFamilyTime();
   const queryClient = useQueryClient();
   // Answered here, on the TVs page or in the inbox: both show it.
   const refresh = () => Promise.all([queryClient.invalidateQueries(tvsKey), queryClient.invalidateQueries({ queryKey: ['get', '/inbox'] })]);
@@ -104,7 +105,7 @@ export function WhoIsWatching({ tv, kids }: { tv: TvState; kids: readonly TvChil
   const error = answer.error ?? open.error;
   return (
     <div className="grid gap-3">
-      <ChoiceGroup label={`Who’s watching ${tv.name}?`} busy={answer.isPending || open.isPending} onChoose={choose} choices={whoChoices(tv.id, kids, { open: true, notNow: true })} />
+      <ChoiceGroup label={`Who’s watching ${tv.name}?`} busy={answer.isPending || open.isPending} onChoose={choose} choices={whoChoices(tv.id, kids, time, { open: true, notNow: true })} />
       {error && <Notice tone="error">{errorMessage(error)}</Notice>}
     </div>
   );
@@ -112,6 +113,7 @@ export function WhoIsWatching({ tv, kids }: { tv: TvState; kids: readonly TvChil
 
 /** The TVs asking "Who's watching?" (the inbox's `tvs`), for its top. Nothing when none are. */
 export function TvsAsking({ list }: { list: TvList | undefined }) {
+  const time = useFamilyTime();
   const asking = list?.tvs.filter((t) => t.prompt) ?? [];
   if (!asking.length) return null;
   const kids = list?.children ?? [];
@@ -119,7 +121,7 @@ export function TvsAsking({ list }: { list: TvList | undefined }) {
     <Section title="Who’s watching?" count={asking.length} description="These TVs are on, and stay offline until you choose.">
       <List aria-label="TVs asking who’s watching">
         {asking.map((tv) => (
-          <ListRow key={tv.id} title={tvTitle(tv)} meta={tv.prompt ? `${promptSource(tv.prompt)} at ${clockLabel(tv.prompt.createdAt)}` : undefined}>
+          <ListRow key={tv.id} title={tvTitle(tv)} meta={tv.prompt ? `${promptSource(tv.prompt)} at ${time(tv.prompt.createdAt)}` : undefined}>
             <WhoIsWatching tv={tv} kids={kids} />
           </ListRow>
         ))}
@@ -164,6 +166,7 @@ const durations: { value: OpenDuration; label: string }[] = [
 // Manage: the household's TVs. Each row says what the TV is doing now and offers the one thing to
 // do about it; set-up (MACs, Home Assistant, open hours) is behind Edit.
 export function TvsPage() {
+  const time = useFamilyTime();
   const queryClient = useQueryClient();
   const { tvs, skew } = useTvs();
   const history = $api.useQuery('get', '/tvs/history', {}, { refetchInterval: 60_000 });
@@ -261,7 +264,7 @@ export function TvsPage() {
     if (tv.open && tv.openClosesAt) {
       const byParent = tv.openReason === 'parent';
       return {
-        meta: `Open until ${clockLabel(tv.openClosesAt)}${byParent ? '' : ' (open hours)'} · nobody is asked or charged`,
+        meta: `Open until ${time(tv.openClosesAt)}${byParent ? '' : ' (open hours)'} · nobody is asked or charged`,
         trailing: byParent ? (
           <>
             <Button disabled={busy} aria-label={`Keep ${tv.name} open 1 hour longer`} onClick={() => { const k = keyed(`extend:${tv.id}`); extend.mutate({ params: k.params, body: { tvIds: [tv.id] } }, k.settled); }}>
@@ -320,7 +323,7 @@ export function TvsPage() {
         <Section title="TV time" description="Earned with rewards, or given under Rewards.">
           <List aria-label="TV time">
             {kids.map((k) => (
-              <ListRow key={k.childId} title={k.name} meta={k.hours && !k.hours.open && k.hours.opensAt ? `Screen time starts at ${clockLabel(k.hours.opensAt)}` : undefined}
+              <ListRow key={k.childId} title={k.name} meta={k.hours && !k.hours.open && k.hours.opensAt ? `Screen time starts at ${time(k.hours.opensAt)}` : undefined}
                 trailing={<Tag tone={k.tvSecondsRemaining > 0 ? 'info' : 'neutral'}>{minutesLabel(k.tvSecondsRemaining)}</Tag>} />
             ))}
           </List>
@@ -335,7 +338,7 @@ export function TvsPage() {
                 key={s.id}
                 muted={s.endedAt !== null}
                 title={`${watcherLabel(s)} on ${s.tvName}`}
-                meta={`${clockLabel(s.startedAt)}${s.endedAt ? `–${clockLabel(s.endedAt)}` : ''} · ${s.watcher === 'child' ? `${minutesLabel(s.watchedSeconds)} · ` : ''}${endReasonLabel(s.endReason)}`}
+                meta={`${time(s.startedAt)}${s.endedAt ? `–${time(s.endedAt)}` : ''} · ${s.watcher === 'child' ? `${minutesLabel(s.watchedSeconds)} · ` : ''}${endReasonLabel(s.endReason)}`}
               />
             ))}
           </List>

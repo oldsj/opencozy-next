@@ -5,9 +5,10 @@ import { Button, Countdown, EmptyState, List, ListRow, Notice, PageHeader, Point
 
 import { $api, errorMessage, type Child, type Me } from '../api/client';
 import { RouterButtonLink } from '../link';
+import { useFamilyTime } from '../offline/clock';
 import { useWaiting } from '../shell';
 import { minutesLabel as screenMinutes, screenState, useServerNow } from './screen-time-logic';
-import { clockLabel, minutesLabel, secondsUntil, tvTitle, useTicking, watcherLabel, type TvState } from './tv';
+import { minutesLabel, secondsUntil, tvTitle, useTicking, watcherLabel, type TvState } from './tv';
 import { useTurnOff, useTvs } from './tvs';
 
 const longDate = (at: Date, timeZone: string) => new Intl.DateTimeFormat(undefined, { timeZone, weekday: 'long', month: 'long', day: 'numeric' }).format(at);
@@ -178,6 +179,7 @@ function Watching({ tv, skew, busy, onTurnOff }: { tv: TvState; skew: number; bu
 }
 
 function TvNow({ tv }: { tv: TvState }) {
+  const time = useFamilyTime();
   let tag;
   let meta: string;
   if (tv.prompt) {
@@ -185,7 +187,7 @@ function TvNow({ tv }: { tv: TvState }) {
     meta = 'Offline until you choose, in the inbox';
   } else if (tv.open && tv.openClosesAt) {
     tag = <Tag tone="info">Open</Tag>;
-    meta = `Open until ${clockLabel(tv.openClosesAt)}${tv.openReason === 'parent' ? '' : ' (open hours)'}`;
+    meta = `Open until ${time(tv.openClosesAt)}${tv.openReason === 'parent' ? '' : ' (open hours)'}`;
   } else {
     tag = <Tag>Offline</Tag>;
     meta = tv.power === 'on' ? 'On, offline' : 'Offline until someone is watching';
