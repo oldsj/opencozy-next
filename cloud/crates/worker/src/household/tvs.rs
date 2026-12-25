@@ -112,6 +112,9 @@ pub const STEPS: &[&str] = &["
         one INTEGER PRIMARY KEY CHECK (one = 1), -- there is at most one row
         asked INTEGER NOT NULL -- when the house last asked which TVs may be on
     ) STRICT;
+", "
+    -- Whether the parents have heard that it is silent.
+    ALTER TABLE house ADD COLUMN told INTEGER NOT NULL DEFAULT 0 CHECK (told IN (0, 1));
 "];
 
 /// A TV as it is stored.
