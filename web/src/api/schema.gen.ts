@@ -294,8 +294,8 @@ export interface paths {
         };
         /**
          * What this wall display may show
-         * @description Its scopes, so the board offers only what it can load, and the cards of the view a parent chose
-         *     for it. Cards outside its scopes are left out. Ask again on the live topic `views`.
+         * @description Whose wall it is, its scopes, so the board offers only what it can load, and the cards of the
+         *     view a parent chose for it. Cards outside its scopes are left out. Ask again on the live topic `views`.
          */
         get: operations["getDisplaySession"];
         put?: never;
@@ -1552,8 +1552,9 @@ export interface paths {
          * Follow a calendar by its link (ICS or webcal)
          * @description The link is stored encrypted and never shown back. The first refresh runs within a minute;
          *     until then the calendar has no `lastSyncAt`. 409 `calendar_exists` when the household
-         *     already follows that link; 422 `invalid_link`, or `not_configured` when the server has no
-         *     secret keys (OPENCOZY_SECRET_KEYS); 422 `too_many_calendars` past 50.
+         *     already follows that link; 422 `invalid_link` for anything but https (webcal counts as https) at a
+         *     public name on its usual port; 422 `too_many_calendars` past 50; 429 `too_many_requests` when
+         *     many were added within an hour; 503 `not_set_up` when the server has no key to encrypt with.
          */
         post: operations["addCalendarLink"];
         delete?: never;
@@ -1824,7 +1825,7 @@ export interface paths {
          *
          *     Only a calendar added with addHouseCalendar can be written: any other `calendar` is 404
          *     `unknown_calendar`, the same whether or not it exists. 422 `invalid_span` when `from` is before
-         *     yesterday, `to` isn't after `from`, or it is more than 42 days; 422 `invalid_event` for an event
+         *     yesterday, `to` isn't after `from` or is more than 92 days from today, or it is more than 42 days; 422 `invalid_event` for an event
          *     that doesn't touch the span, ends before it starts, or has the uid and start of another. Send a
          *     new UUID as the Idempotency-Key each time.
          */
@@ -2436,6 +2437,7 @@ export interface components {
             size: components["schemas"]["CardSize"];
         };
         DisplaySession: {
+            household: components["schemas"]["Household"];
             scopes: components["schemas"]["DisplayScope"][];
             /** @description The cards of its view, from top to bottom. Missing for the standard wall. */
             cards?: components["schemas"]["ViewCard"][];
@@ -3279,7 +3281,7 @@ export interface components {
         CalendarName: string;
         NewCalendarLink: {
             name: components["schemas"]["CalendarName"];
-            /** @description https, http or webcal */
+            /** @description https or webcal */
             url: string;
             color: components["schemas"]["ProfileColor"];
             showOnDisplay: boolean;
@@ -4479,7 +4481,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description This display's scopes and view */
+            /** @description This display's household, scopes and view */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7382,8 +7384,12 @@ export interface operations {
     getCalendar: {
         parameters: {
             query: {
+                /** @example 2026-12-24 */
                 from: string;
-                /** @description Exclusive */
+                /**
+                 * @description Exclusive
+                 * @example 2026-12-31
+                 */
                 to: string;
             };
             header?: never;
@@ -7601,6 +7607,7 @@ export interface operations {
     removeCalendar: {
         parameters: {
             query: {
+                /** @example 1 */
                 expectedVersion: number;
             };
             header: {

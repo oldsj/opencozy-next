@@ -129,6 +129,7 @@ pub fn bad_code() -> Fault {
     sign_in_first()
 }
 
+/// Ends what this door opens in a browser: a parent's session, or the wall.
 /// In the app's web view this signs the phone out too. Otherwise the app would sign it in again at once.
 pub fn sign_out(change: &Change, door: &str) -> Result<Answer, Fault> {
     let phone: Option<Uuid> = change.one(
@@ -137,7 +138,7 @@ pub fn sign_out(change: &Change, door: &str) -> Result<Answer, Fault> {
         json!({"door": door}),
     )?;
     let of = phone.map_or_else(|| door.to_owned(), |phone| phone.to_string());
-    credentials::remove(change, &[Kind::Adult, Kind::Phone], &of)?;
+    credentials::remove(change, &[Kind::Adult, Kind::Phone, Kind::Display], &of)?;
     nothing()
 }
 

@@ -45,4 +45,25 @@ test("blocked websites are tidied, never on both lists, and the house can read t
   }
   refused(await save(["blocks.example.test"], ["BLOCKS.example.test"]), 422, "on_both_lists");
   assert.deepEqual((await router.get("/household/web-filter")).body, saved, "a refused list changes nothing");
+  const [robin] = home.children;
+  const ipad = await home.as("device", { children: [robin] });
+  assert.deepEqual((await ipad.get(`/children/${robin}/screen-time`)).body.webFilter, saved);
+});
+
+test("the house lets a child's games through only while their iPad time runs", async () => {
+  const home = await world.family({ name: "Maple House", adults: [["Olive", "games@example.test"]], children: ["Robin", "Wren"] });
+  const [robin, wren] = home.children;
+  const parent = await home.as("adult");
+  const [all, onlyWren] = await Promise.all([undefined, [wren]].map((children) => home.as("service", { scopes: ["games:gate"], children })));
+  const through = async (router) => (await router.get("/games/allowances")).body.allowances;
+  const time = (what, body) => parent.post(`/children/${robin}/screen-time/${what}`, body);
+  await time("grant", { minutes: 30, startNow: false });
+  assert.deepEqual(await through(all), [], "it is only banked");
+  await time("spend", { minutes: 10 });
+  assert.deepEqual(await through(all), [{ childId: robin, secondsRemaining: 300 }]);
+  assert.deepEqual(await through(onlyWren), []);
+  await home.pass(500);
+  assert.ok((await through(all))[0].secondsRemaining <= 100);
+  await time("end", { scope: "now", refund: false });
+  assert.deepEqual(await through(all), []);
 });

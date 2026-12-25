@@ -3,6 +3,7 @@
 mod adults;
 mod backup;
 mod bank;
+mod calendar;
 mod chores;
 mod commands;
 mod credentials;
@@ -65,6 +66,7 @@ use worker::{
 const AREAS: &[Area] = &[
     ("backup", backup::STEPS),
     ("bank", bank::STEPS),
+    ("calendar", calendar::STEPS),
     ("chores", chores::STEPS),
     ("commands", commands::STEPS),
     ("credentials", credentials::STEPS),
@@ -92,6 +94,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
     match wanted {
         Wanted::AdultsRead(wanted) => adults::read(look, caller, wanted),
         Wanted::AuthRead(wanted) => people::read_me(look, caller, wanted),
+        Wanted::CalendarRead(wanted) => calendar::read(look, caller, wanted),
         Wanted::ChildrenRead(wanted) => people::read_children(look, caller, wanted),
         Wanted::ChoresRead(wanted) => chores::read(look, caller, wanted),
         Wanted::CredentialsRead(wanted) => keys::read(look, caller, wanted),
@@ -118,6 +121,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
 fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
     match wanted {
         Wanted::AdultsChange(wanted) => adults::change(change, caller, wanted),
+        Wanted::CalendarChange(wanted) => calendar::change(change, caller, wanted),
         Wanted::ChildrenChange(wanted) => people::change_children(change, caller, wanted),
         Wanted::ChoresChange(wanted) => chores::change(change, caller, wanted),
         Wanted::CredentialsChange(wanted) => keys::change(change, caller, wanted),
@@ -143,25 +147,14 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
 /// line out. The list is empty at the end of step 9 of the plan.
 pub const NOT_READY: &[Operation] = &[
     // calendar
-    Operation::GetCalendar,
-    Operation::GetCalendarEvent,
-    Operation::AssignEventChildren,
-    Operation::ListCalendars,
-    Operation::AddCalendarLink,
-    Operation::UpdateCalendar,
-    Operation::RemoveCalendar,
     Operation::ConnectGoogle,
     Operation::GoogleCallback,
     Operation::ListGoogleConnections,
     Operation::DisconnectGoogle,
     Operation::ListGoogleCalendars,
     Operation::FollowGoogleCalendar,
-    Operation::AddHouseCalendar,
-    Operation::ReplaceHouseEvents,
     // mcp
     Operation::CallMcp,
-    // screentime
-    Operation::GetGamesAllowances,
 ];
 
 /// Everything that the Worker asks of a household.

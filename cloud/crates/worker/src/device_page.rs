@@ -17,7 +17,7 @@ pub async fn enter(
         return Ok((answer.empty(), Some("link_expired")));
     };
     // From now on this is the child's browser: neither a parent nor a wall is signed in here.
-    let _ = front::sign_out(request, env).await; // without its cookie it opens nothing
+    let _ = front::sign_out(request, env, door::SESSION).await; // without its cookie it opens nothing
     let answer = answer.with_header("Location", "/kid")?.empty();
     for cookie in [
         door::set_cookie(door::DEVICE, &page, household::devices::PAGE_S),

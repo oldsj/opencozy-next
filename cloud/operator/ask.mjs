@@ -98,12 +98,17 @@ function read(text) {
 }
 
 /** Real names are in there, so it can't lie where somebody could commit it. */
-async function privately(path) {
-  const file = await realpath(path);
-  let git = !relative(await realpath(here("../..")), file).startsWith("..");
-  for (let folder = dirname(file); !git && folder !== dirname(folder); folder = dirname(folder)) git = existsSync(join(folder, ".git"));
-  if (git) throw new Error("that file is in a Git repository. Put it somewhere else.");
-  return readFile(file, "utf8");
+export async function privately(path) {
+  return readFile(await outside(path), "utf8");
+}
+
+/** Where this really is, if that isn't in a Git repository. */
+export async function outside(path) {
+  const place = await realpath(path);
+  let git = !relative(await realpath(here("../..")), place).startsWith("..");
+  for (let folder = place; !git && folder !== dirname(folder); folder = dirname(folder)) git = existsSync(join(folder, ".git"));
+  if (git) throw new Error("that is in a Git repository. Put it somewhere else.");
+  return place;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
