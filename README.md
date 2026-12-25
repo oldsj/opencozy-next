@@ -1,10 +1,21 @@
 # opencozy-next
 
-A rewrite of OpenCozy, a family dashboard, in React and Rust on Cloudflare. Work in progress: it does
-not replace the current app yet. The plan is [docs/cloudflare-plan.md](docs/cloudflare-plan.md).
+A rewrite of OpenCozy, a family dashboard, in React and Rust on Cloudflare. It runs locally, and doesn't
+replace the current app yet. The plan is [docs/cloudflare-plan.md](docs/cloudflare-plan.md).
 
-**The Go server described below is frozen.** It never ran for anyone and stays as the reference for
-behavior until the Rust server in `cloud/` replaces it. The web app no longer signs in to it.
+## Try it
+
+```bash
+make dev
+```
+
+This starts the web app and the Rust server with two made-up families. Open http://localhost:5173/signin
+(not in Safari) and choose who you are: a parent, the wall or a child. It needs Node 24 and
+[rustup](https://rustup.rs), and fetches the rest itself, which takes a few minutes the first time. Stop it
+with Ctrl-C. More about the server: [cloud/README.md](cloud/README.md).
+
+**The Go server is frozen, and everything below describes it.** It never ran for anyone and stays as the
+reference for behavior until the Rust server in `cloud/` replaces it. The web app no longer signs in to it.
 
 ## Stack
 
@@ -31,7 +42,7 @@ endpoint end to end, is in [AGENTS.md](AGENTS.md).
 
 ## Develop
 
-Needs Go, Node 26 with pnpm, Docker, and for `make chart` Helm and kubeconform.
+The web app and the Go server need Go, Node 26 with pnpm, Docker, and for `make chart` Helm and kubeconform.
 
 ```bash
 make setup   # once
