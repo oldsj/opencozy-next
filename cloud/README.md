@@ -62,10 +62,12 @@ example. The shared files get one line each, in alphabetical order.
 7. **Notifications.** `push::parents(change, What::…)` tells the parents, `push::device(change, id)` wakes a child's
    device. Both only write a job. An `Asked` is sent only while its item is in the inbox. When one leaves it other than
    by a parent's answer, say `Answered`. `local/outside/apple.mjs` stands in for Apple in tests and keeps what was sent.
-8. **Tests.** A file in `local/things/` that makes one of each of your things and says what a good request looks like.
+8. **Export.** A parent can download everything: a list in `export.rs` with your columns, or a line in
+   `test/export.test.mjs` with the reason why one stays out.
+9. **Tests.** A file in `local/things/` that makes one of each of your things and says what a good request looks like.
    With it `test/access.test.mjs` asks each of your operations as everybody, from both families. Then
    `test/<area>.test.mjs` for what must hold: money, points, safety, time. `home.pass(seconds)` moves a family's clock.
-8. **`make dev`.** What each made-up family should have to look at goes into `dev` in the same file in `local/things/`. A
+10. **`make dev`.** What each made-up family should have to look at goes into `dev` in the same file in `local/things/`. A
    service that the Worker asks outside is played by a file in `local/outside/`, with its `address` and `answer(request)`;
    nothing else is reached, from the tests either. Both folders are read whole, so there is no list to add to.
 

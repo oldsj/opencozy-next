@@ -79,6 +79,26 @@ export interface paths {
         patch: operations["updateHousehold"];
         trace?: never;
     };
+    "/household/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything the household has, in one file to keep
+         * @description JSON that a person can read: the parents, the devices and sessions, rewards, views and tiles, and for each child the chores, what was done, every point, what was asked for and the banked time. It is made for reading and not for programs, so names in it can change. It holds no key, token or hash. Needs a sign-in in the last 10 minutes.
+         */
+        get: operations["exportHousehold"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/adults": {
         parameters: {
             query?: never;
@@ -3917,6 +3937,31 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    exportHousehold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Error"];
+        };
+    };
     listAdults: {
         parameters: {
             query?: never;
@@ -3948,7 +3993,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -3989,7 +4035,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4033,7 +4080,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };

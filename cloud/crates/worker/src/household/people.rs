@@ -1,7 +1,7 @@
 //! The family: the household itself and its children. `adults.rs` has what is done with the parents.
 use super::{
     credentials::Caller,
-    inbox,
+    export, inbox,
     live::Topic,
     push::{self, What},
     work::{Change, Look},
@@ -150,6 +150,7 @@ pub fn household(look: &Look) -> Result<Household, Fault> {
 
 pub fn read_household(look: &Look, _: &Caller, wanted: HouseholdRead) -> Result<Answer, Fault> {
     match wanted {
+        HouseholdRead::ExportHousehold => export::everything(look),
         HouseholdRead::GetHousehold => ok(&household(look)?),
         HouseholdRead::GetStarted => Err(not_found()), // the Worker answers it: `front.rs`
     }
