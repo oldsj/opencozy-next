@@ -5,7 +5,7 @@ use crate::{
     directory, door,
     fault::Fault,
     household::{self, sessions::Gives},
-    objects,
+    limit, objects,
 };
 use worker::{Env, Request, Response, ResponseBuilder, Url};
 
@@ -22,7 +22,7 @@ enum No {
 
 impl From<Fault> for No {
     fn from(_: Fault) -> Self {
-        Self::Proof // it has been logged
+        Self::Proof // too many tries, or ours and logged
     }
 }
 
@@ -78,6 +78,7 @@ pub async fn enter(
 
 /// The new session or code.
 async fn let_in(request: &Request, env: &Env, gives: Gives) -> Result<String, No> {
+    limit::tries(request, env).await?;
     if door::has_cookie(request, door::DEVICE)? {
         return Err(No::KidDevice);
     }

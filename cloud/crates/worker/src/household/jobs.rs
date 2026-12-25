@@ -1,7 +1,8 @@
 //! What a household does by itself at a certain time. It has one alarm, set to the job that is due
 //! next, and sleeps until then.
 use super::{
-    Household, backup, commands, credentials, push, restore, sessions,
+    Household, backup, commands, credentials, devices, push, restore, screen_time, sessions, tvs,
+    wakes,
     work::{Change, Look},
 };
 use crate::fault::Fault;
@@ -37,8 +38,11 @@ pub const STEPS: &[&str] = &["
 pub enum Kind {
     Backup,
     CleanUp,
+    DeviceSilent,
+    EndTvTime,
     SendDoors,
     SendPush,
+    WakeIpads,
 }
 
 /// Does a job. One that changes something does it in `household.change`. One that asks the outside
@@ -48,8 +52,13 @@ async fn run(household: &Household, kind: Kind, key: &str) -> Result<(), Fault> 
     match kind {
         Kind::Backup => backup::nightly(household).await,
         Kind::CleanUp => household.change(&household.now()?, clean_up),
+        Kind::DeviceSilent => {
+            household.change(&household.now()?, |change| devices::silent(change, key))
+        }
+        Kind::EndTvTime => household.change(&household.now()?, tvs::settle),
         Kind::SendDoors => credentials::send_doors(household).await,
         Kind::SendPush => push::send(household, key).await,
+        Kind::WakeIpads => household.change(&household.now()?, |change| wakes::again(change, key)),
     }
 }
 
@@ -140,6 +149,9 @@ pub fn clean_up_daily(change: &Change) -> Result<(), Fault> {
 fn clean_up(change: &Change) -> Result<(), Fault> {
     commands::clean(change)?;
     credentials::clean(change)?;
+    devices::clean(change)?;
+    screen_time::clean(change)?;
     sessions::clean(change)?;
+    tvs::clean(change)?;
     change.later(Kind::CleanUp, "", change.now.at + DAY_S)
 }

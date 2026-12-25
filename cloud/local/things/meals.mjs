@@ -14,8 +14,8 @@ export const bodies = {
   updateRecipe: (_, body) => ({ ...body, expectedVersion: 1 }),
 };
 
-/** It names something that belongs to no child, so whoever may act for only one of them gets it too. */
-export const forEveryChild = ["getRecipe"];
+/** The names of what belongs to no child. */
+export const common = ["recipeId"];
 
 /** A week of meals for one of the families. */
 export async function dev({ home, adult }) {

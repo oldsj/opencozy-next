@@ -25,6 +25,7 @@ import {
 import { Button, ManageNav, ManageShell, Notice, type ManageNavGroup, type ManageNavItem } from '@app/design';
 
 import { $api, errorMessage, meQuery, type Me } from './api/client';
+import { FamilyZone } from './offline/clock';
 import { TV_REFRESH_MS } from './routes/tv';
 
 type Item = Omit<ManageNavItem, 'current'> & {
@@ -64,6 +65,7 @@ const groups: readonly { label: string; items: readonly Item[] }[] = [
       { href: '/displays', label: 'Displays', icon: MonitorSmartphone, also: [/^\/views$/] },
       { href: '/devices', label: 'Devices', icon: Smartphone },
       { href: '/connections', label: 'Connections', icon: Plug },
+      { href: '/parents', label: 'Parents', icon: UserRound },
       { href: '/household', label: 'Household', icon: Settings },
     ],
   },
@@ -110,7 +112,9 @@ export function AdultShell({ me }: { me: Me }) {
         />
       }
     >
-      <Outlet />
+      <FamilyZone value={me.household.timeZone}>
+        <Outlet />
+      </FamilyZone>
     </ManageShell>
   );
 }

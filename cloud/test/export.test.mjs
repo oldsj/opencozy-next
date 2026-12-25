@@ -1,0 +1,74 @@
+// The export: a parent gets everything, and the file opens no door. When this names a column of yours, put it
+// into a list in crates/worker/src/household/export.rs, or in here with the reason why nobody needs it.
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { after, test } from "node:test";
+import { start } from "../local/world.mjs";
+
+const world = await start();
+after(() => world.close());
+
+/** Tables and columns that aren't in the file. Every `id` and `version` is left out: they only hold the rest together. */
+const LEFT_OUT = {
+  backup: "how the backups are doing",
+  clock: "only for tests",
+  code: "a sign-in that is over in two minutes",
+  command: "answers to requests, thrown away after a week",
+  "credential.device": "an ID",
+  "credential.door": "a hash of what opens the door",
+  "credential.public_key": "a device's key",
+  door_change: "what the Directory hasn't heard yet",
+  "entry.number": "the order of the list",
+  "entry.source": "an ID",
+  "entry.undoes": "an ID",
+  "finish.child": "the child it is listed with",
+  job: "what is to be done next",
+  link: "opens a device's page once, within minutes",
+  nonce: "signatures that were used",
+  "occurrence.finish": "an ID",
+  pairing: "a device that is being paired, over in minutes",
+  push_address: "where Apple finds a phone",
+  push_proof: "what shows Apple that it is us",
+  "redemption.reward": "an ID",
+  step: "the versions of the tables",
+  wall_network: "a hash of where a wall was",
+};
+
+const source = readFileSync(new URL("../crates/worker/src/household/export.rs", import.meta.url), "utf8");
+const folder = new URL("../local/things/", import.meta.url);
+const areas = await Promise.all(readdirSync(folder).map((file) => import(new URL(file, folder))));
+
+test("a parent can take everything along, but no key", async () => {
+  const home = await world.family({ name: 'Maple "House" 🍁', adults: [["Olive", "olive@example.test"]], children: ["Robin", "Wren"] });
+  const [childId] = home.children;
+  const [adult, display] = await Promise.all([home.as("adult"), home.as("display", { scopes: ["today", "chores:complete", "points:read"] })]);
+  for (const area of areas) await area.make({ home, adult, display, childId });
+  await adult.post(`/children/${childId}/points`, { points: 5, reason: "Found\n\"the\" cat" });
+  const { id: rewardId } = await adult.made("/rewards", { title: "30 minutes of iPad", cost: 5, kind: "screen_time", minutes: 30 });
+  await adult.made(`/children/${childId}/redemptions`, { rewardId });
+  await home.rows(`INSERT INTO hours VALUES ('${childId}', '15:00', '19:00', '09:00', '20:00')`);
+
+  const { status, body, text } = await adult.get("/household/export");
+  assert.equal(status, 200);
+  assert.equal(body.household.name, 'Maple "House" 🍁');
+  assert.deepEqual(body.children.map(({ name }) => name), ["Robin", "Wren"]);
+  const [robin, wren] = body.children;
+  const { body: history } = await adult.get(`/children/${childId}/history`);
+  assert.ok(history.balance > 0);
+  assert.equal(robin.points, history.balance);
+  assert.equal(robin.pointsHistory.reduce((sum, { points }) => sum + points, 0), history.balance);
+  assert.deepEqual([wren.points, wren.pointsHistory], [0, []]);
+  assert.deepEqual(robin.bankedTime.map(({ target, boughtWith, seconds, secondsLeft }) => [target, boughtWith, seconds, secondsLeft]), [["ipad", "30 minutes of iPad", 1800, 1800]]);
+  assert.deepEqual([robin.allowedHours, wren.allowedHours], [{ schoolNights: ["15:00", "19:00"], weekends: ["09:00", "20:00"] }, undefined]);
+  for (const secret of await home.rows("SELECT json_quote(door) AS json FROM credential")) assert.ok(!text.includes(secret));
+
+  const tables = await home.rows("SELECT json_quote(name) AS json FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name <> 'sqlite_sequence'");
+  const forgotten = [];
+  for (const table of tables.filter((table) => !LEFT_OUT[table])) {
+    for (const column of await home.rows(`SELECT json_quote(name) AS json FROM pragma_table_info('${table}')`)) {
+      const name = `${table}.${column}`;
+      if (!["id", "version", "one"].includes(column) && !LEFT_OUT[name] && !new RegExp(`\\b${name}\\b`).test(source)) forgotten.push(name);
+    }
+  }
+  assert.deepEqual(forgotten, []);
+});

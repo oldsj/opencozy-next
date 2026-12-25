@@ -20,7 +20,7 @@ import {
 import type { TaskRowCheck } from '@app/design';
 
 import { client, type Child, type TodayGroup, type TodayItem } from '../api/client';
-import { dayIn, useNow } from '../offline/clock';
+import { dayIn, timeIn, useNow } from '../offline/clock';
 import { DeviceNotices, NoListYet } from '../offline/notices';
 import { useDevice, usePoll } from '../offline/on-device';
 import { keep } from '../offline/saved';
@@ -40,8 +40,8 @@ function checkFor(item: TodayItem, tick: 'sending' | 'held' | undefined, onClick
 
 function clock(at: Date, timeZone: string) {
   return {
-    time: new Intl.DateTimeFormat(undefined, { timeZone, hour: 'numeric', minute: '2-digit' }).format(at),
-    date: new Intl.DateTimeFormat(undefined, { timeZone, weekday: 'long', month: 'long', day: 'numeric' }).format(at),
+    time: timeIn(timeZone, at),
+    date: timeIn(timeZone, at, { weekday: 'long', month: 'long', day: 'numeric' }),
   };
 }
 

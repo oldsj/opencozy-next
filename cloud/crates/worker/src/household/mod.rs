@@ -1,11 +1,15 @@
 //! One family: everything it has, in one database that only this object opens. It decides who may do
 //! what, and one call runs at a time. `cloud/README.md` says how to add an area.
+mod adults;
 mod backup;
 mod bank;
 mod chores;
 mod commands;
 mod credentials;
+pub mod devices;
 pub mod displays;
+mod export;
+mod house;
 mod inbox;
 mod jobs;
 mod keys;
@@ -14,15 +18,19 @@ mod live;
 #[cfg(feature = "local")]
 mod local;
 mod meals;
+mod operator;
 mod people;
 mod points;
 mod push;
 mod restore;
 mod rewards;
+mod screen_time;
 pub mod sessions;
 mod tiles;
 mod today;
+mod tvs;
 mod views;
+mod wakes;
 mod work;
 
 use crate::{
@@ -36,8 +44,9 @@ use crate::{
 };
 use api::{
     Found, Invalid, Operation, Parameters,
-    access::{Refused, Rule},
-    requests::{DevicesChange, Request as Wanted},
+    access::{Kind, Refused, Rule},
+    requests::{Request as Wanted, TvsRead},
+    types::DevicePairRequest,
 };
 use credentials::Caller;
 pub use restore::moved;
@@ -57,6 +66,7 @@ const AREAS: &[Area] = &[
     ("chores", chores::STEPS),
     ("commands", commands::STEPS),
     ("credentials", credentials::STEPS),
+    ("devices", devices::STEPS),
     ("displays", displays::STEPS),
     ("jobs", jobs::STEPS),
     ("learning", learning::STEPS),
@@ -67,18 +77,22 @@ const AREAS: &[Area] = &[
     ("points", points::STEPS),
     ("push", push::STEPS),
     ("rewards", rewards::STEPS),
+    ("screen_time", screen_time::STEPS),
     ("sessions", sessions::STEPS),
     ("tiles", tiles::STEPS),
+    ("tvs", tvs::STEPS),
     ("views", views::STEPS),
 ];
 
 /// Answers a GET. One line per tag of the contract.
 fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
     match wanted {
+        Wanted::AdultsRead(wanted) => adults::read(look, caller, wanted),
         Wanted::AuthRead(wanted) => people::read_me(look, caller, wanted),
         Wanted::ChildrenRead(wanted) => people::read_children(look, caller, wanted),
         Wanted::ChoresRead(wanted) => chores::read(look, caller, wanted),
         Wanted::CredentialsRead(wanted) => keys::read(look, caller, wanted),
+        Wanted::DevicesRead(wanted) => devices::read(look, caller, wanted),
         Wanted::DisplaysRead(wanted) => displays::read(look, caller, wanted),
         Wanted::HouseholdRead(wanted) => people::read_household(look, caller, wanted),
         Wanted::InboxRead(wanted) => inbox::read(look, caller, wanted),
@@ -88,8 +102,10 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
         Wanted::PhonesRead(wanted) => sessions::read(look, caller, wanted),
         Wanted::PointsRead(wanted) => points::read(look, caller, wanted),
         Wanted::RewardsRead(wanted) => rewards::read(look, caller, wanted),
+        Wanted::ScreentimeRead(wanted) => screen_time::read(look, caller, wanted),
         Wanted::TilesRead(wanted) => tiles::read(look, caller, wanted),
         Wanted::TodayRead(wanted) => today::read(look, caller, wanted),
+        Wanted::TvsRead(wanted) => tvs::read(look, caller, wanted),
         Wanted::ViewsRead(wanted) => views::read(look, caller, wanted),
         _ => not_ready(),
     }
@@ -98,15 +114,11 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
 /// Does everything else. One line per tag of the contract.
 fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
     match wanted {
+        Wanted::AdultsChange(wanted) => adults::change(change, caller, wanted),
         Wanted::ChildrenChange(wanted) => people::change_children(change, caller, wanted),
         Wanted::ChoresChange(wanted) => chores::change(change, caller, wanted),
         Wanted::CredentialsChange(wanted) => keys::change(change, caller, wanted),
-        Wanted::DevicesChange(DevicesChange::RegisterDevicePush { body }) => {
-            push::register(change, caller, &body)
-        }
-        Wanted::DevicesChange(DevicesChange::UnregisterDevicePush) => {
-            push::unregister(change, caller)
-        }
+        Wanted::DevicesChange(wanted) => devices::change(change, caller, wanted),
         Wanted::DisplaysChange(wanted) => displays::change(change, caller, wanted),
         Wanted::HouseholdChange(wanted) => people::change_household(change, caller, wanted),
         Wanted::InboxChange(wanted) => inbox::change(change, caller, wanted),
@@ -115,8 +127,10 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
         Wanted::PhonesChange(wanted) => sessions::change(change, caller, wanted),
         Wanted::PointsChange(wanted) => points::change(change, caller, wanted),
         Wanted::RewardsChange(wanted) => rewards::change(change, caller, wanted),
+        Wanted::ScreentimeChange(wanted) => screen_time::change(change, caller, wanted),
         Wanted::TilesChange(wanted) => tiles::change(change, caller, wanted),
         Wanted::TodayChange(wanted) => today::change(change, caller, wanted),
+        Wanted::TvsChange(wanted) => tvs::change(change, caller, wanted),
         Wanted::ViewsChange(wanted) => views::change(change, caller, wanted),
         _ => not_ready(),
     }
@@ -141,54 +155,12 @@ pub const NOT_READY: &[Operation] = &[
     Operation::FollowGoogleCalendar,
     Operation::AddHouseCalendar,
     Operation::ReplaceHouseEvents,
-    // devices
-    Operation::ListDevices,
-    Operation::CreateDevicePairing,
-    Operation::SetLockMessage,
-    Operation::UpdateDevice,
-    Operation::RevokeDevice,
-    Operation::GetDevice,
-    Operation::PairDevice,
-    Operation::CreateDeviceWebSession,
-    Operation::GetDeviceWebSession,
     // mcp
     Operation::CallMcp,
-    // phones
-    Operation::CreatePhoneWebSession,
     // screentime
-    Operation::GetScreenTime,
-    Operation::SpendScreenTime,
-    Operation::GrantScreenTime,
-    Operation::EndScreenTime,
-    Operation::ForfeitScreenTimeCredit,
-    Operation::SetAllowedHours,
-    Operation::AskForTime,
-    Operation::RecordScreenTimeEvents,
-    Operation::ConfirmScreenTimeLocked,
     Operation::GetWebFilter,
     Operation::SetWebFilter,
     Operation::GetGamesAllowances,
-    // tvs
-    Operation::ListTvs,
-    Operation::CreateTv,
-    Operation::DisplayTvs,
-    Operation::TvHistory,
-    Operation::OpenTvs,
-    Operation::ExtendTvs,
-    Operation::CloseTvs,
-    Operation::UpdateTv,
-    Operation::RemoveTv,
-    Operation::StartTvSession,
-    Operation::EndTvSession,
-    Operation::AskForTv,
-    Operation::DoneWatching,
-    Operation::AnswerTvPrompt,
-    Operation::ChildTv,
-    Operation::ForfeitTvCredit,
-    Operation::WatchTv,
-    Operation::TvAllowances,
-    Operation::ReportTvAttempts,
-    Operation::ReportTvPower,
 ];
 
 /// Everything that the Worker asks of a household.
@@ -209,12 +181,18 @@ pub enum Call {
         challenge: String,
         name: String,
     },
+    /// A child's new device has an offer to be paired: `Answer`.
+    Pair(DevicePairRequest),
+    /// A device's link to its child's page: the token of that page, or nothing if the link is over.
+    OpenPage(String),
     /// A wall waits behind this door: `Answer` once it is one of the family's.
     Claim(String),
     /// The session behind this door ends: `Answer`.
     SignOut(String),
-    /// What only the operator asks, or another object of this family: `Answer`.
-    Operator(restore::Call),
+    /// What only the operator asks: `Answer`.
+    Operator(operator::Call),
+    /// Another object of this family takes this one's place: `Answer`. The operator can't ask it.
+    Rest,
     #[cfg(feature = "local")]
     Local(local::Call),
 }
@@ -262,7 +240,10 @@ impl DurableObject for Household {
             Err(fault) => return objects::answer::<()>(Err(fault)),
         };
         match call {
-            Call::Operator(call) => objects::answer(Ok(restore::answer(self, call).await)),
+            Call::Operator(call) => objects::answer(Ok(operator::answer(self, call).await)),
+            Call::Rest => {
+                objects::answer(Ok(restore::rest(self).await.unwrap_or_else(Answer::from)))
+            }
             #[cfg(feature = "local")]
             Call::Local(call) => objects::answer(self.local(call).await),
             _ if matches!(restore::resting(&self.store), Ok(true)) => objects::gone(),
@@ -282,6 +263,13 @@ impl DurableObject for Household {
             } => {
                 let swap = |change: &Change| sessions::swap(change, &code, &challenge, &name);
                 objects::answer(self.once(swap).await)
+            }
+            Call::Pair(wanted) => {
+                let answer = devices::pair(self, &wanted).await;
+                objects::answer(Ok(answer.unwrap_or_else(Answer::from)))
+            }
+            Call::OpenPage(door) => {
+                objects::answer(self.once(|change| devices::open_page(change, &door)).await)
             }
             Call::Claim(door) => {
                 let now = self.now();
@@ -397,19 +385,24 @@ impl Household {
     }
 
     async fn ask(&self, asked: Asked) -> Answer {
-        let at = match self.at() {
-            Ok(at) => at,
-            Err(fault) => return fault.into(),
-        };
-        let answer = match credentials::signature_fits(&self.store, &asked, at).await {
-            // From here to the end of `decide` nothing waits, so nothing else happens in this
-            // household between the check and the change.
-            Ok(true) => self.decide(&asked),
-            Ok(false) => Err(sign_in_first()),
-            Err(fault) => Err(fault),
-        };
+        let answer = self.answer(&asked).await;
         self.settle().await;
         answer.unwrap_or_else(Answer::from)
+    }
+
+    async fn answer(&self, asked: &Asked) -> Result<Answer, Fault> {
+        if !credentials::signature_fits(&self.store, asked, self.at()?).await? {
+            return Err(sign_in_first());
+        }
+        if let Found::Operation(Operation::AddAdult | Operation::UpdateAdult, _) =
+            api::find(&asked.method, &asked.path)
+        {
+            let (operation, parameters, _) = self.admit(asked, &self.now()?)?;
+            adults::claim(self, &wanted(asked, operation, &parameters)?).await?;
+        }
+        // From here to the end of `decide` nothing waits, so nothing else happens in this household
+        // between the check and the change. Whoever was in before `claim` can be out by now.
+        self.decide(asked)
     }
 
     async fn listen(&self, asked: &Asked) -> Result<Response, Fault> {
@@ -444,16 +437,27 @@ impl Household {
         if NOT_READY.contains(&operation) {
             return not_ready();
         }
-        let wanted = api::read(operation, &parameters, &asked.query, asked.body.as_bytes())
-            .map_err(invalid)?;
+        let wanted = wanted(asked, operation, &parameters)?;
         if rule.command {
             return commands::once(self, &now, &caller, asked, rule, wanted);
         }
-        match asked.method.as_str() {
-            "GET" => read(&look, &caller, wanted),
-            _ => self.change(&now, |work| change(work, &caller, wanted)),
+        match (asked.method.as_str(), wanted) {
+            // What a child's device hears here is stored, because it goes by it also without us.
+            ("GET", Wanted::ScreentimeRead(wanted)) if caller.kind == Kind::Device => self
+                .change(&now, |work| {
+                    screen_time::read_as_device(work, &caller, wanted)
+                }),
+            // That the house asked is noted.
+            ("GET", Wanted::TvsRead(TvsRead::TvAllowances)) => self.change(&now, house::allowances),
+            ("GET", wanted) => read(&look, &caller, wanted),
+            (_, wanted) => self.change(&now, |work| change(work, &caller, wanted)),
         }
     }
+}
+
+fn wanted(asked: &Asked, operation: Operation, parameters: &Parameters) -> Result<Wanted, Fault> {
+    let body = asked.body.as_bytes();
+    api::read(operation, parameters, &asked.query, body).map_err(invalid)
 }
 
 /// The contract's rule for this operation, and whether the child in the path is one of this caller's.

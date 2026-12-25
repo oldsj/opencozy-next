@@ -20,20 +20,18 @@ import {
   SegmentedControl,
   Sheet,
   Tag,
-  Textarea,
 } from '@app/design';
 
 import { $api, errorMessage, useAttempts } from '../api/client';
+import { useFamilyTime } from '../offline/clock';
 import { EditError } from './edit-error';
 import {
-  clockLabel,
   clockSkew,
   endReasonLabel,
   fromWeekdays,
   minutesLabel,
   openHours,
   openHoursLabel,
-  parseMacs,
   promptSource,
   secondsUntil,
   tvTitle,
@@ -76,6 +74,7 @@ export function useTurnOff() {
  * Open 1 hour, Not now. One tap answers; the first answer anywhere wins.
  */
 export function WhoIsWatching({ tv, kids }: { tv: TvState; kids: readonly TvChild[] }) {
+  const time = useFamilyTime();
   const queryClient = useQueryClient();
   // Answered here, on the TVs page or in the inbox: both show it.
   const refresh = () => Promise.all([queryClient.invalidateQueries(tvsKey), queryClient.invalidateQueries({ queryKey: ['get', '/inbox'] })]);
@@ -104,7 +103,7 @@ export function WhoIsWatching({ tv, kids }: { tv: TvState; kids: readonly TvChil
   const error = answer.error ?? open.error;
   return (
     <div className="grid gap-3">
-      <ChoiceGroup label={`Who’s watching ${tv.name}?`} busy={answer.isPending || open.isPending} onChoose={choose} choices={whoChoices(tv.id, kids, { open: true, notNow: true })} />
+      <ChoiceGroup label={`Who’s watching ${tv.name}?`} busy={answer.isPending || open.isPending} onChoose={choose} choices={whoChoices(tv.id, kids, time, { open: true, notNow: true })} />
       {error && <Notice tone="error">{errorMessage(error)}</Notice>}
     </div>
   );
@@ -112,6 +111,7 @@ export function WhoIsWatching({ tv, kids }: { tv: TvState; kids: readonly TvChil
 
 /** The TVs asking "Who's watching?" (the inbox's `tvs`), for its top. Nothing when none are. */
 export function TvsAsking({ list }: { list: TvList | undefined }) {
+  const time = useFamilyTime();
   const asking = list?.tvs.filter((t) => t.prompt) ?? [];
   if (!asking.length) return null;
   const kids = list?.children ?? [];
@@ -119,7 +119,7 @@ export function TvsAsking({ list }: { list: TvList | undefined }) {
     <Section title="Who’s watching?" count={asking.length} description="These TVs are on, and stay offline until you choose.">
       <List aria-label="TVs asking who’s watching">
         {asking.map((tv) => (
-          <ListRow key={tv.id} title={tvTitle(tv)} meta={tv.prompt ? `${promptSource(tv.prompt)} at ${clockLabel(tv.prompt.createdAt)}` : undefined}>
+          <ListRow key={tv.id} title={tvTitle(tv)} meta={tv.prompt ? `${promptSource(tv.prompt)} at ${time(tv.prompt.createdAt)}` : undefined}>
             <WhoIsWatching tv={tv} kids={kids} />
           </ListRow>
         ))}
@@ -133,22 +133,20 @@ interface TvForm {
   version?: number;
   name: string;
   room: string;
-  macs: string;
-  entity: string;
+  key?: string;
   hours: boolean;
   start: string;
   end: string;
   days: number[];
 }
 
-const emptyTv: TvForm = { name: '', room: '', macs: '', entity: '', hours: false, start: '21:00', end: '07:00', days: [] };
+const emptyTv: TvForm = { name: '', room: '', hours: false, start: '21:00', end: '07:00', days: [] };
 const formOf = (t: TvState): TvForm => ({
   id: t.id,
   version: t.version,
   name: t.name,
   room: t.room ?? '',
-  macs: t.macs.join('\n'),
-  entity: t.haEntityId ?? '',
+  key: t.key,
   hours: t.openHours !== null,
   start: t.openHours?.start ?? '21:00',
   end: t.openHours?.end ?? '07:00',
@@ -162,8 +160,9 @@ const durations: { value: OpenDuration; label: string }[] = [
 ];
 
 // Manage: the household's TVs. Each row says what the TV is doing now and offers the one thing to
-// do about it; set-up (MACs, Home Assistant, open hours) is behind Edit.
+// do about it; set-up (open hours, the key for the house) is behind Edit.
 export function TvsPage() {
+  const time = useFamilyTime();
   const queryClient = useQueryClient();
   const { tvs, skew } = useTvs();
   const history = $api.useQuery('get', '/tvs/history', {}, { refetchInterval: 60_000 });
@@ -204,8 +203,6 @@ export function TvsPage() {
     const fields = {
       name: editing.name.trim(),
       room: editing.room.trim() || null,
-      macs: parseMacs(editing.macs),
-      haEntityId: editing.entity.trim() || null,
       openHours: editing.hours ? openHours(editing.start, editing.end, editing.days) : null,
     };
     const done = { onSuccess: () => { setEditing(null); } };
@@ -261,7 +258,7 @@ export function TvsPage() {
     if (tv.open && tv.openClosesAt) {
       const byParent = tv.openReason === 'parent';
       return {
-        meta: `Open until ${clockLabel(tv.openClosesAt)}${byParent ? '' : ' (open hours)'} · nobody is asked or charged`,
+        meta: `Open until ${time(tv.openClosesAt)}${byParent ? '' : ' (open hours)'} · nobody is asked or charged`,
         trailing: byParent ? (
           <>
             <Button disabled={busy} aria-label={`Keep ${tv.name} open 1 hour longer`} onClick={() => { const k = keyed(`extend:${tv.id}`); extend.mutate({ params: k.params, body: { tvIds: [tv.id] } }, k.settled); }}>
@@ -312,7 +309,7 @@ export function TvsPage() {
             })}
           </List>
         ) : (
-          tvs.isSuccess && <EmptyState variant="surface" icon={Tv} title="No TVs yet" description="Add a TV with its network addresses (MACs) so the router can keep it offline until someone is watching." />
+          tvs.isSuccess && <EmptyState variant="surface" icon={Tv} title="No TVs yet" description="Add a TV, then give its key to your router, so that it stays offline until someone is watching." />
         )}
       </Section>
 
@@ -320,7 +317,7 @@ export function TvsPage() {
         <Section title="TV time" description="Earned with rewards, or given under Rewards.">
           <List aria-label="TV time">
             {kids.map((k) => (
-              <ListRow key={k.childId} title={k.name} meta={k.hours && !k.hours.open && k.hours.opensAt ? `Screen time starts at ${clockLabel(k.hours.opensAt)}` : undefined}
+              <ListRow key={k.childId} title={k.name} meta={k.hours && !k.hours.open && k.hours.opensAt ? `Screen time starts at ${time(k.hours.opensAt)}` : undefined}
                 trailing={<Tag tone={k.tvSecondsRemaining > 0 ? 'info' : 'neutral'}>{minutesLabel(k.tvSecondsRemaining)}</Tag>} />
             ))}
           </List>
@@ -335,7 +332,7 @@ export function TvsPage() {
                 key={s.id}
                 muted={s.endedAt !== null}
                 title={`${watcherLabel(s)} on ${s.tvName}`}
-                meta={`${clockLabel(s.startedAt)}${s.endedAt ? `–${clockLabel(s.endedAt)}` : ''} · ${s.watcher === 'child' ? `${minutesLabel(s.watchedSeconds)} · ` : ''}${endReasonLabel(s.endReason)}`}
+                meta={`${time(s.startedAt)}${s.endedAt ? `–${time(s.endedAt)}` : ''} · ${s.watcher === 'child' ? `${minutesLabel(s.watchedSeconds)} · ` : ''}${endReasonLabel(s.endReason)}`}
               />
             ))}
           </List>
@@ -410,23 +407,16 @@ export function TvsPage() {
               <Input label="Name" value={editing.name} maxLength={80} required onChange={(e) => { setEditing({ ...editing, name: e.target.value }); }} />
               <Input label="Room" value={editing.room} maxLength={80} hint="Optional." onChange={(e) => { setEditing({ ...editing, room: e.target.value }); }} />
             </div>
-            <Textarea
-              label="Network addresses (MACs)"
-              hint="One per line: the TV’s, and any streaming box on it. Your router lists them."
-              rows={3}
-              className="font-mono"
-              value={editing.macs}
-              required
-              onChange={(e) => { setEditing({ ...editing, macs: e.target.value }); }}
-            />
-            <Input
-              label="Home Assistant entity"
-              hint="Optional, such as media_player.living_room_tv. With it, turning the TV on asks who’s watching, and turning it off ends the session."
-              className="font-mono"
-              maxLength={255}
-              value={editing.entity}
-              onChange={(e) => { setEditing({ ...editing, entity: e.target.value }); }}
-            />
+            {editing.key && (
+              <Input
+                label="Key"
+                hint="Your router and smart-home hub call the TV by this. Which devices belong to it stays with them."
+                readOnly
+                className="font-mono"
+                value={editing.key}
+                onFocus={(e) => { e.currentTarget.select(); }}
+              />
+            )}
             <Checkbox
               label="Open hours"
               hint="Every day in this window the TV is simply online, for anyone."
@@ -450,7 +440,7 @@ export function TvsPage() {
       <ConfirmDialog
         open={removing !== null}
         title={removing ? `Remove ${removing.name}?` : ''}
-        description="Its network addresses are no longer let online. A session on it ends now; its history stays."
+        description="It isn’t let online any more. A session on it ends now; its history stays."
         confirmLabel={removing ? `Remove ${removing.name}` : 'Remove'}
         tone="danger"
         pending={remove.isPending}
