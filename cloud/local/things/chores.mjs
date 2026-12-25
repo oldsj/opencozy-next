@@ -10,8 +10,8 @@ export async function make({ adult, display, childId }) {
     choreId: open.id,
     routineId: routine.id,
     stepId: routine.steps[0].id,
-    itemId: (await adult.get("/inbox")).body.items[0].id,
-    entryId: (await adult.get(`/children/${childId}/history`)).body.entries[0].id,
+    itemId: (await adult.get("/inbox")).body.items.find((item) => item.kind === "completion").id,
+    entryId: (await adult.get(`/children/${childId}/history`)).body.entries.find((entry) => entry.kind === "earned").id,
   };
 }
 

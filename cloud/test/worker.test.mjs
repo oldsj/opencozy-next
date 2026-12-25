@@ -74,11 +74,12 @@ test("the web app's files carry what the Worker's own answers carry", async () =
 
 test("the Worker that would ship is closed, and nobody can make a household in it", async () => {
   // Anything new in the settings has to be thought about here first: it may open a way in or out.
-  const settings = ["$schema", "assets", "build", "compatibility_date", "durable_objects", "exports", "main", "name", "observability", "preview_urls", "ratelimits", "send_metrics", "vars", "workers_dev"];
+  const settings = ["$schema", "assets", "build", "compatibility_date", "durable_objects", "exports", "main", "name", "observability", "preview_urls", "r2_buckets", "ratelimits", "send_metrics", "vars", "workers_dev"];
   assert.deepEqual(Object.keys(shipped).sort(), settings);
   assert.deepEqual([shipped.workers_dev, shipped.preview_urls], [false, false]);
   assert.deepEqual(shipped.observability, { enabled: true, logs: { invocation_logs: false }, traces: { enabled: false } });
   assert.deepEqual(shipped.vars, { HOST: "", ACCESS_TEAM: "", ACCESS_AUDIENCE: "", APNS_KEY_ID: "", APNS_TEAM_ID: "", APNS_TOPIC: "" });
+  assert.deepEqual(shipped.r2_buckets, [{ binding: "BACKUPS", bucket_name: "opencozy-backups" }]);
   assert.deepEqual(shipped.assets.run_worker_first, ["/api/*", "/signin", "/.well-known/*"]);
   assert.equal(shipped.build.command, "worker-build --release");
   const { scripts, devDependencies } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));

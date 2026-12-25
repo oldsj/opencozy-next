@@ -1,8 +1,11 @@
 //! One family: everything it has, in one database that only this object opens. It decides who may do
 //! what, and one call runs at a time. `cloud/README.md` says how to add an area.
+mod backup;
+mod bank;
 mod chores;
 mod commands;
 mod credentials;
+pub mod devices;
 pub mod displays;
 mod inbox;
 mod jobs;
@@ -13,6 +16,8 @@ mod local;
 mod people;
 mod points;
 mod push;
+mod restore;
+mod rewards;
 pub mod sessions;
 mod tiles;
 mod today;
@@ -31,9 +36,11 @@ use crate::{
 use api::{
     Found, Invalid, Operation, Parameters,
     access::{Refused, Rule},
-    requests::{DevicesChange, Request as Wanted},
+    requests::Request as Wanted,
+    types::DevicePairRequest,
 };
 use credentials::Caller;
+pub use restore::moved;
 use rules::{Moment, Now};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
@@ -45,9 +52,12 @@ use worker::{
 
 /// Every part that has tables. One line per area, by name: so two branches rarely touch the same place.
 const AREAS: &[Area] = &[
+    ("backup", backup::STEPS),
+    ("bank", bank::STEPS),
     ("chores", chores::STEPS),
     ("commands", commands::STEPS),
     ("credentials", credentials::STEPS),
+    ("devices", devices::STEPS),
     ("displays", displays::STEPS),
     ("jobs", jobs::STEPS),
     #[cfg(feature = "local")]
@@ -55,6 +65,7 @@ const AREAS: &[Area] = &[
     ("people", people::STEPS),
     ("points", points::STEPS),
     ("push", push::STEPS),
+    ("rewards", rewards::STEPS),
     ("sessions", sessions::STEPS),
     ("tiles", tiles::STEPS),
     ("views", views::STEPS),
@@ -67,12 +78,14 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
         Wanted::ChildrenRead(wanted) => people::read_children(look, caller, wanted),
         Wanted::ChoresRead(wanted) => chores::read(look, caller, wanted),
         Wanted::CredentialsRead(wanted) => keys::read(look, caller, wanted),
+        Wanted::DevicesRead(wanted) => devices::read(look, caller, wanted),
         Wanted::DisplaysRead(wanted) => displays::read(look, caller, wanted),
         Wanted::HouseholdRead(wanted) => people::read_household(look, caller, wanted),
         Wanted::InboxRead(wanted) => inbox::read(look, caller, wanted),
         Wanted::LiveRead(_) => refuse(426, "upgrade_required", "Open this as a WebSocket."),
         Wanted::PhonesRead(wanted) => sessions::read(look, caller, wanted),
         Wanted::PointsRead(wanted) => points::read(look, caller, wanted),
+        Wanted::RewardsRead(wanted) => rewards::read(look, caller, wanted),
         Wanted::TilesRead(wanted) => tiles::read(look, caller, wanted),
         Wanted::TodayRead(wanted) => today::read(look, caller, wanted),
         Wanted::ViewsRead(wanted) => views::read(look, caller, wanted),
@@ -86,17 +99,13 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
         Wanted::ChildrenChange(wanted) => people::change_children(change, caller, wanted),
         Wanted::ChoresChange(wanted) => chores::change(change, caller, wanted),
         Wanted::CredentialsChange(wanted) => keys::change(change, caller, wanted),
-        Wanted::DevicesChange(DevicesChange::RegisterDevicePush { body }) => {
-            push::register(change, caller, &body)
-        }
-        Wanted::DevicesChange(DevicesChange::UnregisterDevicePush) => {
-            push::unregister(change, caller)
-        }
+        Wanted::DevicesChange(wanted) => devices::change(change, caller, wanted),
         Wanted::DisplaysChange(wanted) => displays::change(change, caller, wanted),
         Wanted::HouseholdChange(wanted) => people::change_household(change, caller, wanted),
         Wanted::InboxChange(wanted) => inbox::change(change, caller, wanted),
         Wanted::PhonesChange(wanted) => sessions::change(change, caller, wanted),
         Wanted::PointsChange(wanted) => points::change(change, caller, wanted),
+        Wanted::RewardsChange(wanted) => rewards::change(change, caller, wanted),
         Wanted::TilesChange(wanted) => tiles::change(change, caller, wanted),
         Wanted::TodayChange(wanted) => today::change(change, caller, wanted),
         Wanted::ViewsChange(wanted) => views::change(change, caller, wanted),
@@ -123,16 +132,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::FollowGoogleCalendar,
     Operation::AddHouseCalendar,
     Operation::ReplaceHouseEvents,
-    // devices
-    Operation::ListDevices,
-    Operation::CreateDevicePairing,
-    Operation::SetLockMessage,
-    Operation::UpdateDevice,
-    Operation::RevokeDevice,
-    Operation::GetDevice,
-    Operation::PairDevice,
-    Operation::CreateDeviceWebSession,
-    Operation::GetDeviceWebSession,
     // learning
     Operation::ListAwardRules,
     Operation::CreateAwardRule,
@@ -151,17 +150,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::CreateRecipe,
     Operation::GetRecipe,
     Operation::UpdateRecipe,
-    // phones
-    Operation::CreatePhoneWebSession,
-    // rewards
-    Operation::ListRewards,
-    Operation::CreateReward,
-    Operation::UpdateReward,
-    Operation::ArchiveReward,
-    Operation::RedeemReward,
-    Operation::ListRedemptions,
-    Operation::FulfilRedemption,
-    Operation::CancelRedemption,
     // screentime
     Operation::GetScreenTime,
     Operation::SpendScreenTime,
@@ -216,10 +204,16 @@ pub enum Call {
         challenge: String,
         name: String,
     },
+    /// A child's new device has an offer to be paired: `Answer`.
+    Pair(DevicePairRequest),
+    /// A device's link to its child's page: the token of that page, or nothing if the link is over.
+    OpenPage(String),
     /// A wall waits behind this door: `Answer` once it is one of the family's.
     Claim(String),
     /// The session behind this door ends: `Answer`.
     SignOut(String),
+    /// What only the operator asks, or another object of this family: `Answer`.
+    Operator(restore::Call),
     #[cfg(feature = "local")]
     Local(local::Call),
 }
@@ -267,6 +261,10 @@ impl DurableObject for Household {
             Err(fault) => return objects::answer::<()>(Err(fault)),
         };
         match call {
+            Call::Operator(call) => objects::answer(Ok(restore::answer(self, call).await)),
+            #[cfg(feature = "local")]
+            Call::Local(call) => objects::answer(self.local(call).await),
+            _ if matches!(restore::resting(&self.store), Ok(true)) => objects::gone(),
             Call::Ask(asked) => objects::answer(Ok(self.ask(asked).await)),
             Call::Listen(asked) => match self.listen(&asked).await {
                 Ok(socket) => Ok(socket),
@@ -284,6 +282,13 @@ impl DurableObject for Household {
                 let swap = |change: &Change| sessions::swap(change, &code, &challenge, &name);
                 objects::answer(self.once(swap).await)
             }
+            Call::Pair(wanted) => {
+                let answer = devices::pair(self, &wanted).await;
+                objects::answer(Ok(answer.unwrap_or_else(Answer::from)))
+            }
+            Call::OpenPage(door) => {
+                objects::answer(self.once(|change| devices::open_page(change, &door)).await)
+            }
             Call::Claim(door) => {
                 let now = self.now();
                 objects::answer(
@@ -293,8 +298,6 @@ impl DurableObject for Household {
             Call::SignOut(door) => {
                 objects::answer(self.once(|change| sessions::sign_out(change, &door)).await)
             }
-            #[cfg(feature = "local")]
-            Call::Local(call) => objects::answer(self.local(call).await),
         }
     }
 
@@ -334,6 +337,7 @@ impl DurableObject for Household {
 impl Household {
     /// The time and what this family's calendar says about it. Read once for each change.
     fn now(&self) -> Result<Now, Fault> {
+        restore::awake(&self.store)?;
         people::now(&self.store, self.at()?)
     }
 

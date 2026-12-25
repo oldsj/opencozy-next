@@ -39,6 +39,18 @@ impl Store {
             return refuse(500, "database_not_ready", "Something went wrong.");
         }
         let at = Location::caller(); // the log names the statement's own place
+        let rows = self.read(sql, &values).map_err(|_| Fault::broken(at))?;
+        let value = |row: &String| serde_json::from_str(row).map_err(|_| Fault::broken(at));
+        rows.iter().map(value).collect()
+    }
+
+    /// The same rows, as the texts they come as.
+    #[track_caller]
+    pub fn texts(&self, sql: &str, values: Value) -> Result<Vec<String>, Fault> {
+        if !self.ready {
+            return refuse(500, "database_not_ready", "Something went wrong.");
+        }
+        let at = Location::caller();
         self.read(sql, &values).map_err(|_| Fault::broken(at))
     }
 
@@ -53,7 +65,7 @@ impl Store {
         self.rows::<Value>(sql, values).map(|_| ())
     }
 
-    fn read<T: DeserializeOwned>(&self, sql: &str, values: &Value) -> worker::Result<Vec<T>> {
+    fn read(&self, sql: &str, values: &Value) -> worker::Result<Vec<String>> {
         #[derive(serde::Deserialize)]
         struct Row {
             json: String,
@@ -61,9 +73,7 @@ impl Store {
         // SQLite refuses values that a statement doesn't use.
         let values = sql.contains("?1").then(|| vec![values.to_string().into()]);
         let rows = self.storage.sql().exec(sql, values)?.to_array::<Row>()?;
-        rows.iter()
-            .map(|row| Ok(serde_json::from_str(&row.json)?))
-            .collect()
+        Ok(rows.into_iter().map(|row| row.json).collect())
     }
 
     /// Everything `work` writes, or, when it returns a fault, nothing of it.
@@ -83,7 +93,7 @@ impl Store {
     }
 
     /// Runs the steps that this database hasn't had, all of them or none.
-    fn migrate(&self, areas: &[Area]) -> Result<(), Fault> {
+    pub fn migrate(&self, areas: &[Area]) -> Result<(), Fault> {
         self.together(|| {
             self.run(
                 "CREATE TABLE IF NOT EXISTS step (area TEXT NOT NULL, number INTEGER NOT NULL, PRIMARY KEY (area, number)) STRICT",
