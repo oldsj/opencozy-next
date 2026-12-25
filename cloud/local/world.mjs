@@ -56,8 +56,8 @@ export const here = {
 /** Whether the process at the other end was gone. Any answer, also a bad one, is something else. */
 const cutOff = (error) => ["ECONNRESET", "ECONNREFUSED", "UND_ERR_SOCKET"].includes(error?.cause?.code);
 
-/** Starts a Worker that `npm run build` has built. `site` is where a browser finds it. */
-export async function start({ config, secrets, site = SITE } = here) {
+/** Starts a Worker that `npm run build` has built. `site` is where a browser finds it. `beside` are other Workers. */
+export async function start({ config, secrets, site = SITE, beside = [] } = here) {
   const { build: _, ...built } = config;
   const direct = {
     name: "direct",
@@ -67,7 +67,7 @@ export async function start({ config, secrets, site = SITE } = here) {
   };
   const server = createTestHarness({
     root,
-    workers: [{ config: { ...built, assets: { ...built.assets, directory: page() } }, secrets }, { config: direct }],
+    workers: [{ config: { ...built, assets: { ...built.assets, directory: page() } }, secrets }, { config: direct }, ...beside],
   });
   const { url } = await server.listen();
   const world = { server, url, close: () => server.close(), log: () => server.getLogs().map((line) => line.message) };

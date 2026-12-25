@@ -5,7 +5,7 @@
   "main": "crates/worker/build/index.js",
   "compatibility_date": "2026-12-01",
   "send_metrics": false,
-  // Without the feature `local`, so nothing in this build can make a household or move its clock.
+  // Without the feature `local`, so nothing in this build can make up a family or move its clock.
   "build": { "command": "worker-build --release", "cwd": "crates/worker" },
   // Cloudflare serves the web app's files by itself, with the headers in web/public/_headers. The Worker
   // gets what isn't a file (page.rs), and these without looking for a file first:
