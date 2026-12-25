@@ -7182,6 +7182,7 @@ export interface operations {
     clearMeal: {
         parameters: {
             query: {
+                /** @example 1 */
                 expectedVersion: number;
             };
             header: {
