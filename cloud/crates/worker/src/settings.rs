@@ -4,6 +4,7 @@
     clippy::disallowed_methods,
     reason = "the one place that reads settings"
 )]
+use base64ct::{Base64, Encoding};
 use worker::Env;
 
 /// The only host this Worker answers for, with the port if it isn't the usual one.
@@ -29,6 +30,13 @@ pub fn access_audience(env: &Env) -> Option<String> {
 /// The key under which the Directory knows addresses. A new key means finding everybody's door again.
 pub fn address_key(env: &Env) -> Option<String> {
     env.secret("ADDRESS_KEY").ok().map(|key| key.to_string())
+}
+
+/// The key behind everything sealed (`seal.rs`): 32 random bytes in base64. Without it, or with
+/// anything else in its place, nothing is sealed and nothing opens.
+pub fn seal_key(env: &Env) -> Option<[u8; 32]> {
+    let text = env.secret("SEAL_KEY").ok()?.to_string();
+    Base64::decode_vec(text.trim()).ok()?.try_into().ok()
 }
 
 fn text(env: &Env, name: &str) -> Option<String> {

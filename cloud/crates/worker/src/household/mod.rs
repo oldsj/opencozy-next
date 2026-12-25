@@ -10,6 +10,7 @@ mod live;
 mod local;
 mod people;
 mod points;
+mod push;
 pub mod sessions;
 mod today;
 mod work;
@@ -20,6 +21,7 @@ use crate::{
     fault::{Fault, not_found, refuse, refused},
     objects,
     runtime::now_ms,
+    seal::Seal,
     store::{Area, Store},
 };
 use api::{
@@ -314,6 +316,12 @@ impl Household {
     #[cfg(feature = "local")]
     fn shifted(&self) -> Result<i64, Fault> {
         local::shifted(&self.store)
+    }
+
+    /// Seals and opens this family's secrets for one purpose.
+    #[allow(dead_code, reason = "the areas with something to seal come one by one")]
+    fn seal(&self, purpose: &'static str) -> Result<Seal, Fault> {
+        Seal::new(&self.env, people::id(&self.store)?, purpose)
     }
 
     fn storage(&self) -> Storage {

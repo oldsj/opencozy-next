@@ -40,6 +40,13 @@ pub enum Call {
     RemoveAdult(Uuid),
     /// So many seconds go by.
     Pass(i64),
+    /// Seals a text, or opens one.
+    Seal {
+        purpose: String,
+        place: String,
+        text: String,
+        open: bool,
+    },
     /// Panics in the middle of a change, with a person's words in the message: the worst that a
     /// mistake of ours could do.
     Crash,
@@ -132,6 +139,20 @@ impl Household {
                 )?;
                 jobs::set_alarm(self).await?;
                 Ok(Value::Null)
+            }
+            Call::Seal {
+                purpose,
+                place,
+                text,
+                open,
+            } => {
+                let seal = self.seal(purpose.leak())?;
+                let done = if open {
+                    seal.open_text(&place, &text)
+                } else {
+                    seal.close_text(&place, &text)
+                };
+                Ok(done?.into())
             }
             Call::Crash => self.once(crash).await,
             Call::Rows(sql) => Ok(self.store.rows::<Value>(&sql, json!({}))?.into()),

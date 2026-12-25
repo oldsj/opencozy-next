@@ -51,7 +51,7 @@ export const here = {
     main: "crates/worker/build-local/index.js",
     vars: { HOST: new URL(SITE).host, ACCESS_TEAM: access.team, ACCESS_AUDIENCE: access.audience },
   },
-  secrets: { ADDRESS_KEY: randomBytes(32).toString("hex") },
+  secrets: { ADDRESS_KEY: randomBytes(32).toString("hex"), SEAL_KEY: randomBytes(32).toString("base64") },
 };
 
 /** Whether the process at the other end was gone. Any answer, also a bad one, is something else. */
@@ -142,6 +142,8 @@ async function family(world, { name, adults, children, zone = "America/New_York"
     if (!cutOff(error)) throw new Error("the runtime didn't end", { cause: error });
     await world.back();
   };
+  home.seal = (purpose, place, text) => local({ Seal: { purpose, place, text, open: false } });
+  home.open = (purpose, place, text) => local({ Seal: { purpose, place, text, open: true } });
   home.rows = (sql) => local({ Rows: sql });
   /** Everything the family has, without what a refused request may write. */
   home.everything = async () => {

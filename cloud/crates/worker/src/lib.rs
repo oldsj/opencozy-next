@@ -11,6 +11,7 @@ mod household;
 mod objects;
 mod page;
 mod runtime;
+mod seal;
 mod settings;
 mod signin;
 mod store;
