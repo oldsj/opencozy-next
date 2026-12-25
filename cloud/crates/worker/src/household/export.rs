@@ -123,9 +123,10 @@ const FAMILY: &[List] = &[
         "SELECT json_patch('{}', json_object('name', calendar.name, 'color', calendar.color,
             'comesFrom', iif(calendar.provider = 'ics', 'a link', calendar.provider), 'key', calendar.house_key,
             'shownOnTheWall', json(iif(calendar.shown, 'true', 'false')),
-            'added', strftime('%FT%TZ', calendar.created, 'unixepoch'),
+            'added', strftime('%FT%TZ', calendar.created, 'unixepoch'), 'madeBy', maker.name,
             'lastUpdate', strftime('%FT%TZ', calendar.synced, 'unixepoch'), 'problem', calendar.error)) AS json
-         FROM calendar ORDER BY calendar.name, calendar.rowid",
+         FROM calendar LEFT JOIN adult AS maker ON maker.id = calendar.maker
+         ORDER BY calendar.name, calendar.rowid",
     ),
     (
         "calendarEvents",

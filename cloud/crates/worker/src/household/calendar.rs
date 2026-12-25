@@ -20,8 +20,8 @@ use api::{
     types::{
         AssignChildrenScope, CalendarErrorCode, CalendarEvent, CalendarEventDetail,
         CalendarEventDetailStatus, CalendarEventStatus, CalendarList, CalendarResponse,
-        CalendarSource, CalendarSourceProvider, HouseEvents, NewCalendarLink, NewHouseCalendar,
-        OutdatedCalendar, ProfileColor,
+        CalendarSource, CalendarSourceProvider, HouseEvents, Maker, NewCalendarLink,
+        NewHouseCalendar, OutdatedCalendar, ProfileColor,
     },
 };
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
@@ -96,6 +96,9 @@ pub const STEPS: &[&str] = &["
     CREATE INDEX calendar_choice_series ON calendar_choice (series);
 
     CREATE TABLE calendar_added (at INTEGER NOT NULL) STRICT;
+", "
+    -- The parent who added this link. Older ones don't say.
+    ALTER TABLE calendar ADD COLUMN maker TEXT REFERENCES adult (id);
 "];
 
 pub fn read(look: &Look, caller: &Caller, wanted: CalendarRead) -> Result<Answer, Fault> {
@@ -180,7 +183,7 @@ pub fn change(change: &Change, caller: &Caller, wanted: CalendarChange) -> Resul
             jobs::clean_up_daily(change)?;
             ok(&event(change, caller, event_id)?.0)
         }
-        CalendarChange::AddCalendarLink { body } => add_link(change, &body),
+        CalendarChange::AddCalendarLink { body } => add_link(change, caller, &body),
         CalendarChange::AddHouseCalendar { body } => add_house(change, &body),
         CalendarChange::UpdateCalendar { calendar_id, body } => {
             if calendar(change, calendar_id)?.version != body.expected_version {
@@ -218,7 +221,7 @@ pub fn change(change: &Change, caller: &Caller, wanted: CalendarChange) -> Resul
     answer
 }
 
-fn add_link(change: &Change, body: &NewCalendarLink) -> Result<Answer, Fault> {
+fn add_link(change: &Change, caller: &Caller, body: &NewCalendarLink) -> Result<Answer, Fault> {
     let Some(link) = feed::address(&body.url) else {
         let words = "Paste a calendar link that starts with https:// or webcal://.";
         return refuse(422, "invalid_link", words);
@@ -254,7 +257,7 @@ fn add_link(change: &Change, body: &NewCalendarLink) -> Result<Answer, Fault> {
         change,
         id,
         json!({
-            "provider": CalendarSourceProvider::Ics, "link": sealed, "name": body.name.trim(),
+            "provider": CalendarSourceProvider::Ics, "link": sealed, "maker": caller.adult, "name": body.name.trim(),
             "color": body.color, "shown": body.show_on_display,
         }),
     )?;
@@ -301,9 +304,9 @@ pub fn room_for_one(look: &Look) -> Result<Vec<Calendar>, Fault> {
 
 pub fn add(change: &Change, id: Uuid, row: serde_json::Value) -> Result<(), Fault> {
     change.run(
-        "INSERT INTO calendar (id, provider, link, house_key, name, color, shown, created)
-         VALUES (?1->>'id', ?1->>'$.row.provider', ?1->>'$.row.link', ?1->>'$.row.key', ?1->>'$.row.name',
-            ?1->>'$.row.color', ?1->>'$.row.shown', ?1->>'now')",
+        "INSERT INTO calendar (id, provider, link, maker, house_key, name, color, shown, created)
+         VALUES (?1->>'id', ?1->>'$.row.provider', ?1->>'$.row.link', ?1->>'$.row.maker', ?1->>'$.row.key',
+            ?1->>'$.row.name', ?1->>'$.row.color', ?1->>'$.row.shown', ?1->>'now')",
         json!({"id": id, "row": row, "now": change.now.at.0}),
     )?;
     change.later(
@@ -311,6 +314,16 @@ pub fn add(change: &Change, id: Uuid, row: serde_json::Value) -> Result<(), Faul
         &id.to_string(),
         change.now.at + OLD_S,
     )
+}
+
+/// The links that this parent added go, with their events.
+pub fn remove_links_of(change: &Change, adult: Uuid) -> Result<(), Fault> {
+    change.run(
+        "DELETE FROM calendar WHERE maker = ?1->>'adult'",
+        json!({"adult": adult}),
+    )?;
+    change.tell(Topic::Calendar, None);
+    Ok(())
 }
 
 /// One of them, as the calendars screen has it.
@@ -325,6 +338,7 @@ pub struct Calendar {
     link: Option<String>,
     house_key: Option<String>,
     google: Option<Followed>,
+    made_by: Option<Maker>,
     name: String,
     color: ProfileColor,
     show_on_display: bool,
@@ -359,6 +373,7 @@ impl Calendar {
             house_key: self.house_key.clone(),
             id: self.id,
             last_sync_at: self.last_sync_at,
+            made_by: self.made_by.clone(),
             name: self.name.clone(),
             provider: self.provider,
             show_on_display: self.show_on_display,
@@ -386,6 +401,7 @@ fn calendars(look: &Look, only: Option<Uuid>) -> Result<Vec<Calendar>, Fault> {
                     'refused', json(iif(refused, 'true', 'false')))
                 FROM google_calendar JOIN google_account ON google_account.id = account
                 WHERE google_calendar.calendar = calendar.id)),
+            'made_by', json((SELECT json_object('id', adult.id, 'name', adult.name) FROM adult WHERE adult.id = maker)),
             'color', color, 'show_on_display', json(iif(shown, 'true', 'false')), 'version', version,
             'last_sync_at', strftime('%FT%TZ', synced, 'unixepoch'), 'error', error, 'fails', fails,
             'old_at', coalesce(synced, created) + ?1->>'old') AS json
