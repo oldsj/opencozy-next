@@ -3,9 +3,10 @@
 // tested here as soon as it leaves the household's list of what isn't ready: local/things says what it
 // can be asked with.
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import { areas } from "../local/areas.mjs";
+import { address } from "../local/things/displays.mjs";
 import { SITE, each, signature, start } from "../local/world.mjs";
 import { KINDS, SCOPES, notReady, operations, resolve } from "../local/contract.mjs";
 
@@ -16,13 +17,20 @@ after(() => world.close());
 const bodies = Object.assign({}, ...areas.map((area) => area.bodies));
 const refused = Object.assign({}, ...areas.map((area) => area.refused));
 
-/** A family with one of everything that can be named in a path, and callers of these kinds. */
-async function family(name, kinds = KINDS) {
+/** The names in the contract's paths that each area fills. The first family with everything tells. */
+const fills = new Map();
+/** The areas whose things this operation needs: they fill a name in its path, or have it in `bodies` or `refused`. */
+const needed = ({ id, path }) => areas.filter((area) => area.bodies?.[id] || area.refused?.[id] || fills.get(area).some((name) => path.includes(`{${name}}`)));
+
+/** A family with one of everything that these areas have, and callers of these kinds. */
+async function family(name, kinds = KINDS, from = areas) {
   const home = await world.family({ name, adults: [[`${name} parent`, `${randomUUID()}@example.test`]], children: [`${name} one`, `${name} two`] });
   const [adult, display, ...all] = await Promise.all(["adult", "display", ...kinds].map((kind) => home.as(kind, { scopes: SCOPES })));
   home.callers = Object.fromEntries(all.map((caller) => [caller.kind, caller]));
   const [childId] = home.children;
-  home.ids = Object.assign({ childId }, ...(await Promise.all(areas.map((area) => area.make({ home, adult, display, childId })))));
+  const made = await Promise.all(from.map((area) => area.make({ home, adult, display, childId })));
+  from.forEach((area, n) => fills.set(area, Object.keys(made[n])));
+  home.ids = Object.assign({ childId }, ...made);
   return home;
 }
 
@@ -95,7 +103,8 @@ test("whoever may do something can, and only within the limits", async () => {
       const answer = await ask(operation, shared.callers[kind], shared);
       return assert.deepEqual([answer.status, code(answer)], [501, "not_ready"], what);
     }
-    const home = await family("Own", [kind]); // some of these end the caller's session or archive something
+    // Some of these end the caller's session or archive something, so only those who just read can share a family.
+    const home = operation.method === "GET" ? shared : await family("Own", [kind], needed(operation));
     const caller = home.callers[kind];
     const wrong = overLimit(operation);
     if (wrong) {
@@ -108,7 +117,8 @@ test("whoever may do something can, and only within the limits", async () => {
     }
     const answer = await ask(operation, caller, home);
     const good = [refused[operation.id] ?? [200, 201, 204]].flat();
-    assert.ok(good.includes(answer.status), `${what}: ${answer.status} ${answer.text}`);
+    const hint = home === shared || needed(operation).length > 0 ? "" : ". Its family had nothing in it. The area whose things it needs has to have it in `bodies`";
+    assert.ok(good.includes(answer.status), `${what}: ${answer.status} ${answer.text}${hint}`);
   });
 });
 
@@ -140,6 +150,22 @@ test("what is open to everybody gives nothing away", async () => {
     const answer = await world.send(method, path);
     assert.deepEqual([answer.status, code(answer)], [status, why], `${method} ${path}`);
   }
+});
+
+test("one network can't keep the Directory busy with made-up tokens, and nobody hears a 401 for it", async () => {
+  const home = await world.family({ name: "Maple House", adults: [["Olive", "olive@example.test"]], children: ["Robin"] });
+  const wall = await home.as("display", { scopes: ["today"] });
+  const headers = { "CF-Connecting-IP": address() };
+  const made = () => world.send("GET", "/api/today", { headers: { ...headers, Authorization: `Bearer ocp_${randomBytes(32).toString("base64url")}` } });
+  // More than twice what is allowed: the count starts again with each minute, which can fall in between.
+  const answers = await Promise.all(Array.from({ length: 700 }, made));
+  const over = answers.filter((answer) => answer.status !== 401);
+  assert.ok(over.length > 0);
+  for (const answer of over) assert.deepEqual([answer.status, code(answer), answer.headers.get("Retry-After")], [429, "too_many_requests", "60"]);
+  // A wall that has just come online there waits, and keeps its saved day. Elsewhere it gets in.
+  const waits = await wall.send("GET", "/today", undefined, { headers });
+  assert.ok([429, 200].includes(waits.status), waits.text); // 200 in a new minute
+  assert.equal((await wall.get("/today")).status, 200);
 });
 
 test("another site's page changes nothing with a parent's cookie", async () => {

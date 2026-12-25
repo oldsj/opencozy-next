@@ -193,6 +193,7 @@ Neither app stores surnames, birthdays or photos, and the apps picked on an iPad
 | Calendar | Title and time of the days shown. No descriptions, no past |
 | Home tiles | The last value only. Never a camera, a lock or who is home |
 | Adults' Google addresses | In Access's list and its sign-in log. Never a child's: children don't use Access |
+| Which networks a wall was on | As a keyed hash, the last eight, until the wall is removed |
 | Hardware addresses, internet addresses, names in logs | Never |
 
 Thinning isn't needed on the first day. It has to exist before the first data is 30 days old.

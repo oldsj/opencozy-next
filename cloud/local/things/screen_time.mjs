@@ -7,7 +7,12 @@ export async function make({ adult, childId }) {
   return { creditId: credits.at(-1).id, windowId: windows[0].id };
 }
 
-export const bodies = { confirmScreenTimeLocked: ({ windowId }) => ({ window: windowId }) };
+export const bodies = {
+  confirmScreenTimeLocked: ({ windowId }) => ({ window: windowId }),
+  // These need the time that `make` gives.
+  endScreenTime: (_, body) => body,
+  spendScreenTime: (_, body) => body,
+};
 
 /** What `make dev` shows in each of its families. */
 export async function dev({ home, adult }) {
