@@ -2,6 +2,10 @@
 resolver = "3"
 members = ["crates/api", "crates/rules", "crates/worker", "crates/xtask"]
 
+# Debug information fills the disk, and a panic says its file and line without it.
+[profile.dev]
+debug = 0
+
 # Small first: Cloudflare limits a Worker's size and how long it may take to start. It advises against `strip`.
 [profile.release]
 opt-level = "s"

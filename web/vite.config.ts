@@ -30,7 +30,7 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      '/api': `http://127.0.0.1:${process.env.API_PORT ?? '8080'}`,
+      '/api': { target: `http://127.0.0.1:${process.env.API_PORT ?? '8080'}`, changeOrigin: true, ws: true },
       '^/signin(\\?|$)': `http://127.0.0.1:${process.env.API_PORT ?? '8080'}`,
     },
   },
