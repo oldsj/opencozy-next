@@ -1,9 +1,32 @@
 // A stand-in for what a real house has: a router that keeps its TVs offline unless the server lets them
 // online, and a smart-home system that sees them turned on and off. Each has a key for its own call, and
 // both know a TV only as `tv-1`. For the tests and for `make dev`.
-export async function house(home) {
+
+/** So many seconds without a valid answer, and the house tells the parents by itself. */
+const SILENT = 300;
+
+/** `ask` is how its question gets to the server, and `tell` how it reaches the parents without the server. */
+export async function house(home, { ask = (router) => router.get("/tv/allowances"), tell = () => {}, clock = () => Date.now() / 1000 } = {}) {
   const [router, hub] = await Promise.all(["tv:gate", "tv:report"].map((scope) => home.as("service", { scopes: [scope] })));
-  const asks = async () => (await router.get("/tv/allowances")).body;
+  let answered = clock();
+  let lost = false;
+  const asks = async () => {
+    // A refusal is no answer either: with a wrong key the house would stay out of touch, and nobody would know.
+    const { status, body } = await ask(router).catch((error) => ({ status: error.code ?? error.name }));
+    if (status !== 200) {
+      if (!lost && clock() - answered >= SILENT) {
+        lost = true;
+        tell("OpenCozy doesn't answer your home");
+      }
+      throw new Error(`no answer: ${status}`);
+    }
+    answered = clock();
+    if (lost) {
+      lost = false;
+      tell("OpenCozy answers your home again");
+    }
+    return body;
+  };
   return {
     /** Asks, as the router does every few seconds. What comes back is online for so many seconds, and nothing else is. */
     online: async () => Object.fromEntries((await asks()).allowances.map(({ key, secondsRemaining }) => [key, secondsRemaining])),

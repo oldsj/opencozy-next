@@ -1,12 +1,14 @@
 // TVs: off unless somebody may watch now, and a child's time is used once, for what they watched.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { request } from "node:http";
+import { connect, createServer } from "node:net";
 import { after, test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { house } from "../local/house.mjs";
 import * as apple from "../local/outside/apple.mjs";
 import { anHour } from "../local/things/tvs.mjs";
-import { start } from "../local/world.mjs";
+import { SITE, start } from "../local/world.mjs";
 
 const world = await start();
 after(() => world.close());
@@ -34,6 +36,25 @@ async function family() {
   const question = async (tv) => (await parent.get("/inbox")).body.tvs.tvs.find((one) => one.id === tv.id)?.prompt;
   const answer = ({ id }, body) => parent.post(`/tv-prompts/${id}/answer`, { expectedVersion: 1, ...body });
   return { home, parent, robin, wren, den, playroom, credit, at, pass, watch, time, history, question, answer };
+}
+/** A line of the network between the house and the server, which can be cut. */
+async function aLine() {
+  const line = createServer((near) => {
+    const far = connect(world.url.port, world.url.hostname);
+    near.on("error", () => far.destroy()).pipe(far.on("error", () => near.destroy())).pipe(near);
+  });
+  const mend = (port = 0) => new Promise((done) => line.listen(port, "127.0.0.1", done));
+  await mend();
+  const { port } = line.address();
+  const ask = ({ secret }) =>
+    new Promise((resolve, reject) => {
+      const headers = { host: new URL(SITE).host, authorization: `Bearer ${secret}` };
+      const asked = request({ host: "127.0.0.1", port, path: "/api/tv/allowances", headers, agent: false }, async (answer) => {
+        resolve({ status: answer.statusCode, body: JSON.parse((await answer.toArray()).join("")) });
+      });
+      asked.on("error", reject).end();
+    });
+  return { ask, cut: () => new Promise((done) => line.close(done)), mend: () => mend(port) };
 }
 /** Where a parent's phone gets its notifications. */
 async function aPhone(home) {
@@ -180,6 +201,43 @@ test("a TV that keeps trying asks the parents, and leaves them alone after a no"
   assert.equal((await at.power("tv-1", "playing")).asking, true, "somebody has just turned it on");
   assert.equal(await at.tries("tv-1"), "pending");
   assert.deepEqual(await at.online(), {});
+});
+
+test("a cut line is noticed at both ends, and each tells the parents by itself", async () => {
+  const { home, parent } = await family();
+  const phone = await aPhone(home);
+  const line = await aLine();
+  const told = [];
+  let now = 0;
+  const at = await house(home, { ask: line.ask, tell: (news) => told.push(news), clock: () => now });
+  /** So many seconds go by at both ends, and the house asks. */
+  const later = async (seconds) => {
+    now += seconds;
+    await home.pass(seconds);
+    return at.online().then(() => "answered", ({ message }) => message);
+  };
+  const pushed = async (count) => (await apple.to(phone, count)).map(({ payload }) => payload.aps.alert.title);
+  assert.equal(await later(240), "answered");
+
+  await line.cut();
+  assert.equal(await later(240), "no answer: ECONNREFUSED");
+  assert.deepEqual(told, [], "it may be short");
+  await later(70);
+  await later(HOUR);
+  assert.deepEqual(told, ["OpenCozy doesn't answer your home"]);
+  assert.deepEqual(await pushed(1), ["Your home has lost touch with OpenCozy"]);
+
+  await line.mend();
+  assert.equal(await later(5), "answered");
+  assert.deepEqual(told.splice(0), ["OpenCozy doesn't answer your home", "OpenCozy answers your home again"]);
+  assert.deepEqual(await pushed(2), ["Your home has lost touch with OpenCozy", "Your home is back in touch"]);
+
+  // The line is fine, and the house has a key that nobody takes any more.
+  for (const { id } of (await parent.get("/credentials")).body.items) await parent.send("DELETE", `/credentials/${id}`);
+  assert.equal(await later(240), "no answer: 401");
+  await later(70);
+  assert.deepEqual(told, ["OpenCozy doesn't answer your home"]);
+  await line.cut();
 });
 
 test("parents hear once that the house is silent, and once that it is back", async () => {
