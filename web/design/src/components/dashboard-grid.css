@@ -22,6 +22,19 @@
   .oc-dash__item--full {
     grid-column: 1 / -1;
   }
+
+  .oc-dash--fill {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .oc-dash--fill > .oc-dash__item--full {
+    flex: 1 1 100%;
+  }
+
+  .oc-dash--fill > .oc-dash__item--half {
+    flex: 1 1 calc(50% - var(--space-lg));
+  }
 }
 
 /* The wall display is one screen: cards that don't fit scroll in it. On a small one the page scrolls

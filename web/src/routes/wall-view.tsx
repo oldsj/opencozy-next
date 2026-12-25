@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 import { DashboardGrid, DashboardItem, EmptyState } from '@app/design';
 
@@ -23,9 +23,9 @@ export const cardLabels: Record<CardKind, { title: string; detail: string; scope
 export const cardKinds = Object.keys(cardLabels) as CardKind[];
 
 // The wall display's Today tab: the view a parent chose for it, or the standard wall, which is the
-// people board (`children`) and then every card this display may show. `session` is undefined until the
-// first answer, so that no other card shows first, and null when there was none. `at`: the household's
-// time, by the server's clock.
+// people board (`children`) and then every card this display may show, two to a row. `session` is
+// undefined until the first answer, so that no other card shows first, and null when there was none.
+// `at`: the household's time, by the server's clock.
 export function WallView({
   session,
   at,
@@ -39,15 +39,14 @@ export function WallView({
 }) {
   const show: Record<CardKind, ReactNode> = { today: children, tvs: <DisplayTvs />, calendar: <DisplayCalendar at={at} kids={kids} />, meals: <DisplayMeals at={at} />, home: <DisplayHome /> };
   if (session === undefined) return null;
-  if (!session?.cards) {
-    return cardKinds.map((kind) => (kind === 'today' || session?.scopes.includes(cardLabels[kind].scope)) && <Fragment key={kind}>{show[kind]}</Fragment>);
-  }
-  if (session.cards.length === 0) {
+  const cards: readonly ViewCard[] =
+    session?.cards ?? cardKinds.filter((kind) => kind === 'today' || session?.scopes.includes(cardLabels[kind].scope)).map((kind) => ({ kind, size: 'half' }));
+  if (cards.length === 0) {
     return <EmptyState variant="surface" title="Nothing to show here" description="This display isn’t allowed to show the cards of its view. A parent can choose another under Displays." />;
   }
   return (
-    <DashboardGrid>
-      {session.cards.map(({ kind, size }) => (
+    <DashboardGrid fill={!session?.cards}>
+      {cards.map(({ kind, size }) => (
         <DashboardItem key={kind} size={kind === 'today' ? 'full' : size}>
           {show[kind]}
         </DashboardItem>
