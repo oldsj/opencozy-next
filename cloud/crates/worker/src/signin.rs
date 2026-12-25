@@ -4,6 +4,7 @@ use crate::{
     access_token::{self, Checked},
     directory, door,
     fault::Fault,
+    front,
     household::{self, sessions::Gives},
     limit, objects,
 };
@@ -60,8 +61,15 @@ pub async fn enter(
             let cookie = session_cookie(&session, household::sessions::WEB_S);
             let answer = answer
                 .with_header("Location", next.as_deref().unwrap_or("/"))?
-                .with_header("Set-Cookie", &cookie)?;
-            (answer.empty(), None)
+                .empty();
+            answer.headers().append("Set-Cookie", &cookie)?;
+            // A browser is one or the other. A wall where a parent signs in has to be paired again.
+            if door::has_cookie(request, door::DISPLAY)? {
+                let _ = front::sign_out(request, env, door::DISPLAY).await; // a fault has been logged
+                let gone = door::set_cookie(door::DISPLAY, "", 0);
+                answer.headers().append("Set-Cookie", &gone)?;
+            }
+            (answer, None)
         }
         Err(no) => {
             let why = match no {

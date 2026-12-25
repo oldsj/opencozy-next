@@ -1064,6 +1064,7 @@ pub struct DisplaySession {
         skip_serializing_if = "Option::is_none"
     )]
     pub cards: Option<Vec<ViewCard>>,
+    pub household: Household,
     pub scopes: Vec<DisplayScope>,
 }
 

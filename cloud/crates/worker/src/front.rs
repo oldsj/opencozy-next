@@ -45,11 +45,11 @@ thread_local! {
     static KNOWN: RefCell<HashMap<String, (i64, Leads)>> = RefCell::new(HashMap::new());
 }
 
-/// What the Worker answers: the household's word, or its own refusal, and for the browser a cookie.
+/// What the Worker answers: the household's word, or its own refusal, and cookies for the browser.
 #[derive(Default)]
 pub struct Done {
     pub operation: Option<Operation>,
-    pub cookie: Option<String>,
+    pub cookies: Vec<String>,
     /// Live updates, in place of an answer.
     pub socket: Option<Response>,
 }
@@ -101,42 +101,35 @@ pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<An
             None => None,
         },
     };
-    for shown in door::shown(request)? {
-        let Some(leads) = leads(request, env, shown.door()).await? else {
-            continue;
-        };
-        if operation == Operation::GetStarted {
-            // Any credential will do, also a device's ID without a signature: it is one bit.
-            let started = leads.started;
-            return ok(&GetStartedAnswer { started });
-        }
-        if !leads.started && !BEFORE_THE_START.contains(&operation) {
-            return refuse(409, "not_started", "Your family hasn't moved here yet.");
-        }
-        if operation == Operation::CreateDisplay {
-            asked.wall = pairing::wall(request, env, &asked.body).await?;
-        }
-        asked.shown = shown;
-        let answer: Answer = if listens {
-            let call = household::Call::Listen(asked.clone());
-            match objects::listen(env, &leads.store, &call).await? {
-                Ok(socket) => {
-                    done.socket = Some(socket);
-                    return Ok(switched());
-                }
-                Err(answer) => answer,
-            }
-        } else {
-            let call = household::Call::Ask(asked.clone());
-            objects::household(env, &leads.store, &call).await?
-        };
-        // The Worker can still remember a door that has closed. A wall's browser may have a parent's old
-        // session too, and must not hear that the wall itself is out.
-        if answer.status != 401 {
-            return Ok(answer);
-        }
+    let Some(shown) = door::shown(request)? else {
+        return Err(sign_in_first());
+    };
+    let Some(leads) = leads(request, env, shown.door()).await? else {
+        return Err(sign_in_first());
+    };
+    if operation == Operation::GetStarted {
+        // Any credential will do, also a device's ID without a signature: it is one bit.
+        let started = leads.started;
+        return ok(&GetStartedAnswer { started });
     }
-    Err(sign_in_first())
+    if !leads.started && !BEFORE_THE_START.contains(&operation) {
+        return refuse(409, "not_started", "Your family hasn't moved here yet.");
+    }
+    if operation == Operation::CreateDisplay {
+        asked.wall = pairing::wall(request, env, &asked.body).await?;
+    }
+    asked.shown = shown;
+    if listens {
+        let call = household::Call::Listen(asked);
+        return match objects::listen(env, &leads.store, &call).await? {
+            Ok(socket) => {
+                done.socket = Some(socket);
+                Ok(switched())
+            }
+            Err(answer) => Ok(answer),
+        };
+    }
+    objects::household(env, &leads.store, &household::Call::Ask(asked)).await
 }
 
 /// Where a door leads. A door that leads nowhere is asked for each time.
@@ -209,9 +202,9 @@ fn from_our_page(request: &Request, here: &Url) -> Result<bool, Fault> {
     })
 }
 
-/// Ends the parent's session in this browser, if there is one.
-pub async fn sign_out(request: &Request, env: &Env) -> Result<Answer, Fault> {
-    if let Some(session) = door::cookie(request, door::SESSION)?
+/// Ends the parent's session in this browser, or the wall it was, if there is one.
+pub async fn sign_out(request: &Request, env: &Env, cookie: &str) -> Result<Answer, Fault> {
+    if let Some(session) = door::cookie(request, cookie)?
         && let Some(leads) = leads(request, env, session.door()).await?
     {
         let call = household::Call::SignOut(session.door());
@@ -237,8 +230,8 @@ impl Public<'_> {
         let wanted = api::read(self.operation, &self.parameters, self.query, body);
         match wanted.map_err(household::invalid)? {
             Wanted::AuthChange(AuthChange::Logout) => {
-                done.cookie = Some(session_cookie("", 0));
-                sign_out(request, env).await
+                done.cookies.push(session_cookie("", 0));
+                sign_out(request, env, door::SESSION).await
             }
             Wanted::DevicesChange(DevicesChange::PairDevice { body }) => {
                 limit::tries(request, env).await?;
