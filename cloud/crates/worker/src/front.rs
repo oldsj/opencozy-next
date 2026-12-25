@@ -96,6 +96,10 @@ pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<An
         key: request.headers().get("Idempotency-Key")?,
         shown: Shown::Token(String::new()),
         wall: None,
+        network: match door::cookie(request, door::DISPLAY)? {
+            Some(_) => Some(door::network(request, env)?),
+            None => None,
+        },
     };
     for shown in door::shown(request)? {
         let Some(leads) = leads(env, shown.door()).await? else {

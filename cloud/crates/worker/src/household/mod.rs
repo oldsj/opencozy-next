@@ -58,6 +58,7 @@ const AREAS: &[Area] = &[
     ("commands", commands::STEPS),
     ("credentials", credentials::STEPS),
     ("devices", devices::STEPS),
+    ("displays", displays::STEPS),
     ("jobs", jobs::STEPS),
     #[cfg(feature = "local")]
     ("local", local::STEPS),
@@ -230,6 +231,8 @@ pub struct Asked {
     pub shown: Shown,
     /// For `createDisplay`: the door of the wall that shows this code, as the Directory knows it.
     pub wall: Option<String>,
+    /// From a wall's browser: its network, as a keyed hash.
+    pub network: Option<String>,
 }
 
 #[durable_object]
@@ -422,7 +425,9 @@ impl Household {
         // Nothing waits between the check and the open socket, or the credential could end unnoticed.
         let now = self.now()?;
         let (_, _, caller) = self.admit(asked, &now)?;
-        live::open(&self.state, &caller, now.at)
+        let socket = live::open(&self.state, &caller, now.at);
+        self.settle().await; // parents may have to hear about the wall's network
+        socket
     }
 
     /// Who asks for what, if they may.
@@ -433,6 +438,7 @@ impl Household {
         let look = Look::new(&self.store, now);
         let caller = credentials::find(&self.store, now, asked)?.ok_or_else(sign_in_first)?;
         allowed(&look, operation.rule(), &parameters, &caller)?;
+        displays::notice_network(self, now, &caller, asked)?;
         Ok((operation, parameters, caller))
     }
 
