@@ -133,8 +133,6 @@ Nobody finds their family without it, and it isn't in the backups. All it knows 
 
 ## What isn't here yet
 
-- A limit for made-up tokens. Each makes the Worker ask the Directory, which is one object for everybody. Trying to
-  sign in or to pair has one (`limit::tries`).
 - The operator's way in. Making a household, `Operator` (above) and the import are asked straight at an object, which
   only a program that holds the binding can do. Tests do it with `world.object`. The parents in a household are added in
   the app (`household/adults.rs`), and Access has a list of addresses of its own.

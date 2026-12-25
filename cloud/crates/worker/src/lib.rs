@@ -4,6 +4,7 @@ mod access_token;
 mod answer;
 mod apple;
 mod crash;
+mod device_page;
 mod directory;
 mod door;
 mod fault;
@@ -72,6 +73,9 @@ async fn answer(request: &mut Request, env: &Env) -> Result<Response, Fault> {
     let (name, response, code) = if path == "/signin" && get && our_host(request, env)? {
         let (response, code) = signin::enter(request, env).await?;
         ("signin", response, code.map(str::to_owned))
+    } else if path == "/device/session" && get && our_host(request, env)? {
+        let (response, code) = device_page::enter(request, env).await?;
+        ("device-page", response, code.map(str::to_owned))
     } else {
         let answer = if !our_host(request, env)? {
             refuse(421, "wrong_host", "Nobody lives at this address.")
