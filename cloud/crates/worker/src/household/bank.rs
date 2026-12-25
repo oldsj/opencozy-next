@@ -3,7 +3,7 @@
 //!
 //! `changed` is the way to them from outside: a reward, a parent's gift, taking one back.
 use super::{
-    screen_time,
+    screen_time, tvs,
     work::{Change, Look},
 };
 use crate::fault::{Fault, must};
@@ -52,13 +52,10 @@ pub fn changed<T>(
     by: Option<Uuid>,
     work: impl FnOnce(&mut Bank) -> Result<T, Fault>,
 ) -> Result<T, Fault> {
-    if screen == Screen::Ipad {
-        return screen_time::with_bank(change, None, child, credit, by, work);
+    match screen {
+        Screen::Ipad => screen_time::with_bank(change, None, child, credit, by, work),
+        Screen::Tv => tvs::bank_changed(change, child, credit, by, work),
     }
-    let mut bank = load(change, child, screen, &[credit])?;
-    let done = work(&mut bank)?;
-    save(change, child, screen, &bank, by)?;
-    Ok(done)
 }
 
 /// The credits with something left, and `also` those that the rules need though they may have nothing left.

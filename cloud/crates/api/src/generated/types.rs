@@ -2369,14 +2369,6 @@ impl Limits for NewRoutine {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct NewTv {
-    #[serde(
-        rename = "haEntityId",
-        default,
-        deserialize_with = "there",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub ha_entity_id: Option<Option<String>>,
-    pub macs: Vec<String>,
     pub name: String,
     #[serde(
         rename = "openHours",
@@ -2396,15 +2388,6 @@ pub struct NewTv {
 limited!(NewTv);
 impl Limits for NewTv {
     fn check(&self) -> Result<(), Invalid> {
-        if let Some(Some(one)) = &self.ha_entity_id {
-            length("haEntityId", one, 0, 255)?;
-            pattern("haEntityId", one, "^[a-z0-9_]{1,64}[.][a-z0-9_]{1,190}$")?;
-        }
-        count("macs", &self.macs, 1, 8)?;
-        unique("macs", &self.macs)?;
-        for one in &self.macs {
-            pattern("macs", one, "^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$")?;
-        }
         length("name", &self.name, 1, 80)?;
         pattern("name", &self.name, "\\S")?;
         if let Some(Some(one)) = &self.room {
@@ -3470,10 +3453,9 @@ pub enum TodayItemState {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct Tv {
-    #[serde(rename = "haEntityId", deserialize_with = "or_null")]
-    pub ha_entity_id: Option<String>,
     pub id: Uuid,
-    pub macs: Vec<String>,
+    /// Made with the TV, never changed, and never used again for another one. The house calls the TV by it
+    pub key: String,
     pub name: String,
     #[serde(rename = "openHours", deserialize_with = "or_null")]
     pub open_hours: Option<OpenHours>,
@@ -3488,6 +3470,8 @@ pub struct Tv {
 limited!(Tv);
 impl Limits for Tv {
     fn check(&self) -> Result<(), Invalid> {
+        length("key", &self.key, 1, 64)?;
+        pattern("key", &self.key, "^[a-z0-9][a-z0-9_.-]*$")?;
         whole("version", &self.version, 1, 2147483647)?;
         Ok(())
     }
@@ -3496,7 +3480,7 @@ impl Limits for Tv {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct TvAllowance {
-    pub mac: String,
+    pub key: String,
     #[serde(rename = "secondsRemaining")]
     pub seconds_remaining: i64,
 }
@@ -3504,6 +3488,8 @@ pub struct TvAllowance {
 limited!(TvAllowance);
 impl Limits for TvAllowance {
     fn check(&self) -> Result<(), Invalid> {
+        length("key", &self.key, 1, 64)?;
+        pattern("key", &self.key, "^[a-z0-9][a-z0-9_.-]*$")?;
         whole("secondsRemaining", &self.seconds_remaining, 1, 300)?;
         Ok(())
     }
@@ -3526,23 +3512,34 @@ pub struct TvAsked {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct TvAttempt {
+    pub key: String,
     #[serde(rename = "lastSeenAt")]
     pub last_seen_at: Timestamp,
-    pub mac: String,
 }
 
 limited!(TvAttempt);
 impl Limits for TvAttempt {
     fn check(&self) -> Result<(), Invalid> {
-        pattern("mac", &self.mac, "^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$")?;
+        length("key", &self.key, 1, 64)?;
+        pattern("key", &self.key, "^[a-z0-9][a-z0-9_.-]*$")?;
         Ok(())
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct TvAttemptResult {
-    pub mac: String,
+    pub key: String,
     pub state: TvAttemptResultState,
+}
+
+limited!(TvAttemptResult);
+impl Limits for TvAttemptResult {
+    fn check(&self) -> Result<(), Invalid> {
+        length("key", &self.key, 1, 64)?;
+        pattern("key", &self.key, "^[a-z0-9][a-z0-9_.-]*$")?;
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3591,7 +3588,7 @@ pub struct TvChild {
     pub can_watch: bool,
     #[serde(rename = "childId")]
     pub child_id: Uuid,
-    pub color: String,
+    pub color: ProfileColor,
     /// The child's allowed hours now; null with no rule
     #[serde(deserialize_with = "or_null")]
     pub hours: Option<WindowStatus>,
@@ -3654,9 +3651,6 @@ pub enum TvCreditSource {
 pub struct TvEdit {
     #[serde(rename = "expectedVersion")]
     pub expected_version: i64,
-    #[serde(rename = "haEntityId", deserialize_with = "or_null")]
-    pub ha_entity_id: Option<String>,
-    pub macs: Vec<String>,
     pub name: String,
     #[serde(rename = "openHours", deserialize_with = "or_null")]
     pub open_hours: Option<OpenHours>,
@@ -3668,15 +3662,6 @@ limited!(TvEdit);
 impl Limits for TvEdit {
     fn check(&self) -> Result<(), Invalid> {
         whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
-        if let Some(one) = &self.ha_entity_id {
-            length("haEntityId", one, 0, 255)?;
-            pattern("haEntityId", one, "^[a-z0-9_]{1,64}[.][a-z0-9_]{1,190}$")?;
-        }
-        count("macs", &self.macs, 1, 8)?;
-        unique("macs", &self.macs)?;
-        for one in &self.macs {
-            pattern("macs", one, "^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$")?;
-        }
         length("name", &self.name, 1, 80)?;
         pattern("name", &self.name, "\\S")?;
         if let Some(one) = &self.room {
@@ -3743,8 +3728,7 @@ pub enum TvPower {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct TvPowerReport {
-    #[serde(rename = "entityId")]
-    pub entity_id: String,
+    pub key: String,
     #[serde(
         rename = "lastChanged",
         default,
@@ -3759,12 +3743,8 @@ pub struct TvPowerReport {
 limited!(TvPowerReport);
 impl Limits for TvPowerReport {
     fn check(&self) -> Result<(), Invalid> {
-        length("entityId", &self.entity_id, 0, 255)?;
-        pattern(
-            "entityId",
-            &self.entity_id,
-            "^[a-z0-9_]{1,64}[.][a-z0-9_]{1,190}$",
-        )?;
+        length("key", &self.key, 1, 64)?;
+        pattern("key", &self.key, "^[a-z0-9][a-z0-9_.-]*$")?;
         length("state", &self.state, 0, 32)?;
         pattern("state", &self.state, "^[a-z_]{1,32}$")?;
         Ok(())
@@ -3918,6 +3898,8 @@ pub enum TvSessionEndReason {
     OpenHours,
     #[serde(rename = "parent_override")]
     ParentOverride,
+    #[serde(rename = "house_silent")]
+    HouseSilent,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3931,10 +3913,9 @@ pub enum TvSessionWatcher {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct TvState {
-    #[serde(rename = "haEntityId", deserialize_with = "or_null")]
-    pub ha_entity_id: Option<String>,
     pub id: Uuid,
-    pub macs: Vec<String>,
+    /// Made with the TV, never changed, and never used again for another one. The house calls the TV by it
+    pub key: String,
     pub name: String,
     /// Online without a session (open hours, or opened by a parent)
     pub open: bool,
@@ -3965,6 +3946,8 @@ pub struct TvState {
 limited!(TvState);
 impl Limits for TvState {
     fn check(&self) -> Result<(), Invalid> {
+        length("key", &self.key, 1, 64)?;
+        pattern("key", &self.key, "^[a-z0-9][a-z0-9_.-]*$")?;
         whole("version", &self.version, 1, 2147483647)?;
         Ok(())
     }
