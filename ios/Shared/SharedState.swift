@@ -221,6 +221,10 @@ public struct SharedStore: Sendable {
         nonmutating set { encode(newValue, Self.unlockKey) }
     }
 
+    /// Whether time can be running here: a server has said until when (or that it's locked), or
+    /// "one more minute" is on. Not once the device is unpaired or refused (`lockNow`).
+    public var followsServerTime: Bool { unlockState != nil || oneMoreMinute != nil }
+
     /// The window end the current DeviceActivity schedule was armed for.
     public var scheduledLockAt: Date? {
         get { decode(Date.self, Self.scheduledKey) }

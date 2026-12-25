@@ -139,6 +139,18 @@ struct LockTests {
         #expect(!model.syncFailed)
     }
 
+    /// The date and time can't be set by hand while time can run, and can again once unpaired.
+    @Test func theClockRuleEndsWithThePairing() {
+        let lock = ScreenTimeLock(store: SharedStore(suiteName: "opencozy.tests.\(UUID().uuidString)"))
+        #expect(!lock.store.followsServerTime)
+        lock.update(unlockedUntil: nil)
+        #expect(lock.store.followsServerTime, "locked, but time can start at any sync")
+        lock.lockNow()
+        #expect(!lock.store.followsServerTime)
+        OneMoreMinute.start(store: lock.store, clock: .now())
+        #expect(lock.store.followsServerTime)
+    }
+
     @Test func aRefusedUploadDoesNotHideAParentsEnd() async {
         let (model, server) = await unlocked()
         model.lock.store.enqueue(ScreenTimeEvent(id: "0195f2d4-0000-7000-8000-0000000000e1", kind: .oneMoreMinute, at: .now()))

@@ -226,8 +226,10 @@ public struct ScreenTimeLock {
         guard let selection, !selection.isEmpty else { return .noSelection }
 
         // The schedules that bring the shield back follow the wall clock. Turned back while nothing
-        // of ours runs, they would come late, so the clock can't be set by hand.
-        if settings.dateAndTime.requireAutomaticDateAndTime != true { settings.dateAndTime.requireAutomaticDateAndTime = true }
+        // of ours runs, they would come late, so the clock can't be set by hand. Unpaired, no time
+        // can run, and the rule goes.
+        let automaticClock: Bool? = store.followsServerTime ? true : nil
+        if settings.dateAndTime.requireAutomaticDateAndTime != automaticClock { settings.dateAndTime.requireAutomaticDateAndTime = automaticClock }
 
         let state = store.unlockState
         let decision = LockDecision.decide(state: state, bonus: store.oneMoreMinute, clock: clock, context: context,
