@@ -201,7 +201,7 @@ impl Row {
     }
 }
 
-fn open_hours(wire: Option<&types::OpenHours>) -> Result<Option<OpenHours>, Fault> {
+pub fn open_hours(wire: Option<&types::OpenHours>) -> Result<Option<OpenHours>, Fault> {
     let Some(wire) = wire else {
         return Ok(None);
     };

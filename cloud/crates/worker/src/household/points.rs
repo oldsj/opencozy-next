@@ -1,7 +1,7 @@
 //! Points. The rules decide (`rules::points`), and the tables hold them to it: an entry never
 //! changes, a source is paid once, and no balance goes below zero.
 //!
-//! `moved` is the only way to points, for every area.
+//! `moved` is the only way to points, for every area. The import has `bring`, by the same rules.
 use super::{
     credentials::Caller,
     live::Topic,
@@ -82,7 +82,7 @@ struct Row {
 
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "Kind", rename_all = "lowercase")]
-enum KindName {
+pub enum KindName {
     Award,
     Reversal,
     Spend,
@@ -117,6 +117,45 @@ pub fn moved<T>(
     note: Note,
     work: impl FnOnce(&mut Points) -> Result<T, Fault>,
 ) -> Result<T, Fault> {
+    stored(change, child, source, note, change.now.at.0, work)
+}
+
+/// An entry from the app that the family had before.
+pub struct Old {
+    pub id: Uuid,
+    pub child: Uuid,
+    pub kind: Kind,
+    pub points: i64,
+    pub source: Uuid,
+    pub at: i64,
+}
+
+/// Stores it with its own ID and time. It has to be what the rules would make of it here.
+pub fn bring(change: &Change, old: &Old, note: Note) -> Result<(), Fault> {
+    let (id, source, amount) = (old.id, old.source, old.points);
+    stored(change, old.child, source, note, old.at, |points| {
+        match old.kind {
+            Kind::Award => points.award(id, source, amount)?,
+            Kind::Reversal => points.reverse(id, source)?,
+            Kind::Spend => points.spend(id, source, amount.saturating_neg())?,
+            Kind::Refund => points.refund(id, source, amount)?,
+            Kind::Correction => points.correct(id, amount)?,
+        }
+        match points.entries.last() {
+            Some(new) if new.points == amount => Ok(()),
+            _ => refuse(422, "not_as_it_was", "It moves other points than it says."),
+        }
+    })
+}
+
+fn stored<T>(
+    change: &Change,
+    child: Uuid,
+    source: Uuid,
+    note: Note,
+    at: i64,
+    work: impl FnOnce(&mut Points) -> Result<T, Fault>,
+) -> Result<T, Fault> {
     let entry = |row: Row| Entry {
         id: row.id,
         child: row.child,
@@ -143,7 +182,7 @@ pub fn moved<T>(
             title: note.title.into(),
             reason: note.reason.map(|reason| reason.trim().into()),
             adult: note.by,
-            at: change.now.at.0,
+            at,
         };
         change.run(
             "INSERT INTO entry (id, child, kind, points, source, undoes, title, reason, adult, at)

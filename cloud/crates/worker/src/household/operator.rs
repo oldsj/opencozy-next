@@ -1,6 +1,6 @@
 //! What only the operator asks, who runs the installation: making a family, starting it, and its backups.
 //! No request leads here. `cloud/operator/` is the way in.
-use super::{Household, adults, backup, credentials, people, restore, work::Change};
+use super::{Household, adults, backup, credentials, import, people, restore, work::Change};
 use crate::{
     answer::{Answer, nothing, ok},
     directory, door,
@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashSet;
 use uuid::Uuid;
+use worker::Request;
 
 #[derive(Serialize, Deserialize)]
 pub enum Call {
@@ -20,6 +21,9 @@ pub enum Call {
     Who,
     /// Makes a family in this object, which has to be new. It hasn't started.
     Make(Family),
+    /// Fills this family with what it had in the app from before, which is the request's body. If it isn't to
+    /// `keep` it, it only says how it would have gone.
+    Import { keep: bool },
     /// Whether this server counts from now on, or the one from before.
     Started(bool),
     /// Writes a backup now: its name.
@@ -62,20 +66,25 @@ struct NewChild {
     color: Option<ProfileColor>,
 }
 
-pub async fn answer(household: &Household, call: Call) -> Answer {
-    done(household, call).await.unwrap_or_else(Answer::from)
+pub async fn answer(household: &Household, call: Call, request: &mut Request) -> Answer {
+    let done = done(household, call, request).await;
+    done.unwrap_or_else(Answer::from)
 }
 
-async fn done(household: &Household, call: Call) -> Result<Answer, Fault> {
+async fn done(household: &Household, call: Call, request: &mut Request) -> Result<Answer, Fault> {
     // What an object says that the family has left is old: its backup would be the newest, and its doors would
     // let those in who were removed since.
-    let at_home = matches!(call, Call::Started(_) | Call::BackUp | Call::OpenDoors);
+    let at_home = matches!(
+        call,
+        Call::Import { .. } | Call::Started(_) | Call::BackUp | Call::OpenDoors
+    );
     if at_home && restore::stopped(household).await? {
         return restore::moved();
     }
     match call {
         Call::Who => who(household),
         Call::Make(family) => make(household, &family).await,
+        Call::Import { keep } => import::import(household, request, keep).await,
         Call::Started(started) => start(household, started).await,
         Call::BackUp => ok(&backup::write(household).await?),
         Call::Restore(file) => restore::restore(household, &file).await,

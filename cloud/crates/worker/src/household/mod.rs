@@ -10,6 +10,7 @@ pub mod devices;
 pub mod displays;
 mod export;
 mod house;
+mod import;
 mod inbox;
 mod jobs;
 mod keys;
@@ -240,7 +241,9 @@ impl DurableObject for Household {
             Err(fault) => return objects::answer::<()>(Err(fault)),
         };
         match call {
-            Call::Operator(call) => objects::answer(Ok(operator::answer(self, call).await)),
+            Call::Operator(call) => {
+                objects::answer(Ok(operator::answer(self, call, &mut request).await))
+            }
             Call::Rest => {
                 objects::answer(Ok(restore::rest(self).await.unwrap_or_else(Answer::from)))
             }
