@@ -2961,7 +2961,7 @@ export interface components {
             watchingTvId: components["schemas"]["Id"] | null;
             /** @description The child's allowed hours now; null with no rule */
             hours: components["schemas"]["WindowStatus"] | null;
-            /** @description Has TV time, is inside their hours and isn't watching another TV */
+            /** @description Has more than a minute of TV time, is inside their hours and isn't watching a TV */
             canWatch: boolean;
             /** @description canWatch, not watching, and has a paired device to start it from */
             canStartOwn: boolean;
@@ -3844,7 +3844,7 @@ export interface components {
                 "application/json": components["schemas"]["OpenedTvs"];
             };
         };
-        /** @description tv_open (it's open, nobody needs to turn it on), already_watching (another TV), no_tv_time, outside_hours, or house_silent (the TVs can't be reached right now) */
+        /** @description tv_open (it's open, nobody needs to turn it on), already_watching (another TV), no_tv_time (a minute or less is left, or until their hours end), outside_hours, or house_silent (the TVs can't be reached right now) */
         StartConflict: {
             headers: {
                 [name: string]: unknown;

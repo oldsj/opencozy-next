@@ -182,7 +182,10 @@ impl Refusal {
                 "already_watching",
                 "They're already watching another TV.".into(),
             ),
-            Self::NoTvTime => ("no_tv_time", "No TV time left.".into()),
+            Self::NoTvTime => (
+                "no_tv_time",
+                "Not enough TV time left. It takes more than a minute to start.".into(),
+            ),
             Self::NotOpen => ("not_open", "That TV isn't open. Open it first.".into()),
             Self::OpenLimit => (
                 "open_limit",

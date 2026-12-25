@@ -7629,7 +7629,7 @@ components:
             - type: 'null'
         canWatch:
           type: boolean
-          description: Has TV time, is inside their hours and isn't watching another TV
+          description: Has more than a minute of TV time, is inside their hours and isn't watching a TV
         canStartOwn:
           type: boolean
           description: canWatch, not watching, and has a paired device to start it from
@@ -9697,7 +9697,7 @@ components:
           schema:
             $ref: '#/components/schemas/OpenedTvs'
     StartConflict:
-      description: tv_open (it's open, nobody needs to turn it on), already_watching (another TV), no_tv_time, outside_hours, or house_silent (the TVs can't be reached right now)
+      description: tv_open (it's open, nobody needs to turn it on), already_watching (another TV), no_tv_time (a minute or less is left, or until their hours end), outside_hours, or house_silent (the TVs can't be reached right now)
       content:
         application/json:
           schema:
