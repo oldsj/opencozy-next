@@ -61,6 +61,12 @@ pub enum Call {
         until: i64,
         address: String,
     },
+    /// Keeps the door of an address for this household, which is about to open it. For so many seconds.
+    Claim {
+        household: Uuid,
+        door: String,
+        lasts: i64,
+    },
     /// Doors that a household opened or closed. Sending them again changes nothing.
     Doors { household: Uuid, doors: Vec<Door> },
     /// A wall screen waits behind this door for a parent to enter the code.
@@ -81,12 +87,16 @@ pub enum Call {
         store: String,
         doors: Vec<String>,
     },
-    #[cfg(feature = "local")]
+    /// A new household, with no doors yet.
     Make {
         household: Uuid,
         store: String,
         started: bool,
     },
+    /// Its apps use this server from now on, or the one from before again.
+    Started { household: Uuid, started: bool },
+    /// Every household, for the operator.
+    Homes,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -102,6 +112,9 @@ pub enum Reply {
     /// The token was used before.
     Used,
     Home(Home),
+    /// It is another household's.
+    Taken,
+    Homes(Vec<serde_json::Value>),
     Done,
 }
 
@@ -169,6 +182,30 @@ impl Directory {
                     None => Ok(Reply::Used),
                 }
             }
+            Call::Claim {
+                household,
+                door,
+                lasts,
+            } => {
+                self.store.run(
+                    "DELETE FROM door WHERE until < ?1->>'now'",
+                    json!({"now": now}),
+                )?;
+                // A door that is open for good stays so.
+                self.store.run(
+                    "INSERT INTO door (key, household, until)
+                     VALUES (?1->>'key', ?1->>'household', ?1->>'until')
+                     ON CONFLICT DO UPDATE SET until = excluded.until
+                     WHERE household = excluded.household AND until IS NOT NULL",
+                    json!({"key": door, "household": household, "until": now + lasts}),
+                )?;
+                let ours: Option<String> = self.store.one(
+                    "SELECT json_quote(key) AS json FROM door
+                     WHERE key = ?1->>'key' AND household = ?1->>'household'",
+                    json!({"key": door, "household": household}),
+                )?;
+                Ok(ours.map_or(Reply::Taken, |_| Reply::Done))
+            }
             Call::Doors { household, doors } => {
                 self.store
                     .together(|| self.change_doors(household, &doors))?;
@@ -193,9 +230,11 @@ impl Directory {
                 Ok(door.map_or(Reply::Nowhere, Reply::Wall))
             }
             Call::Home(household) => {
+                // An address with an end is only claimed: nobody comes in with it.
                 let home = self.store.one(
                     "SELECT json_object('store', store, 'doors', (SELECT json_group_array(key) FROM door
-                        WHERE household = household.id AND (until IS NULL OR until > ?1->>'now'))) AS json
+                        WHERE household = household.id
+                            AND (until IS NULL OR until > ?1->>'now' AND key NOT LIKE 'address:%'))) AS json
                      FROM household WHERE id = ?1->>'household'",
                     json!({"household": household, "now": now}),
                 )?;
@@ -221,7 +260,6 @@ impl Directory {
                 })?;
                 Ok(Reply::Done)
             }
-            #[cfg(feature = "local")]
             Call::Make {
                 household,
                 store,
@@ -233,6 +271,18 @@ impl Directory {
                 )?;
                 Ok(Reply::Done)
             }
+            Call::Started { household, started } => {
+                self.store.run(
+                    "UPDATE household SET started = ?1->>'started' WHERE id = ?1->>'household'",
+                    json!({"household": household, "started": i64::from(started)}),
+                )?;
+                Ok(Reply::Done)
+            }
+            Call::Homes => Ok(Reply::Homes(self.store.rows(
+                "SELECT json_object('household', id, 'object', store, 'started', json(iif(started, 'true', 'false'))) AS json
+                 FROM household ORDER BY rowid",
+                json!({}),
+            )?)),
         }
     }
 

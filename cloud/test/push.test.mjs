@@ -125,3 +125,35 @@ test("a busy Apple is asked again, but not about what has left the inbox, and an
   const last = (await apple.to(busy, 3))[2];
   assert.deepEqual([last.type, last.replaces, last.payload.opencozy.pendingCount], ["background", next, 0]);
 });
+
+test("an iPad is woken until it has locked, and nobody wakes one that did", async () => {
+  const home = await family();
+  const childId = home.children[0];
+  const time = `/children/${childId}/screen-time`;
+  assert.equal((await home.adult.post(`${time}/grant`, { minutes: 30, startNow: true })).status, 200);
+  const [locks, sleeps] = [await home.as("device"), await home.as("device")];
+  const [quick, slow] = [address(), address()];
+  for (const [ipad, token] of [[locks, quick], [sleeps, slow]]) {
+    assert.ok((await ipad.get(time)).body.unlockedUntil);
+    await register(ipad, token);
+  }
+  const { ending } = (await home.adult.post(`${time}/end`, { scope: "now", refund: true })).body.screenTime;
+  const lock = async (ipad) => assert.equal((await ipad.post("/device/screen-time/locked", { window: ending.window })).status, 204);
+  await apple.to(quick);
+  await apple.to(slow);
+  await lock(locks);
+  // After 15 seconds, after a minute, and then every five.
+  let woken = 1;
+  for (const seconds of [15, 45, 300, 300]) {
+    await home.pass(seconds);
+    woken += 1;
+    await apple.to(slow, woken);
+  }
+  assert.equal((await apple.to(quick)).length, 1);
+  assert.ok((await apple.to(slow)).every(({ type }) => type === "background"));
+
+  await lock(sleeps);
+  await home.pass(300);
+  await until(async () => (await home.rows("SELECT json_quote(key) AS json FROM job WHERE kind IN ('wake_ipads', 'send_push')")).length === 0);
+  assert.equal((await apple.to(slow)).length, woken);
+});

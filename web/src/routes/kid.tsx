@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 
 import { AppFrame } from '@app/design';
 
+import { FamilyZone } from '../offline/clock';
 import { CantReach } from '../offline/notices';
 import { DeviceProvider, useDevice } from '../offline/on-device';
 import { TodayBoard } from './today';
@@ -29,7 +30,7 @@ function Kid() {
     if (status === 'ended') void navigate({ to: '/device/expired', replace: true });
   }, [status, navigate]);
 
-  if (who?.child) return <TodayBoard key={`${who.household.id}/${who.child.id}`} household={who.household} kid={who.child} />;
+  if (who?.child) return <FamilyZone value={who.household.timeZone}><TodayBoard key={`${who.household.id}/${who.child.id}`} household={who.household} kid={who.child} /></FamilyZone>;
   if (status === 'offline') return <CantReach />;
   return (
     <AppFrame aria-busy="true" contentClassName="grid place-content-center">

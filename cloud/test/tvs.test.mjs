@@ -1,0 +1,167 @@
+// TVs: off unless somebody may watch now, and a child's time is used once, for what they watched.
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { after, test } from "node:test";
+import { house } from "../local/house.mjs";
+import * as apple from "../local/outside/apple.mjs";
+import { anHour } from "../local/things/tvs.mjs";
+import { start } from "../local/world.mjs";
+
+const world = await start();
+after(() => world.close());
+
+const HOUR = 3600;
+let families = 0;
+/** Two TVs, and a first child with an hour of TV time. */
+async function family() {
+  const home = await world.family({ name: "Maple House", adults: [["Olive", `tvs${families++}@example.test`]], children: ["Robin", "Wren"] });
+  const parent = await home.as("adult");
+  const [robin, wren] = home.children;
+  const den = await parent.made("/tvs", { name: "Den TV" });
+  const playroom = await parent.made("/tvs", { name: "Playroom TV" });
+  const [at, credit] = await Promise.all([house(home), anHour(parent, robin)]);
+  /** So many seconds go by, and the house keeps asking. */
+  const pass = async (seconds) => {
+    for (let left = seconds; left > 0; left -= 240) {
+      await home.pass(Math.min(left, 240));
+      await at.online();
+    }
+  };
+  const watch = (tv, childId, more) => parent.post(`/tvs/${tv.id}/session`, childId ? { watcher: "child", childId } : { watcher: "parents" }, more);
+  const time = async (child = robin) => (await parent.get(`/children/${child}/tv`)).body;
+  const history = async () => (await parent.get("/tvs/history")).body;
+  const question = async (tv) => (await parent.get("/inbox")).body.tvs.tvs.find((one) => one.id === tv.id)?.prompt;
+  const answer = ({ id }, body) => parent.post(`/tv-prompts/${id}/answer`, { expectedVersion: 1, ...body });
+  return { home, parent, robin, wren, den, playroom, credit, at, pass, watch, time, history, question, answer };
+}
+const refused = (answer, status, code) => assert.deepEqual([answer.status, answer.body.error?.code], [status, code], answer.text);
+/** The clock runs on while a test does something. */
+const about = (seconds, expected) => assert.ok(Math.abs(seconds - expected) <= 5, `${seconds} instead of about ${expected}`);
+
+test("a TV is off until somebody may watch, and off again when they may not", async () => {
+  const { home, parent, robin, wren, den, playroom, at, pass, watch, time, history, question, answer } = await family();
+  assert.deepEqual([den.key, playroom.key], ["tv-1", "tv-2"]);
+  assert.deepEqual(await at.online(), {});
+  assert.deepEqual(await at.power("tv-1", "playing"), { tvId: den.id, power: "on", online: false, asking: true });
+  const asked = await question(den);
+  refused(await answer(asked, { answer: "child", childId: wren }), 409, "no_tv_time");
+  refused(await answer(asked, { answer: "child" }), 422, "invalid_answer");
+  assert.deepEqual(await at.online(), {});
+
+  // On their own iPad a child can say yes to a TV that asks, and stop only what they watch.
+  const [robins, wrens] = await Promise.all([robin, wren].map((child) => home.as("device", { children: [child] })));
+  refused(await robins.post(`/children/${robin}/tv/watch`, { tvId: playroom.id }), 409, "not_asking");
+  assert.equal((await robins.post(`/children/${robin}/tv/watch`, { tvId: den.id })).status, 200);
+  assert.deepEqual(await at.online(), { "tv-1": 300 });
+  refused(await answer(asked, { answer: "parents" }), 409, "already_answered");
+  refused(await watch(playroom, robin), 409, "already_watching");
+  refused(await wrens.post(`/tvs/${den.id}/done`), 403, "not_your_session");
+
+  // The house cuts it off a minute early, because what is loaded plays on. Then the hour is used, once.
+  await pass(HOUR - 100);
+  assert.ok((await at.online())["tv-1"] < 60);
+  await pass(60);
+  assert.deepEqual(await at.online(), {});
+  await pass(60);
+  assert.equal((await time()).secondsRemaining, 0);
+  const [over] = (await history()).sessions;
+  assert.deepEqual([over.endReason, over.watchedSeconds, over.childName], ["time_up", HOUR, "Robin"]);
+
+  // Parents aren't charged. A TV that is turned off is off for the house too.
+  assert.equal((await watch(den)).body.watcher, "parents");
+  assert.deepEqual(await at.online(), { "tv-1": 300 });
+  await at.power("tv-1", "off");
+  assert.deepEqual(await at.online(), {});
+
+  // Opened by a parent, for everybody, until it closes. Nobody else ever gets a removed TV's key.
+  assert.equal((await parent.post("/tvs/open", { all: true, duration: "1h" })).status, 200);
+  assert.deepEqual(await at.online(), { "tv-1": 300, "tv-2": 300 });
+  await parent.post("/tvs/close", { tvIds: [den.id] });
+  assert.deepEqual(await at.online(), { "tv-2": 300 });
+  assert.equal((await parent.send("DELETE", `/tvs/${playroom.id}`)).status, 204);
+  assert.deepEqual(await at.online(), {});
+  assert.equal((await parent.made("/tvs", { name: "Attic TV" })).key, "tv-3");
+});
+
+test("while the house is silent no time starts, and what runs ends with the rest banked once", async () => {
+  const { home, robin, den, at, pass, watch, time, history } = await family();
+  refused(await watch(den, robin), 409, "house_silent");
+  await at.online();
+  await home.pass(70);
+  refused(await watch(den, robin), 409, "house_silent");
+  about((await time()).secondsRemaining, HOUR);
+  await at.online();
+  assert.equal((await watch(den, robin, { key: "one-tap" })).status, 200);
+  await pass(600);
+
+  // Most questions write nothing, and yet what is stored is never old.
+  const noted = async () => (await home.rows("SELECT CAST(asked AS TEXT) AS json FROM house"))[0];
+  const before = await noted();
+  await home.pass(3);
+  await at.online();
+  assert.equal(await noted(), before);
+  await home.pass(10);
+  await at.online();
+  assert.ok((await noted()) >= before + 13);
+
+  // Then nothing for two hours. The last answer let the TV run for five minutes.
+  await home.pass(2 * HOUR);
+  about((await time()).secondsRemaining, HOUR - 613 - 300);
+  assert.deepEqual(await at.online(), {});
+  const [over, ...others] = (await history()).sessions;
+  assert.deepEqual([over.endReason, others], ["house_silent", []]);
+  about(over.watchedSeconds, 913);
+  assert.equal((await time()).secondsRemaining, HOUR - over.watchedSeconds);
+  await watch(den, robin, { key: "one-tap" }); // sent again, it starts nothing
+  assert.deepEqual(await at.online(), {});
+});
+
+test("time given or taken back while a TV runs counts what was watched first", async () => {
+  const { home, parent, robin, den, credit, at, pass, watch, time, history } = await family();
+  await at.online();
+  await watch(den, robin);
+  await pass(900);
+  const more = await anHour(parent, robin);
+  about((await time()).watching.secondsRemaining, 2 * HOUR - 900);
+  const cancel = async (id) => (await parent.post(`/redemptions/${id}/cancel`, { expectedVersion: 1 })).body;
+  refused(await parent.post(`/children/${robin}/tv/credits/${more}/forfeit`), 409, "cancel_the_reward");
+
+  assert.equal((await cancel(more)).refundedPoints, 6, "none of it was watched");
+  about((await time()).watching.secondsRemaining, HOUR - 900);
+  assert.deepEqual(await at.online(), { "tv-1": 300 });
+  await pass(930);
+  const half = await cancel(credit);
+  assert.deepEqual([half.refundedPoints, half.usedMinutes], [2, 31], "a little more than half was watched");
+  assert.deepEqual(await at.online(), {}, "nothing is left to watch with");
+  assert.deepEqual([(await time()).secondsRemaining, (await history()).sessions[0].endReason], [0, "time_up"]);
+
+  // A child who is archived leaves the TV, and pays for what they watched.
+  await anHour(parent, robin);
+  await watch(den, robin);
+  await pass(600);
+  assert.equal((await parent.send("PATCH", `/children/${robin}`, { name: "Robin", archived: true, expectedVersion: 1 })).status, 200);
+  assert.deepEqual(await at.online(), {});
+  about((await home.rows("SELECT CAST(sum(seconds - used) AS TEXT) AS json FROM credit WHERE closed = 0"))[0], HOUR - 600);
+});
+
+test("a TV that keeps trying asks the parents, and leaves them alone after a no", async () => {
+  const { home, den, at, question, answer } = await family();
+  const phone = randomBytes(32).toString("hex");
+  await (await home.as("phone")).send("PUT", "/phone/session/push", { token: phone, environment: "production" });
+  const tries = [];
+  for (const wait of [0, 60, 60, 61, 60]) {
+    await home.pass(wait);
+    tries.push(await at.tries("tv-1"));
+  }
+  assert.deepEqual(tries, ["suppressed", "suppressed", "suppressed", "requested", "pending"]);
+  assert.equal(await at.tries("tv-9"), "unknown");
+  const asked = await question(den);
+  assert.equal((await answer(asked, { answer: "not_now" })).body.prompt.state, "dismissed");
+  const told = (await apple.to(phone, 2)).map(({ payload }) => payload.opencozy);
+  assert.deepEqual(told, [{ type: "approval.pending", itemId: asked.id, pendingCount: 1 }, { type: "approval.resolved", itemId: asked.id, pendingCount: 0 }]);
+  assert.equal(await at.tries("tv-1"), "suppressed");
+  await home.pass(5);
+  assert.equal((await at.power("tv-1", "playing")).asking, true, "somebody has just turned it on");
+  assert.equal(await at.tries("tv-1"), "pending");
+  assert.deepEqual(await at.online(), {});
+});

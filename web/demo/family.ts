@@ -30,7 +30,8 @@ export const household: S['Household'] = {
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   version: 1,
 };
-const me = (): S['Me'] => ({ adult: { id: 'adult-1', email: 'sam@example.test', name: parent }, household, signedInAt: iso() });
+let parents: S['Adult'][] = [{ id: 'adult-1', email: 'sam@example.test', name: parent, you: true }, { id: 'adult-2', email: 'alex@example.test', name: 'Alex', you: false }];
+const me = (): S['Me'] => ({ adult: { id: 'adult-1', email: 'sam@example.test', name: must(parents[0]).name }, household, signedInAt: iso() });
 
 // ---- The children and their day ----------------------------------------------------------
 
@@ -222,12 +223,13 @@ function run(k: Kid, seconds: number, banked: boolean): S['Spend'] {
 }
 const midnight = () => new Date().setHours(24, 0, 0, 0);
 
-const tv = (name: string, room: string | null, n: number): Tv => ({
-  id: id(), name, room, macs: [`02:00:5e:10:00:0${String(n)}`], haEntityId: null, power: 'off', powerChangedAt: null, openHours: null, version: 1, openUntil: null, session: null, prompt: null,
+let tvsMade = 0;
+const tv = (name: string, room: string | null): Tv => ({
+  id: id(), name, room, key: `tv-${String((tvsMade += 1))}`, power: 'off', powerChangedAt: null, openHours: null, version: 1, openUntil: null, session: null, prompt: null,
 });
-const den = tv('Den TV', null, 1);
-const playroom = tv('Playroom TV', null, 2);
-let tvs = [den, playroom, tv('Bedroom TV', 'Upstairs', 3)];
+const den = tv('Den TV', null);
+const playroom = tv('Playroom TV', null);
+let tvs = [den, playroom, tv('Bedroom TV', 'Upstairs')];
 let tvHistory: S['TvSession'][] = [];
 
 function charge(t: Tv, reason: NonNullable<S['TvSession']['endReason']>) {
@@ -333,6 +335,7 @@ on('patch', '/household', ({ body }) => {
   Object.assign(household, { name: body.name ?? household.name, timeZone: body.timeZone ?? household.timeZone, version: household.version + 1 });
   return ok(household);
 });
+on('get', '/household/export', () => ok({ about: 'A made-up family', household, children: live() }));
 on('get', '/household/web-filter', () => ok(webFilter));
 on('put', '/household/web-filter', ({ body }) => ok((webFilter = body)));
 on('get', '/meals', ({ query }) => ok(mealWeek(query.week)));
@@ -427,6 +430,21 @@ on('get', '/devices', () =>
 
 const stale = (what: string) => refuse(409, 'version_conflict', `This ${what} changed since you opened it. Check it and save again.`);
 
+on('get', '/adults', () => ok({ items: parents }));
+on('post', '/adults', ({ body }) => {
+  const p = { id: id(), ...body, you: false };
+  parents = [...parents, p];
+  return created(p);
+});
+on('put', '/adults/{adultId}', ({ path, body }) => {
+  const p = { ...must(parents.find((x) => x.id === path.adultId)), ...body };
+  parents = parents.map((x) => (x.id === p.id ? p : x));
+  return ok(p);
+});
+on('delete', '/adults/{adultId}', ({ path }) => {
+  parents = parents.filter((x) => x.id !== path.adultId);
+  return gone();
+});
 on('get', '/children', ({ query }) => ok({ items: (query.includeArchived ? kids : live()).map(publicKid) }));
 on('get', '/children/{childId}', ({ path }) => ok(publicKid(kidOf(path.childId))));
 on('post', '/children', ({ body }) => {
@@ -666,7 +684,7 @@ const tvOf = (tvId: string) => {
   settle();
   return must(tvs.find((t) => t.id === tvId));
 };
-const plainTv = ({ id: tvId, name, room, macs, haEntityId, power, powerChangedAt, openHours, version }: Tv): S['Tv'] => ({ id: tvId, name, room, macs, haEntityId, power, powerChangedAt, openHours, version });
+const plainTv = ({ id: tvId, name, room, key, power, powerChangedAt, openHours, version }: Tv): S['Tv'] => ({ id: tvId, name, room, key, power, powerChangedAt, openHours, version });
 
 on('get', '/tvs', () => ok(tvList()));
 on('get', '/tvs/history', () => {
@@ -684,7 +702,7 @@ on('get', '/tvs/display', () => {
   });
 });
 on('post', '/tvs', ({ body }) => {
-  const t: Tv = { ...tv(body.name, body.room ?? null, tvs.length + 1), macs: body.macs, haEntityId: body.haEntityId ?? null, openHours: body.openHours ?? null };
+  const t: Tv = { ...tv(body.name, body.room ?? null), openHours: body.openHours ?? null };
   tvs = [...tvs, t];
   return created(plainTv(t));
 });

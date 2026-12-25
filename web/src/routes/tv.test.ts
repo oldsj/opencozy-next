@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { fromWeekdays, minutesLabel, openHours, parseMacs, secondsUntil, toWeekdays, whoChoices, type TvChild } from './tv';
+import { timeIn } from '../offline/clock';
+import { fromWeekdays, minutesLabel, openHours, secondsUntil, toWeekdays, whoChoices, type TvChild } from './tv';
 
 const kid = (over: Partial<TvChild>): TvChild => ({
   childId: 'c1', name: 'Abby', color: 'sky', tvSecondsRemaining: 1500, watchingTvId: null, hours: null, canWatch: true, canStartOwn: false, ...over,
 });
 
+const time = (iso: string) => timeIn('America/New_York', Date.parse(iso));
+
 describe('whoChoices', () => {
   it('offers parents, each child with their time, open and not now', () => {
-    const c = whoChoices('tv1', [kid({}), kid({ childId: 'c2', name: 'Ben', tvSecondsRemaining: 0 })], { open: true, notNow: true });
+    const c = whoChoices('tv1', [kid({}), kid({ childId: 'c2', name: 'Ben', tvSecondsRemaining: 0 })], time, { open: true, notNow: true });
     expect(c.map((x) => [x.value, x.detail, x.disabled ?? false])).toEqual([
       ['parents', undefined, false],
       ['child:c1', '25 min', false],
@@ -18,14 +21,14 @@ describe('whoChoices', () => {
     ]);
   });
   it('says why a child cannot start', () => {
-    const later = new Date(2026, 10, 21, 16, 0).toISOString();
+    const later = '2026-11-21T21:00:00Z';
     const [, other, closed, here] = whoChoices('tv1', [
       kid({ watchingTvId: 'tv2' }),
       kid({ childId: 'c2', hours: { open: false, opensAt: later } }),
       kid({ childId: 'c3', watchingTvId: 'tv1' }),
-    ]);
+    ], time);
     expect(other).toMatchObject({ detail: 'on another TV', disabled: true });
-    expect(closed?.detail).toMatch(/^from /);
+    expect(closed?.detail).toMatch(/^from 4:00/); // the family's clock, wherever this runs
     expect(closed?.disabled).toBe(true);
     expect(here?.disabled).toBe(false);
   });
@@ -40,9 +43,6 @@ describe('labels and times', () => {
     expect(secondsUntil(end, 0, 40_000)).toBe(60);
     expect(secondsUntil(end, 10_000, 40_000)).toBe(50); // the server is 10 s ahead
     expect(secondsUntil(end, 0, 200_000)).toBe(0);
-  });
-  it('reads MACs one per line or comma', () => {
-    expect(parseMacs(' 02:00:5e:10:00:01\n02-00-5E-10-00-02, \n')).toEqual(['02:00:5e:10:00:01', '02-00-5E-10-00-02']);
   });
   it('sends every day as no days', () => {
     expect(toWeekdays([])).toBeUndefined();

@@ -25,7 +25,7 @@ const LONGER_S: i64 = 60;
 pub async fn start(request: &Request, env: &Env, done: &mut Done) -> Result<Answer, Fault> {
     limit::tries(request, env).await?;
     let (door, token) = door::new_token(Kind::Display, random()?);
-    let code = door::new_wall_code()?;
+    let code = door::new_code(6)?;
     let until = now_ms() / 1000 + CODE_S;
     let call = Call::Wait {
         door,

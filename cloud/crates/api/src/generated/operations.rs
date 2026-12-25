@@ -10,6 +10,10 @@ use uuid::Uuid;
 /// Everything that can be asked, sorted by path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Operation {
+    ListAdults,
+    AddAdult,
+    UpdateAdult,
+    RemoveAdult,
     Logout,
     GetMe,
     GetCalendar,
@@ -80,6 +84,7 @@ pub enum Operation {
     ReportHomeTiles,
     GetHousehold,
     UpdateHousehold,
+    ExportHousehold,
     GetWebFilter,
     SetWebFilter,
     GetInbox,
@@ -153,6 +158,10 @@ pub enum Operation {
 
 impl Operation {
     pub const ALL: &'static [Self] = &[
+        Self::ListAdults,
+        Self::AddAdult,
+        Self::UpdateAdult,
+        Self::RemoveAdult,
         Self::Logout,
         Self::GetMe,
         Self::GetCalendar,
@@ -223,6 +232,7 @@ impl Operation {
         Self::ReportHomeTiles,
         Self::GetHousehold,
         Self::UpdateHousehold,
+        Self::ExportHousehold,
         Self::GetWebFilter,
         Self::SetWebFilter,
         Self::GetInbox,
@@ -297,6 +307,58 @@ impl Operation {
     /// Where it is and who may call it.
     pub const fn rule(self) -> &'static Rule {
         match self {
+            Self::ListAdults => &Rule {
+                id: "listAdults",
+                method: "GET",
+                path: "/adults",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: false,
+                recorded: false,
+                body_limit: 65536,
+            },
+            Self::AddAdult => &Rule {
+                id: "addAdult",
+                method: "POST",
+                path: "/adults",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: true,
+                command: true,
+                recorded: true,
+                body_limit: 1024,
+            },
+            Self::UpdateAdult => &Rule {
+                id: "updateAdult",
+                method: "PUT",
+                path: "/adults/{adultId}",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: true,
+                command: true,
+                recorded: true,
+                body_limit: 1024,
+            },
+            Self::RemoveAdult => &Rule {
+                id: "removeAdult",
+                method: "DELETE",
+                path: "/adults/{adultId}",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: true,
+                command: true,
+                recorded: true,
+                body_limit: 65536,
+            },
             Self::Logout => &Rule {
                 id: "logout",
                 method: "POST",
@@ -1231,6 +1293,19 @@ impl Operation {
                 command: true,
                 recorded: true,
                 body_limit: 1024,
+            },
+            Self::ExportHousehold => &Rule {
+                id: "exportHousehold",
+                method: "GET",
+                path: "/household/export",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: true,
+                command: false,
+                recorded: false,
+                body_limit: 65536,
             },
             Self::GetWebFilter => &Rule {
                 id: "getWebFilter",
@@ -2174,6 +2249,8 @@ impl Operation {
 /// One request with everything that came with it, all of it within the contract's limits.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
+    AdultsRead(AdultsRead),
+    AdultsChange(AdultsChange),
     AuthRead(AuthRead),
     AuthChange(AuthChange),
     CalendarRead(CalendarRead),
@@ -2214,6 +2291,20 @@ pub enum Request {
     TvsChange(TvsChange),
     ViewsRead(ViewsRead),
     ViewsChange(ViewsChange),
+}
+
+/// `adults`, GET.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AdultsRead {
+    ListAdults,
+}
+
+/// `adults`, every other method.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AdultsChange {
+    AddAdult { body: AdultEdit },
+    UpdateAdult { adult_id: Uuid, body: AdultEdit },
+    RemoveAdult { adult_id: Uuid },
 }
 
 /// `auth`, GET.
@@ -2379,6 +2470,7 @@ pub enum DisplaysChange {
 #[derive(Clone, Debug, PartialEq)]
 pub enum HouseholdRead {
     GetHousehold,
+    ExportHousehold,
     GetStarted,
 }
 
@@ -2714,6 +2806,17 @@ pub fn read(
     body: &[u8],
 ) -> Result<Request, Invalid> {
     Ok(match operation {
+        Operation::ListAdults => Request::AdultsRead(AdultsRead::ListAdults),
+        Operation::AddAdult => Request::AdultsChange(AdultsChange::AddAdult {
+            body: from_body(body)?,
+        }),
+        Operation::UpdateAdult => Request::AdultsChange(AdultsChange::UpdateAdult {
+            adult_id: parameters.read("adultId")?,
+            body: from_body(body)?,
+        }),
+        Operation::RemoveAdult => Request::AdultsChange(AdultsChange::RemoveAdult {
+            adult_id: parameters.read("adultId")?,
+        }),
         Operation::Logout => Request::AuthChange(AuthChange::Logout),
         Operation::GetMe => Request::AuthRead(AuthRead::GetMe),
         Operation::GetCalendar => Request::CalendarRead(CalendarRead::GetCalendar {
@@ -2953,6 +3056,7 @@ pub fn read(
         Operation::UpdateHousehold => Request::HouseholdChange(HouseholdChange::UpdateHousehold {
             body: from_body(body)?,
         }),
+        Operation::ExportHousehold => Request::HouseholdRead(HouseholdRead::ExportHousehold),
         Operation::GetWebFilter => Request::ScreentimeRead(ScreentimeRead::GetWebFilter),
         Operation::SetWebFilter => Request::ScreentimeChange(ScreentimeChange::SetWebFilter {
             body: from_body(body)?,
