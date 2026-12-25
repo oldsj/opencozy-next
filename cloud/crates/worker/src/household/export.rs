@@ -31,14 +31,15 @@ const FAMILY: &[List] = &[
     (
         "devicesAndSessions",
         "SELECT json_patch('{}', json_object('kind', credential.kind, 'name', nullif(credential.name, ''),
-            'parent', adult.name, 'platform', device.platform, 'shows', view.name, 'mayUse', json(nullif(credential.scopes, '[]')),
+            'parent', adult.name, 'madeBy', maker.name, 'platform', device.platform, 'shows', view.name, 'mayUse', json(nullif(credential.scopes, '[]')),
             'children', json(iif(credential.children IS NULL, 'null', (SELECT json_group_array(child.name) FROM child
                 WHERE child.id IN (SELECT value FROM json_each(credential.children))))),
             'since', strftime('%FT%TZ', credential.created, 'unixepoch'),
             'signedIn', strftime('%FT%TZ', credential.signed_in, 'unixepoch'),
             'lastUsed', strftime('%FT%TZ', credential.used, 'unixepoch'),
             'until', strftime('%FT%TZ', credential.until, 'unixepoch'))) AS json
-         FROM credential LEFT JOIN adult ON adult.id = credential.adult LEFT JOIN device ON device.id = credential.id
+         FROM credential LEFT JOIN adult ON adult.id = credential.adult
+            LEFT JOIN adult AS maker ON maker.id = credential.maker LEFT JOIN device ON device.id = credential.id
             LEFT JOIN wall_view ON wall_view.wall = credential.id LEFT JOIN view ON view.id = wall_view.view
          ORDER BY credential.created, credential.rowid",
     ),
