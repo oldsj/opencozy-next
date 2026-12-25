@@ -1,5 +1,6 @@
 //! One family: everything it has, in one database that only this object opens. It decides who may do
 //! what, and one call runs at a time. `cloud/README.md` says how to add an area.
+mod backup;
 mod bank;
 mod chores;
 mod commands;
@@ -14,6 +15,7 @@ mod local;
 mod people;
 mod points;
 mod push;
+mod restore;
 mod rewards;
 pub mod sessions;
 mod today;
@@ -35,6 +37,7 @@ use api::{
     requests::{DevicesChange, Request as Wanted},
 };
 use credentials::Caller;
+pub use restore::moved;
 use rules::{Moment, Now};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
@@ -46,6 +49,7 @@ use worker::{
 
 /// Every part that has tables. One line per area, by name: so two branches rarely touch the same place.
 const AREAS: &[Area] = &[
+    ("backup", backup::STEPS),
     ("bank", bank::STEPS),
     ("chores", chores::STEPS),
     ("commands", commands::STEPS),
@@ -218,6 +222,8 @@ pub enum Call {
     Claim(String),
     /// The session behind this door ends: `Answer`.
     SignOut(String),
+    /// What only the operator asks, or another object of this family: `Answer`.
+    Operator(restore::Call),
     #[cfg(feature = "local")]
     Local(local::Call),
 }
@@ -263,6 +269,10 @@ impl DurableObject for Household {
             Err(fault) => return objects::answer::<()>(Err(fault)),
         };
         match call {
+            Call::Operator(call) => objects::answer(Ok(restore::answer(self, call).await)),
+            #[cfg(feature = "local")]
+            Call::Local(call) => objects::answer(self.local(call).await),
+            _ if matches!(restore::resting(&self.store), Ok(true)) => objects::gone(),
             Call::Ask(asked) => objects::answer(Ok(self.ask(asked).await)),
             Call::Listen(asked) => match self.listen(&asked).await {
                 Ok(socket) => Ok(socket),
@@ -289,8 +299,6 @@ impl DurableObject for Household {
             Call::SignOut(door) => {
                 objects::answer(self.once(|change| sessions::sign_out(change, &door)).await)
             }
-            #[cfg(feature = "local")]
-            Call::Local(call) => objects::answer(self.local(call).await),
         }
     }
 
@@ -330,6 +338,7 @@ impl DurableObject for Household {
 impl Household {
     /// The time and what this family's calendar says about it. Read once for each change.
     fn now(&self) -> Result<Now, Fault> {
+        restore::awake(&self.store)?;
         people::now(&self.store, self.at()?)
     }
 

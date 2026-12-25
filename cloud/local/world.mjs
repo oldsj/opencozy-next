@@ -146,10 +146,10 @@ const day = (offset, zone) => new Date(Date.now() + offset * 86_400_000).toLocal
 
 /** A made-up family with a household of its own, and callers of every kind for it. */
 async function family(world, { name, adults, children, zone = "America/New_York", firstDay = day(-30, zone), started = true }) {
-  const store = crypto.randomUUID();
-  const local = (call) => world.object("HOUSEHOLD", store, { Local: call });
-  const made = await local({ Make: { store, name, zone, first_day: firstDay, started, adults, children } });
-  const home = { ...made, store, name, today: (offset = 0) => day(offset, zone) };
+  const home = { store: crypto.randomUUID(), name, today: (offset = 0) => day(offset, zone) };
+  const local = (call) => world.object("HOUSEHOLD", home.store, { Local: call });
+  const made = await local({ Make: { store: home.store, name, zone, first_day: firstDay, started, adults, children } });
+  Object.assign(home, made);
   let passed = 0;
   /** So many seconds go by in this household. */
   home.pass = (seconds) => {
