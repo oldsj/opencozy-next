@@ -4,9 +4,10 @@
 use super::{
     Household,
     credentials::Caller,
+    google::{self, Followed},
     jobs,
     live::Topic,
-    not_ready, people,
+    people,
     work::{Change, Look},
 };
 use crate::{
@@ -25,7 +26,7 @@ use api::{
 };
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use rules::{
-    Moment,
+    Moment, Now,
     day::add_days,
     ics::{self, Span, When},
 };
@@ -143,9 +144,10 @@ pub fn read(look: &Look, caller: &Caller, wanted: CalendarRead) -> Result<Answer
                 calendars: all.iter().map(|one| one.source(look)).collect(),
             })
         }
+        // These need more than a look: `google.rs` answers them before anybody gets here.
         CalendarRead::GoogleCallback { .. }
         | CalendarRead::ListGoogleConnections
-        | CalendarRead::ListGoogleCalendars { .. } => not_ready(),
+        | CalendarRead::ListGoogleCalendars { .. } => must(None),
     }
 }
 
@@ -208,7 +210,9 @@ pub fn change(change: &Change, caller: &Caller, wanted: CalendarChange) -> Resul
         CalendarChange::ReplaceHouseEvents { body } => return replace(change, &body),
         CalendarChange::ConnectGoogle
         | CalendarChange::DisconnectGoogle { .. }
-        | CalendarChange::FollowGoogleCalendar { .. } => return not_ready(),
+        | CalendarChange::FollowGoogleCalendar { .. } => {
+            return google::change(change, caller, wanted);
+        }
     };
     change.tell(Topic::Calendar, None);
     answer
@@ -246,16 +250,16 @@ fn add_link(change: &Change, body: &NewCalendarLink) -> Result<Answer, Fault> {
     )?;
     let id = change.new_id()?;
     let sealed = seal.close_text(&id.to_string(), link.as_str())?;
-    let made = add(
+    add(
         change,
         id,
         json!({
             "provider": CalendarSourceProvider::Ics, "link": sealed, "name": body.name.trim(),
             "color": body.color, "shown": body.show_on_display,
         }),
-    );
+    )?;
     change.later(jobs::Kind::FetchCalendar, &id.to_string(), now)?;
-    made
+    created(&source(change, id)?)
 }
 
 fn add_house(change: &Change, body: &NewHouseCalendar) -> Result<Answer, Fault> {
@@ -266,17 +270,19 @@ fn add_house(change: &Change, body: &NewHouseCalendar) -> Result<Answer, Fault> 
     {
         return exists();
     }
+    let id = change.new_id()?;
     add(
         change,
-        change.new_id()?,
+        id,
         json!({
             "provider": CalendarSourceProvider::House, "key": body.key, "name": body.name.trim(),
             "color": body.color, "shown": body.show_on_display,
         }),
-    )
+    )?;
+    created(&source(change, id)?)
 }
 
-fn exists<T>() -> Result<T, Fault> {
+pub fn exists<T>() -> Result<T, Fault> {
     refuse(
         409,
         "calendar_exists",
@@ -284,7 +290,7 @@ fn exists<T>() -> Result<T, Fault> {
     )
 }
 
-fn room_for_one(look: &Look) -> Result<Vec<Calendar>, Fault> {
+pub fn room_for_one(look: &Look) -> Result<Vec<Calendar>, Fault> {
     let all = calendars(look, None)?;
     if all.len() >= MOST_CALENDARS {
         let words = "Your family has 50 calendars. Remove one to add another.";
@@ -293,7 +299,7 @@ fn room_for_one(look: &Look) -> Result<Vec<Calendar>, Fault> {
     Ok(all)
 }
 
-fn add(change: &Change, id: Uuid, row: serde_json::Value) -> Result<Answer, Fault> {
+pub fn add(change: &Change, id: Uuid, row: serde_json::Value) -> Result<(), Fault> {
     change.run(
         "INSERT INTO calendar (id, provider, link, house_key, name, color, shown, created)
          VALUES (?1->>'id', ?1->>'$.row.provider', ?1->>'$.row.link', ?1->>'$.row.key', ?1->>'$.row.name',
@@ -304,16 +310,21 @@ fn add(change: &Change, id: Uuid, row: serde_json::Value) -> Result<Answer, Faul
         jobs::Kind::CalendarOld,
         &id.to_string(),
         change.now.at + OLD_S,
-    )?;
-    created(&calendar(change, id)?.source(change))
+    )
+}
+
+/// One of them, as the calendars screen has it.
+pub fn source(look: &Look, id: Uuid) -> Result<CalendarSource, Fault> {
+    Ok(calendar(look, id)?.source(look))
 }
 
 #[derive(Deserialize)]
-struct Calendar {
+pub struct Calendar {
     id: Uuid,
     provider: CalendarSourceProvider,
     link: Option<String>,
     house_key: Option<String>,
+    google: Option<Followed>,
     name: String,
     color: ProfileColor,
     show_on_display: bool,
@@ -337,19 +348,23 @@ impl Calendar {
     fn source(&self, look: &Look) -> CalendarSource {
         use api::types::CalendarSourceStatus as Status;
         let silent = self.house_key.is_some() && self.old_at <= look.now.at.0;
+        let refused = self.google.as_ref().is_some_and(|google| google.refused);
         CalendarSource {
             color: self.color,
-            error: self
-                .error
+            error: refused
+                .then_some(CalendarErrorCode::TokenExpired)
+                .or(self.error)
                 .or(silent.then_some(CalendarErrorCode::HouseSilent)),
-            google_connection_id: None,
+            google_connection_id: self.google.as_ref().map(|google| google.account),
             house_key: self.house_key.clone(),
             id: self.id,
             last_sync_at: self.last_sync_at,
             name: self.name.clone(),
             provider: self.provider,
             show_on_display: self.show_on_display,
-            status: if self.fails > 0 || silent {
+            status: if refused {
+                Status::NeedsReauth
+            } else if self.fails > 0 || silent {
                 Status::Error
             } else {
                 Status::Ok
@@ -367,6 +382,10 @@ fn calendar(look: &Look, id: Uuid) -> Result<Calendar, Fault> {
 fn calendars(look: &Look, only: Option<Uuid>) -> Result<Vec<Calendar>, Fault> {
     look.rows(
         "SELECT json_object('id', id, 'provider', provider, 'link', link, 'house_key', house_key, 'name', name,
+            'google', json((SELECT json_object('account', account, 'google_id', google_id,
+                    'refused', json(iif(refused, 'true', 'false')))
+                FROM google_calendar JOIN google_account ON google_account.id = account
+                WHERE google_calendar.calendar = calendar.id)),
             'color', color, 'show_on_display', json(iif(shown, 'true', 'false')), 'version', version,
             'last_sync_at', strftime('%FT%TZ', synced, 'unixepoch'), 'error', error, 'fails', fails,
             'old_at', coalesce(synced, created) + ?1->>'old') AS json
@@ -649,23 +668,31 @@ fn store(
     )
 }
 
-/// The job: fetches a link and puts off the next time. How it went is stored in either case, so an
-/// error here is ours alone.
+/// The job: fetches a link or asks Google, and puts off the next time. How it went is stored in
+/// either case, so an error here is ours alone.
 pub async fn fetch(household: &Household, key: &str) -> Result<(), Fault> {
     let id: Uuid = must(key.parse().ok())?;
     let now = household.now()?;
     let found = calendars(&Look::new(&household.store, &now), Some(id))?.pop();
-    let Some(link) = found.and_then(|one| one.link) else {
-        return Ok(()); // a parent removed it
+    let days = |now: &Now| (add_days(now.today(), -1), add_days(now.today(), AHEAD_DAYS));
+    let read = match found.map(|one| (one.link, one.google)) {
+        Some((Some(link), _)) => {
+            let link = household.seal("calendar")?.open_text(key, &link)?;
+            let file = feed::fetch(&link).await?;
+            let now = household.now()?;
+            let (from, to) = days(&now);
+            file.and_then(|file| {
+                ics::read(&file, &now.zone, from, to).ok_or(CalendarErrorCode::InvalidCalendar)
+            })
+        }
+        // Once a parent has connected the account again, `google.rs` has this done at once.
+        Some((_, Some(google))) if !google.refused => {
+            google::events(household, &google, &now, days(&now)).await?
+        }
+        _ => return Ok(()), // a parent removed it
     };
-    let link = household.seal("calendar")?.open_text(key, &link)?;
-    let file = feed::fetch(&link).await?;
 
     let now = household.now()?;
-    let (from, to) = (add_days(now.today(), -1), add_days(now.today(), AHEAD_DAYS));
-    let read = file.and_then(|file| {
-        ics::read(&file, &now.zone, from, to).ok_or(CalendarErrorCode::InvalidCalendar)
-    });
     household.change(&now, |change| {
         // It may be gone by now, or have another name.
         let Some(calendar) = calendars(change, Some(id))?.pop() else {
@@ -689,6 +716,9 @@ pub async fn fetch(household: &Household, key: &str) -> Result<(), Fault> {
                     json!({"id": id, "why": why}),
                 )?;
                 let wait = AGAIN_S.saturating_mul(2_i64.saturating_pow(calendar.fails));
+                if why == CalendarErrorCode::TokenExpired {
+                    return Ok(()); // it is up to a parent now
+                }
                 wait.min(AGAIN_AT_MOST_S)
             }
         };

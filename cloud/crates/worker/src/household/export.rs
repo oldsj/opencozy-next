@@ -109,6 +109,16 @@ const FAMILY: &[List] = &[
          FROM blocked_site ORDER BY blocked_site.portal, blocked_site.name",
     ),
     (
+        "googleAccounts",
+        "SELECT json_patch('{}', json_object('email', google_account.email, 'connectedBy', adult.name,
+            'connected', strftime('%FT%TZ', google_account.created, 'unixepoch'),
+            'needsSignIn', json(iif(google_account.refused, 'true', 'null')),
+            'calendars', json((SELECT json_group_array(calendar.name) FROM google_calendar
+                JOIN calendar ON calendar.id = google_calendar.calendar
+                WHERE google_calendar.account = google_account.id)))) AS json
+         FROM google_account JOIN adult ON adult.id = google_account.adult ORDER BY google_account.email",
+    ),
+    (
         "calendars",
         "SELECT json_patch('{}', json_object('name', calendar.name, 'color', calendar.color,
             'comesFrom', iif(calendar.provider = 'ics', 'a link', calendar.provider), 'key', calendar.house_key,

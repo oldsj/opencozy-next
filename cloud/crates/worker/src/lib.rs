@@ -10,6 +10,7 @@ mod door;
 mod fault;
 mod feed;
 mod front;
+mod google;
 mod household;
 mod limit;
 mod objects;
@@ -113,6 +114,9 @@ fn respond(answer: Answer, cookies: Vec<String>) -> Result<Response, Fault> {
     }
     if answer.replayed {
         response = response.with_header("Idempotent-Replayed", "true")?;
+    }
+    if let Some(to) = answer.to {
+        response = response.with_header("Location", &to)?;
     }
     let response = match answer.json {
         Some(json) => response
