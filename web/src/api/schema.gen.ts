@@ -2293,7 +2293,7 @@ export interface paths {
         };
         /**
          * Which TVs may be online, and for how long (the house)
-         * @description Every TV with a running session or that is open, by its key, with the seconds it may stay online: at most 300. A TV that isn't in the answer may not be online. A session's TV drops out a minute before it ends (streaming apps keep playing from their buffer). Ask every few seconds: after a minute without a question a child's TV time can't start.
+         * @description Every TV with a running session or that is open, by its key, with the seconds it may stay online: at most 300. A TV that isn't in the answer may not be online. A session's TV drops out a minute before it ends (streaming apps keep playing from their buffer). Ask every few seconds: after a minute without a question a child's TV time can't start. After five minutes OpenCozy tells the parents that the house is silent. The house has to do the same from its end: after five minutes without a 200 it tells them by a way of its own, because a server that is gone can't.
          */
         get: operations["tvAllowances"];
         put?: never;

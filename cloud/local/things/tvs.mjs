@@ -43,7 +43,7 @@ export const refused = { forfeitTvCredit: 409 };
 /** What `make dev` shows in each of its families. The house keeps asking, so a child's time can start. */
 export async function dev({ home, adult }) {
   const [den] = await Promise.all([adult.made("/tvs", { name: "Den TV", room: "Den" }), adult.made("/tvs", { name: "Playroom TV" }), anHour(adult, home.children[0])]);
-  const { online, power } = await house(home);
+  const { online, power } = await house(home, { tell: (news) => console.log(`${home.name}, the house itself: ${news}`) });
   await power(den.key, "playing");
   await online();
   setInterval(() => online().catch(() => {}), 5_000);
