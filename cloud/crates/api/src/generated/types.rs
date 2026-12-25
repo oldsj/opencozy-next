@@ -1,0 +1,3659 @@
+// Made by `cargo xtask gen` from api/openapi.yaml. Never edit it.
+
+use crate::limits::*;
+use jiff::{Timestamp, civil::Date};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use uuid::Uuid;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AllowedHours {
+    #[serde(rename = "schoolNight")]
+    pub school_night: HoursWindow,
+    pub weekend: HoursWindow,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AnswerInboxItemAnswer {
+    pub id: Uuid,
+    pub state: AnswerInboxItemAnswerState,
+    #[serde(rename = "timeRequest")]
+    pub time_request: TimeRequest,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AnswerInboxItemAnswerState {
+    #[serde(rename = "approved")]
+    Approved,
+    #[serde(rename = "rejected")]
+    Rejected,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerInboxItemBody {
+    pub choice: TimeChoice,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApproveInboxItemBody {}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AskForTimeBody {}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct AssignChildren {
+    pub children: Vec<Uuid>,
+    pub scope: AssignChildrenScope,
+}
+
+limited!(AssignChildren);
+impl Limits for AssignChildren {
+    fn check(&self) -> Result<(), Invalid> {
+        count("children", &self.children, 0, 50)?;
+        unique("children", &self.children)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AssignChildrenScope {
+    #[serde(rename = "series")]
+    Series,
+    #[serde(rename = "occurrence")]
+    Occurrence,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AwardRule {
+    #[serde(rename = "activityKey")]
+    pub activity_key: String,
+    pub archived: bool,
+    /// The most points the rule gives one child in a household day
+    #[serde(rename = "dailyLimit")]
+    pub daily_limit: i64,
+    pub id: Uuid,
+    pub points: i64,
+    pub version: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct AwardRuleEdit {
+    #[serde(rename = "activityKey")]
+    pub activity_key: String,
+    pub archived: bool,
+    #[serde(rename = "dailyLimit")]
+    pub daily_limit: i64,
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+    pub points: i64,
+}
+
+limited!(AwardRuleEdit);
+impl Limits for AwardRuleEdit {
+    fn check(&self) -> Result<(), Invalid> {
+        length("activityKey", &self.activity_key, 1, 160)?;
+        pattern("activityKey", &self.activity_key, "^\\S(.*\\S)?$")?;
+        whole("dailyLimit", &self.daily_limit, 1, 1000000)?;
+        whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
+        whole("points", &self.points, 1, 1000000)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct CalendarEdit {
+    pub color: ProfileColor,
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+    pub name: String,
+    #[serde(rename = "showOnDisplay")]
+    pub show_on_display: bool,
+}
+
+limited!(CalendarEdit);
+impl Limits for CalendarEdit {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
+        length("name", &self.name, 1, 80)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CalendarErrorCode {
+    #[serde(rename = "timeout")]
+    Timeout,
+    #[serde(rename = "not_found")]
+    NotFound,
+    #[serde(rename = "access_denied")]
+    AccessDenied,
+    #[serde(rename = "too_large")]
+    TooLarge,
+    #[serde(rename = "invalid_calendar")]
+    InvalidCalendar,
+    #[serde(rename = "too_many_events")]
+    TooManyEvents,
+    #[serde(rename = "rate_limited")]
+    RateLimited,
+    #[serde(rename = "token_expired")]
+    TokenExpired,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CalendarEvent {
+    #[serde(rename = "allDay")]
+    pub all_day: bool,
+    pub calendar: CalendarRef,
+    pub children: Vec<Uuid>,
+    /// RFC3339, or the exclusive end date when allDay
+    pub end: String,
+    pub id: Uuid,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub location: Option<String>,
+    #[serde(rename = "seriesId")]
+    pub series_id: Uuid,
+    /// RFC3339 in household time, or a date when allDay
+    pub start: String,
+    pub status: CalendarEventStatus,
+    /// Up to 500 characters; missing means busy
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub title: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CalendarEventDetail {
+    #[serde(rename = "allDay")]
+    pub all_day: bool,
+    pub calendar: CalendarRef,
+    pub children: Vec<Uuid>,
+    /// Up to 4000 characters; never sent to displays
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub description: Option<String>,
+    pub end: String,
+    pub id: Uuid,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub location: Option<String>,
+    pub recurring: bool,
+    #[serde(rename = "seriesId")]
+    pub series_id: Uuid,
+    pub start: String,
+    pub status: CalendarEventDetailStatus,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub title: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CalendarEventDetailStatus {
+    #[serde(rename = "confirmed")]
+    Confirmed,
+    #[serde(rename = "tentative")]
+    Tentative,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CalendarEventStatus {
+    #[serde(rename = "confirmed")]
+    Confirmed,
+    #[serde(rename = "tentative")]
+    Tentative,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct CalendarList {
+    pub calendars: Vec<CalendarSource>,
+}
+
+limited!(CalendarList);
+impl Limits for CalendarList {
+    fn check(&self) -> Result<(), Invalid> {
+        count("calendars", &self.calendars, 0, 50)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CalendarRef {
+    pub color: ProfileColor,
+    pub id: Uuid,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CalendarResponse {
+    pub events: Vec<CalendarEvent>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CalendarSource {
+    pub color: ProfileColor,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub error: Option<CalendarErrorCode>,
+    /// For a Google calendar, the account it is followed through
+    #[serde(
+        rename = "googleConnectionId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub google_connection_id: Option<Uuid>,
+    pub id: Uuid,
+    #[serde(
+        rename = "lastSyncAt",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub last_sync_at: Option<Timestamp>,
+    pub name: String,
+    pub provider: CalendarSourceProvider,
+    #[serde(rename = "showOnDisplay")]
+    pub show_on_display: bool,
+    pub status: CalendarSourceStatus,
+    pub version: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CalendarSourceProvider {
+    #[serde(rename = "ics")]
+    Ics,
+    #[serde(rename = "google")]
+    Google,
+    #[serde(rename = "icloud")]
+    Icloud,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CalendarSourceStatus {
+    #[serde(rename = "ok")]
+    Ok,
+    #[serde(rename = "error")]
+    Error,
+    #[serde(rename = "needs_reauth")]
+    NeedsReauth,
+}
+
+/// A JSON-RPC 2.0 request or notification
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct CallMcpBody {
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub id: Option<Value>,
+    pub jsonrpc: String,
+    pub method: String,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub params: Option<Map<String, Value>>,
+}
+
+limited!(CallMcpBody);
+impl Limits for CallMcpBody {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.id {
+            either("id", one, &[Kind::Text(128), Kind::Whole])?;
+        }
+        exactly("jsonrpc", &self.jsonrpc, "2.0")?;
+        length("method", &self.method, 0, 64)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct CancelRedemptionBody {
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reason: Option<String>,
+}
+
+limited!(CancelRedemptionBody);
+impl Limits for CancelRedemptionBody {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
+        if let Some(one) = &self.reason {
+            length("reason", one, 0, 200)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckRoutineStepBody {
+    /// The household's date it was done on. Optional for now; today when left out.
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub day: Option<Date>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Child {
+    pub archived: bool,
+    pub color: ProfileColor,
+    pub id: Uuid,
+    pub name: String,
+    pub version: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChildTv {
+    /// TV time with some left, oldest first (watched in this order)
+    pub credits: Vec<TvCredit>,
+    #[serde(deserialize_with = "or_null")]
+    pub hours: Option<WindowStatus>,
+    #[serde(rename = "secondsRemaining")]
+    pub seconds_remaining: i64,
+    #[serde(rename = "serverTime")]
+    pub server_time: Timestamp,
+    /// TVs asking "Who's watching?" now with nobody on them, oldest first
+    pub waiting: Vec<WaitingTv>,
+    #[serde(deserialize_with = "or_null")]
+    pub watching: Option<Watching>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct Chore {
+    #[serde(rename = "childId")]
+    pub child_id: Uuid,
+    pub days: Vec<i64>,
+    pub id: Uuid,
+    pub points: i64,
+    pub title: String,
+    pub version: i64,
+}
+
+limited!(Chore);
+impl Limits for Chore {
+    fn check(&self) -> Result<(), Invalid> {
+        count("days", &self.days, 0, 7)?;
+        unique("days", &self.days)?;
+        for one in &self.days {
+            whole("days", one, 0, 6)?;
+        }
+        whole("version", &self.version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ChoreEdit {
+    #[serde(rename = "childId")]
+    pub child_id: Uuid,
+    pub days: Vec<i64>,
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+    pub points: i64,
+    pub title: String,
+}
+
+limited!(ChoreEdit);
+impl Limits for ChoreEdit {
+    fn check(&self) -> Result<(), Invalid> {
+        count("days", &self.days, 0, 7)?;
+        unique("days", &self.days)?;
+        for one in &self.days {
+            whole("days", one, 0, 6)?;
+        }
+        whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
+        whole("points", &self.points, 0, 1000)?;
+        length("title", &self.title, 1, 80)?;
+        pattern("title", &self.title, "\\S")?;
+        Ok(())
+    }
+}
+
+/// Every TV (all) or the ones listed, not both
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ChosenTvs {
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub all: Option<bool>,
+    #[serde(
+        rename = "tvIds",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tv_ids: Option<Vec<Uuid>>,
+}
+
+limited!(ChosenTvs);
+impl Limits for ChosenTvs {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.tv_ids {
+            count("tvIds", one, 1, 50)?;
+            unique("tvIds", one)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct ClearMealQuery {
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+}
+
+limited!(ClearMealQuery);
+impl Limits for ClearMealQuery {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompleteChoreBody {
+    /// The household's date it was done on. Optional for now; today when left out.
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub day: Option<Date>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct CreateChildBody {
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub color: Option<ProfileColor>,
+    pub name: String,
+}
+
+limited!(CreateChildBody);
+impl Limits for CreateChildBody {
+    fn check(&self) -> Result<(), Invalid> {
+        length("name", &self.name, 1, 40)?;
+        pattern("name", &self.name, "\\S")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CreateCredentialAnswer {
+    pub credential: Credential,
+    /// Shown once
+    pub secret: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct CreateCredentialBody {
+    #[serde(rename = "allChildren", default)]
+    pub all_children: bool,
+    /// For learning:award, the rules it may award with (at least one); otherwise none
+    #[serde(
+        rename = "awardRuleIds",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub award_rule_ids: Option<Vec<Uuid>>,
+    #[serde(
+        rename = "childIds",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub child_ids: Option<Vec<Uuid>>,
+    pub kind: CreateCredentialBodyKind,
+    pub name: String,
+    pub scopes: Vec<String>,
+}
+
+limited!(CreateCredentialBody);
+impl Limits for CreateCredentialBody {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.award_rule_ids {
+            count("awardRuleIds", one, 0, 100)?;
+            unique("awardRuleIds", one)?;
+        }
+        if let Some(one) = &self.child_ids {
+            count("childIds", one, 0, 50)?;
+            unique("childIds", one)?;
+        }
+        length("name", &self.name, 1, 80)?;
+        count("scopes", &self.scopes, 1, 32)?;
+        unique("scopes", &self.scopes)?;
+        for one in &self.scopes {
+            length("scopes", one, 0, 64)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CreateCredentialBodyKind {
+    #[serde(rename = "service")]
+    Service,
+    #[serde(rename = "assistant")]
+    Assistant,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateDevicePairingBody {
+    #[serde(rename = "childId")]
+    pub child_id: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateDeviceWebSessionAnswer {
+    #[serde(rename = "expiresAt")]
+    pub expires_at: Timestamp,
+    /// Same origin, /device/session?token=…
+    pub url: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Credential {
+    #[serde(rename = "allChildren")]
+    pub all_children: bool,
+    #[serde(rename = "awardRuleIds")]
+    pub award_rule_ids: Vec<Uuid>,
+    #[serde(rename = "childIds")]
+    pub child_ids: Vec<Uuid>,
+    #[serde(rename = "createdAt")]
+    pub created_at: Timestamp,
+    #[serde(
+        rename = "expiresAt",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub expires_at: Option<Timestamp>,
+    pub id: Uuid,
+    pub kind: CredentialKind,
+    pub name: String,
+    pub scopes: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CredentialKind {
+    #[serde(rename = "service")]
+    Service,
+    #[serde(rename = "assistant")]
+    Assistant,
+}
+
+/// Banked time with some left
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Credit {
+    #[serde(rename = "createdAt")]
+    pub created_at: Timestamp,
+    /// The parent who gave it, by name
+    #[serde(
+        rename = "grantedBy",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub granted_by: Option<String>,
+    pub id: Uuid,
+    pub minutes: i64,
+    #[serde(
+        rename = "redemptionId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub redemption_id: Option<Uuid>,
+    #[serde(
+        rename = "rewardTitle",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reward_title: Option<String>,
+    /// What it holds
+    pub seconds: i64,
+    /// A reward bought with points, a parent's grant, or a yes to "Ask for more time"
+    pub source: CreditSource,
+    #[serde(rename = "usedSeconds")]
+    pub used_seconds: i64,
+}
+
+/// A reward bought with points, a parent's grant, or a yes to "Ask for more time"
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CreditSource {
+    #[serde(rename = "redemption")]
+    Redemption,
+    #[serde(rename = "grant")]
+    Grant,
+    #[serde(rename = "time_request")]
+    TimeRequest,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Decision {
+    pub id: Uuid,
+    pub state: DecisionState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DecisionState {
+    #[serde(rename = "approved")]
+    Approved,
+    #[serde(rename = "rejected")]
+    Rejected,
+}
+
+/// `child` is null when the device's child was archived. Such a device can't act (its signed requests get 401) until an adult gives it to another child.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct Device {
+    #[serde(deserialize_with = "or_null")]
+    pub child: Option<DeviceChild>,
+    pub id: Uuid,
+    #[serde(
+        rename = "lastSeenAt",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub last_seen_at: Option<Timestamp>,
+    pub name: String,
+    #[serde(rename = "pairedAt")]
+    pub paired_at: Timestamp,
+    pub platform: Platform,
+}
+
+limited!(Device);
+impl Limits for Device {
+    fn check(&self) -> Result<(), Invalid> {
+        length("name", &self.name, 1, 80)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceChild {
+    pub color: ProfileColor,
+    pub id: Uuid,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct DeviceHousehold {
+    pub id: Uuid,
+    /// The message to show; the default when the household has none
+    #[serde(rename = "lockMessage")]
+    pub lock_message: String,
+    pub name: String,
+    /// IANA zone name; the household day follows it
+    #[serde(rename = "timeZone")]
+    pub time_zone: String,
+}
+
+limited!(DeviceHousehold);
+impl Limits for DeviceHousehold {
+    fn check(&self) -> Result<(), Invalid> {
+        length("lockMessage", &self.lock_message, 1, 200)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct DevicePairRequest {
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub code: Option<String>,
+    pub name: String,
+    pub platform: Platform,
+    pub proof: String,
+    /// The 65-byte uncompressed P-256 point (X9.63), standard base64
+    #[serde(rename = "publicKey")]
+    pub public_key: String,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub token: Option<String>,
+}
+
+limited!(DevicePairRequest);
+impl Limits for DevicePairRequest {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.code {
+            length("code", one, 0, 16)?;
+        }
+        length("name", &self.name, 1, 80)?;
+        pattern("proof", &self.proof, "^[A-Za-z0-9_-]{86}$")?;
+        length("publicKey", &self.public_key, 0, 100)?;
+        if let Some(one) = &self.token {
+            length("token", one, 0, 64)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct DevicePairingOffer {
+    /// Eight characters as XXXX-XXXX, from an alphabet without look-alikes
+    pub code: String,
+    #[serde(rename = "expiresAt")]
+    pub expires_at: Timestamp,
+    pub id: Uuid,
+    /// The QR code of qrPayload (error correction M), row by row; "1" is a dark module
+    #[serde(rename = "qrModules")]
+    pub qr_modules: Vec<String>,
+    /// opencozy-pair:v1?origin=<url-encoded origin>&token=<token>
+    #[serde(rename = "qrPayload")]
+    pub qr_payload: String,
+    /// 43 characters, base64url
+    pub token: String,
+}
+
+limited!(DevicePairingOffer);
+impl Limits for DevicePairingOffer {
+    fn check(&self) -> Result<(), Invalid> {
+        count("qrModules", &self.qr_modules, 0, 177)?;
+        for one in &self.qr_modules {
+            length("qrModules", one, 0, 177)?;
+            pattern("qrModules", one, "^[01]+$")?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceSelf {
+    pub device: Device,
+    pub household: DeviceHousehold,
+    #[serde(rename = "serverTime")]
+    pub server_time: Timestamp,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct Devices {
+    #[serde(rename = "defaultLockMessage")]
+    pub default_lock_message: String,
+    pub devices: Vec<Device>,
+    /// The household's own message; null means the default
+    #[serde(rename = "lockMessage", deserialize_with = "or_null")]
+    pub lock_message: Option<String>,
+}
+
+limited!(Devices);
+impl Limits for Devices {
+    fn check(&self) -> Result<(), Invalid> {
+        length("defaultLockMessage", &self.default_lock_message, 1, 200)?;
+        count("devices", &self.devices, 0, 200)?;
+        if let Some(one) = &self.lock_message {
+            length("lockMessage", one, 1, 200)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct DisconnectGoogleQuery {
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+}
+
+limited!(DisconnectGoogleQuery);
+impl Limits for DisconnectGoogleQuery {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Display {
+    #[serde(rename = "createdAt")]
+    pub created_at: Timestamp,
+    #[serde(rename = "expiresAt")]
+    pub expires_at: Timestamp,
+    pub id: Uuid,
+    pub name: String,
+    pub scopes: Vec<DisplayScope>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DisplayScope {
+    #[serde(rename = "today")]
+    Today,
+    #[serde(rename = "tv")]
+    Tv,
+    #[serde(rename = "calendar")]
+    Calendar,
+    #[serde(rename = "meals")]
+    Meals,
+    #[serde(rename = "dashboard")]
+    Dashboard,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DisplaySession {
+    pub scopes: Vec<DisplayScope>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DisplayTv {
+    pub asking: bool,
+    pub id: Uuid,
+    pub name: String,
+    #[serde(rename = "openClosesAt", deserialize_with = "or_null")]
+    pub open_closes_at: Option<Timestamp>,
+    #[serde(rename = "openUntil", deserialize_with = "or_null")]
+    pub open_until: Option<Timestamp>,
+    pub power: TvPower,
+    #[serde(deserialize_with = "or_null")]
+    pub room: Option<String>,
+    #[serde(deserialize_with = "or_null")]
+    pub session: Option<DisplayTvSession>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DisplayTvList {
+    #[serde(rename = "serverTime")]
+    pub server_time: Timestamp,
+    pub tvs: Vec<DisplayTv>,
+}
+
+/// Who is watching; a parents session has no countdown
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DisplayTvSession {
+    #[serde(rename = "childId", deserialize_with = "or_null")]
+    pub child_id: Option<Uuid>,
+    #[serde(rename = "childName", deserialize_with = "or_null")]
+    pub child_name: Option<String>,
+    #[serde(rename = "endsAt", deserialize_with = "or_null")]
+    pub ends_at: Option<Timestamp>,
+    #[serde(rename = "secondsRemaining", deserialize_with = "or_null")]
+    pub seconds_remaining: Option<i64>,
+    pub watcher: DisplayTvSessionWatcher,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DisplayTvSessionWatcher {
+    #[serde(rename = "parents")]
+    Parents,
+    #[serde(rename = "child")]
+    Child,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EndResult {
+    #[serde(rename = "cutSeconds")]
+    pub cut_seconds: i64,
+    #[serde(
+        rename = "endedAt",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub ended_at: Option<Timestamp>,
+    #[serde(rename = "forfeitedSeconds")]
+    pub forfeited_seconds: i64,
+    /// With `queued`, when the running window still ends
+    #[serde(
+        rename = "keptUntil",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub kept_until: Option<Timestamp>,
+    #[serde(rename = "refundedSeconds")]
+    pub refunded_seconds: i64,
+    pub scope: EndResultScope,
+    #[serde(rename = "screenTime")]
+    pub screen_time: ScreenTime,
+    /// Windows ended or cancelled
+    pub windows: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EndResultScope {
+    #[serde(rename = "now")]
+    Now,
+    #[serde(rename = "queued")]
+    Queued,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EndScreenTimeBody {
+    #[serde(default)]
+    pub refund: bool,
+    #[serde(default)]
+    pub scope: EndScreenTimeBodyScope,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum EndScreenTimeBodyScope {
+    #[default]
+    #[serde(rename = "now")]
+    Now,
+    #[serde(rename = "queued")]
+    Queued,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EndedTvSession {
+    #[serde(deserialize_with = "or_null")]
+    pub session: Option<TvSession>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Error {
+    pub error: ErrorDetail,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ErrorDetail {
+    /// Stable, machine-readable, snake_case
+    pub code: String,
+    /// Safe to show to the user; never contains internals
+    pub message: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ForfeitScreenTimeCreditAnswer {
+    #[serde(rename = "forfeitedSeconds")]
+    pub forfeited_seconds: i64,
+    #[serde(rename = "screenTime")]
+    pub screen_time: ScreenTime,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForfeitScreenTimeCreditBody {}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ForfeitTvCreditAnswer {
+    #[serde(rename = "forfeitedSeconds")]
+    pub forfeited_seconds: i64,
+    pub tv: ChildTv,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForfeitTvCreditBody {}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct FulfilRedemptionBody {
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+}
+
+limited!(FulfilRedemptionBody);
+impl Limits for FulfilRedemptionBody {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GetCalendarQuery {
+    pub from: Date,
+    /// Exclusive
+    pub to: Date,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GetDeviceWebSessionAnswer {
+    pub child: Child,
+    #[serde(rename = "expiresAt")]
+    pub expires_at: Timestamp,
+    pub household: DeviceHousehold,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GetGamesAllowancesAnswer {
+    pub allowances: Vec<GetGamesAllowancesAnswerAllowancesItem>,
+    #[serde(rename = "serverTime")]
+    pub server_time: Timestamp,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct GetGamesAllowancesAnswerAllowancesItem {
+    #[serde(rename = "childId")]
+    pub child_id: Uuid,
+    #[serde(rename = "secondsRemaining")]
+    pub seconds_remaining: i64,
+}
+
+limited!(GetGamesAllowancesAnswerAllowancesItem);
+impl Limits for GetGamesAllowancesAnswerAllowancesItem {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("secondsRemaining", &self.seconds_remaining, 1, 300)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GetMealWeekQuery {
+    /// Any date in the week
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub week: Option<Date>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GoogleCalendar {
+    /// Set when the household follows it
+    #[serde(
+        rename = "calendarId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub calendar_id: Option<Uuid>,
+    #[serde(rename = "googleId")]
+    pub google_id: String,
+    pub name: String,
+    pub primary: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct GoogleCalendarList {
+    pub calendars: Vec<GoogleCalendar>,
+}
+
+limited!(GoogleCalendarList);
+impl Limits for GoogleCalendarList {
+    fn check(&self) -> Result<(), Invalid> {
+        count("calendars", &self.calendars, 0, 500)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct GoogleCallbackQuery {
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub code: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub error: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub state: Option<String>,
+}
+
+limited!(GoogleCallbackQuery);
+impl Limits for GoogleCallbackQuery {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.code {
+            length("code", one, 0, 2048)?;
+        }
+        if let Some(one) = &self.error {
+            length("error", one, 0, 200)?;
+        }
+        if let Some(one) = &self.state {
+            length("state", one, 0, 128)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GoogleConnectStart {
+    /// Google's consent page; open it in this browser tab.
+    #[serde(rename = "authorizeUrl")]
+    pub authorize_url: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GoogleConnection {
+    /// How many of its calendars the household follows
+    pub calendars: i64,
+    pub email: String,
+    pub id: Uuid,
+    /// Google no longer accepts the token; connect the account again.
+    #[serde(rename = "needsReconnect")]
+    pub needs_reconnect: bool,
+    pub version: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct GoogleConnectionList {
+    pub connections: Vec<GoogleConnection>,
+    pub enabled: bool,
+}
+
+limited!(GoogleConnectionList);
+impl Limits for GoogleConnectionList {
+    fn check(&self) -> Result<(), Invalid> {
+        count("connections", &self.connections, 0, 10)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct GrantScreenTimeBody {
+    pub minutes: i64,
+    #[serde(rename = "startNow", default)]
+    pub start_now: bool,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub target: Option<Target>,
+}
+
+limited!(GrantScreenTimeBody);
+impl Limits for GrantScreenTimeBody {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("minutes", &self.minutes, 1, 240)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct History {
+    pub balance: i64,
+    /// The newest 200
+    pub entries: Vec<HistoryEntry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HistoryEntry {
+    pub at: Timestamp,
+    /// The adult who decided it, by name
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub by: Option<String>,
+    /// The device it happened on, by name
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub device: Option<String>,
+    pub id: Uuid,
+    /// one_more_minute is the child asking for one more minute on the locked iPad (no points)
+    pub kind: HistoryEntryKind,
+    /// Signed; negative takes points away
+    pub points: i64,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reason: Option<String>,
+    #[serde(
+        rename = "reversedBy",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reversed_by: Option<Uuid>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reverses: Option<Uuid>,
+    pub title: String,
+}
+
+/// one_more_minute is the child asking for one more minute on the locked iPad (no points)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HistoryEntryKind {
+    #[serde(rename = "earned")]
+    Earned,
+    #[serde(rename = "reversed")]
+    Reversed,
+    #[serde(rename = "redeemed")]
+    Redeemed,
+    #[serde(rename = "refunded")]
+    Refunded,
+    #[serde(rename = "one_more_minute")]
+    OneMoreMinute,
+}
+
+/// Open now until `closesAt`, or closed until `opensAt`
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HoursNow {
+    #[serde(
+        rename = "closesAt",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub closes_at: Option<Timestamp>,
+    pub open: bool,
+    #[serde(
+        rename = "opensAt",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub opens_at: Option<Timestamp>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct HoursWindow {
+    pub end: String,
+    pub start: String,
+}
+
+limited!(HoursWindow);
+impl Limits for HoursWindow {
+    fn check(&self) -> Result<(), Invalid> {
+        pattern("end", &self.end, "^([01][0-9]|2[0-3]):[0-5][0-9]$")?;
+        pattern("start", &self.start, "^([01][0-9]|2[0-3]):[0-5][0-9]$")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct Household {
+    pub id: Uuid,
+    pub name: String,
+    /// IANA zone name; the household day follows it
+    #[serde(rename = "timeZone")]
+    pub time_zone: String,
+    pub version: i64,
+}
+
+limited!(Household);
+impl Limits for Household {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("version", &self.version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Inbox {
+    pub items: Vec<InboxItem>,
+    /// The TVs asking "Who's watching?" now (only those), with each child's TV time, to answer with answerTvPrompt.
+    pub tvs: TvList,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InboxItem {
+    pub child: InboxItemChild,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub detail: Option<String>,
+    pub id: Uuid,
+    pub kind: InboxItemKind,
+    #[serde(
+        rename = "minutesRequested",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub minutes_requested: Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub points: Option<i64>,
+    #[serde(rename = "submittedAt")]
+    pub submitted_at: Timestamp,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InboxItemChild {
+    pub color: ProfileColor,
+    pub id: Uuid,
+    pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InboxItemKind {
+    #[serde(rename = "completion")]
+    Completion,
+    #[serde(rename = "routine")]
+    Routine,
+    #[serde(rename = "redemption")]
+    Redemption,
+    #[serde(rename = "time_request")]
+    TimeRequest,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct LearningActivity {
+    #[serde(rename = "activityKey")]
+    pub activity_key: String,
+    #[serde(rename = "externalId")]
+    pub external_id: String,
+    /// The learning app; minecraft when left out
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub provider: Option<String>,
+    #[serde(rename = "sourceEventId")]
+    pub source_event_id: Uuid,
+}
+
+limited!(LearningActivity);
+impl Limits for LearningActivity {
+    fn check(&self) -> Result<(), Invalid> {
+        length("activityKey", &self.activity_key, 1, 160)?;
+        pattern("activityKey", &self.activity_key, "^\\S(.*\\S)?$")?;
+        length("externalId", &self.external_id, 1, 255)?;
+        pattern("externalId", &self.external_id, "^\\S(.*\\S)?$")?;
+        if let Some(one) = &self.provider {
+            pattern("provider", one, "^[a-z][a-z0-9_-]{0,79}$")?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LearningAward {
+    #[serde(rename = "activityKey")]
+    pub activity_key: String,
+    /// The child's balance now
+    pub balance: i64,
+    #[serde(rename = "childId")]
+    pub child_id: Uuid,
+    pub id: Uuid,
+    pub points: i64,
+    #[serde(rename = "ruleVersion")]
+    pub rule_version: i64,
+    #[serde(rename = "sourceEventId")]
+    pub source_event_id: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LearningLink {
+    #[serde(rename = "childId")]
+    pub child_id: Uuid,
+    #[serde(rename = "externalId")]
+    pub external_id: String,
+    pub id: Uuid,
+    #[serde(rename = "linkedAt")]
+    pub linked_at: Timestamp,
+    pub provider: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct ListAwardRulesAnswer {
+    pub rules: Vec<AwardRule>,
+}
+
+limited!(ListAwardRulesAnswer);
+impl Limits for ListAwardRulesAnswer {
+    fn check(&self) -> Result<(), Invalid> {
+        count("rules", &self.rules, 0, 500)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ListAwardRulesQuery {
+    /// Include archived rules
+    #[serde(default)]
+    pub archived: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ListChildrenAnswer {
+    pub items: Vec<Child>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ListChildrenQuery {
+    #[serde(rename = "includeArchived", default)]
+    pub include_archived: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ListCredentialsAnswer {
+    pub items: Vec<Credential>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct ListLearningLinksAnswer {
+    pub links: Vec<LearningLink>,
+}
+
+limited!(ListLearningLinksAnswer);
+impl Limits for ListLearningLinksAnswer {
+    fn check(&self) -> Result<(), Invalid> {
+        count("links", &self.links, 0, 500)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ListPhoneSessionsAnswer {
+    pub items: Vec<PhoneSession>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ListRecipesQuery {
+    /// Include archived recipes
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub archived: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ListRedemptionsAnswer {
+    pub redemptions: Vec<RedemptionRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ListRedemptionsQuery {
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub status: Option<RedemptionStatus>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Me {
+    pub adult: MeAdult,
+    pub household: Household,
+    /// When the adult last came through `/signin` in this session (for a phone, when it signed
+    /// in). Operations with `x-recent-auth` need it to be at most 10 minutes ago.
+    #[serde(rename = "signedInAt")]
+    pub signed_in_at: Timestamp,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MeAdult {
+    pub email: String,
+    pub id: Uuid,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Meal {
+    pub id: Uuid,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub note: Option<String>,
+    #[serde(
+        rename = "recipeId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub recipe_id: Option<Uuid>,
+    pub slot: MealSlot,
+    /// The recipe's title when recipeId is set
+    pub title: String,
+    pub version: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct MealDay {
+    pub date: Date,
+    pub meals: Vec<Meal>,
+}
+
+limited!(MealDay);
+impl Limits for MealDay {
+    fn check(&self) -> Result<(), Invalid> {
+        count("meals", &self.meals, 0, 3)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MealSlot {
+    #[serde(rename = "breakfast")]
+    Breakfast,
+    #[serde(rename = "lunch")]
+    Lunch,
+    #[serde(rename = "dinner")]
+    Dinner,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct MealWeek {
+    pub days: Vec<MealDay>,
+    #[serde(rename = "weekStart")]
+    pub week_start: Date,
+}
+
+limited!(MealWeek);
+impl Limits for MealWeek {
+    fn check(&self) -> Result<(), Invalid> {
+        count("days", &self.days, 7, 7)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct NewAwardRule {
+    #[serde(rename = "activityKey")]
+    pub activity_key: String,
+    #[serde(rename = "dailyLimit")]
+    pub daily_limit: i64,
+    pub points: i64,
+}
+
+limited!(NewAwardRule);
+impl Limits for NewAwardRule {
+    fn check(&self) -> Result<(), Invalid> {
+        length("activityKey", &self.activity_key, 1, 160)?;
+        pattern("activityKey", &self.activity_key, "^\\S(.*\\S)?$")?;
+        whole("dailyLimit", &self.daily_limit, 1, 1000000)?;
+        whole("points", &self.points, 1, 1000000)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct NewCalendarLink {
+    pub color: ProfileColor,
+    pub name: String,
+    #[serde(rename = "showOnDisplay")]
+    pub show_on_display: bool,
+    /// https, http or webcal
+    pub url: String,
+}
+
+limited!(NewCalendarLink);
+impl Limits for NewCalendarLink {
+    fn check(&self) -> Result<(), Invalid> {
+        length("name", &self.name, 1, 80)?;
+        length("url", &self.url, 1, 2048)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct NewChore {
+    #[serde(rename = "childId")]
+    pub child_id: Uuid,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub days: Option<Vec<i64>>,
+    pub points: i64,
+    pub title: String,
+}
+
+limited!(NewChore);
+impl Limits for NewChore {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.days {
+            count("days", one, 0, 7)?;
+            unique("days", one)?;
+            for one in one {
+                whole("days", one, 0, 6)?;
+            }
+        }
+        whole("points", &self.points, 0, 1000)?;
+        length("title", &self.title, 1, 80)?;
+        pattern("title", &self.title, "\\S")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct NewDisplay {
+    pub code: String,
+    pub name: String,
+    pub scopes: Vec<DisplayScope>,
+}
+
+limited!(NewDisplay);
+impl Limits for NewDisplay {
+    fn check(&self) -> Result<(), Invalid> {
+        length("code", &self.code, 6, 16)?;
+        length("name", &self.name, 1, 80)?;
+        count("scopes", &self.scopes, 1, 5)?;
+        unique("scopes", &self.scopes)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct NewGoogleCalendar {
+    pub color: ProfileColor,
+    #[serde(rename = "googleId")]
+    pub google_id: String,
+    pub name: String,
+    #[serde(rename = "showOnDisplay")]
+    pub show_on_display: bool,
+}
+
+limited!(NewGoogleCalendar);
+impl Limits for NewGoogleCalendar {
+    fn check(&self) -> Result<(), Invalid> {
+        length("googleId", &self.google_id, 1, 1024)?;
+        length("name", &self.name, 1, 80)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct NewLearningLink {
+    #[serde(rename = "childId")]
+    pub child_id: Uuid,
+    #[serde(rename = "externalId")]
+    pub external_id: String,
+    pub provider: String,
+}
+
+limited!(NewLearningLink);
+impl Limits for NewLearningLink {
+    fn check(&self) -> Result<(), Invalid> {
+        length("externalId", &self.external_id, 1, 255)?;
+        pattern("externalId", &self.external_id, "^\\S(.*\\S)?$")?;
+        pattern("provider", &self.provider, "^[a-z][a-z0-9_-]{0,79}$")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct NewRecipe {
+    pub ingredients: Vec<String>,
+    pub servings: i64,
+    pub steps: Vec<String>,
+    pub title: String,
+}
+
+limited!(NewRecipe);
+impl Limits for NewRecipe {
+    fn check(&self) -> Result<(), Invalid> {
+        count("ingredients", &self.ingredients, 0, 40)?;
+        for one in &self.ingredients {
+            length("ingredients", one, 1, 200)?;
+            pattern("ingredients", one, "\\S")?;
+        }
+        whole("servings", &self.servings, 1, 100)?;
+        count("steps", &self.steps, 0, 40)?;
+        for one in &self.steps {
+            length("steps", one, 1, 2000)?;
+            pattern("steps", one, "\\S")?;
+        }
+        length("title", &self.title, 1, 160)?;
+        pattern("title", &self.title, "\\S")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct NewReward {
+    pub cost: i64,
+    pub kind: NewRewardKind,
+    /// Required for screen_time, refused otherwise
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub minutes: Option<i64>,
+    /// For screen_time, which screen (ipad when absent); refused otherwise
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub target: Option<Target>,
+    pub title: String,
+}
+
+limited!(NewReward);
+impl Limits for NewReward {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("cost", &self.cost, 1, 100000)?;
+        if let Some(one) = &self.minutes {
+            whole("minutes", one, 1, 1440)?;
+        }
+        length("title", &self.title, 1, 80)?;
+        pattern("title", &self.title, "\\S")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NewRewardKind {
+    #[serde(rename = "item")]
+    Item,
+    #[serde(rename = "screen_time")]
+    ScreenTime,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct NewRoutine {
+    #[serde(rename = "childId")]
+    pub child_id: Uuid,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub days: Option<Vec<i64>>,
+    pub points: i64,
+    pub steps: Vec<String>,
+    pub title: String,
+}
+
+limited!(NewRoutine);
+impl Limits for NewRoutine {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.days {
+            count("days", one, 0, 7)?;
+            unique("days", one)?;
+            for one in one {
+                whole("days", one, 0, 6)?;
+            }
+        }
+        whole("points", &self.points, 0, 1000)?;
+        count("steps", &self.steps, 1, 20)?;
+        for one in &self.steps {
+            length("steps", one, 1, 80)?;
+            pattern("steps", one, "\\S")?;
+        }
+        length("title", &self.title, 1, 80)?;
+        pattern("title", &self.title, "\\S")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct NewTv {
+    #[serde(
+        rename = "haEntityId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub ha_entity_id: Option<Option<String>>,
+    pub macs: Vec<String>,
+    pub name: String,
+    #[serde(
+        rename = "openHours",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub open_hours: Option<Option<OpenHours>>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub room: Option<Option<String>>,
+}
+
+limited!(NewTv);
+impl Limits for NewTv {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(Some(one)) = &self.ha_entity_id {
+            length("haEntityId", one, 0, 255)?;
+            pattern("haEntityId", one, "^[a-z0-9_]{1,64}[.][a-z0-9_]{1,190}$")?;
+        }
+        count("macs", &self.macs, 1, 8)?;
+        unique("macs", &self.macs)?;
+        for one in &self.macs {
+            pattern("macs", one, "^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$")?;
+        }
+        length("name", &self.name, 1, 80)?;
+        pattern("name", &self.name, "\\S")?;
+        if let Some(Some(one)) = &self.room {
+            length("room", one, 1, 80)?;
+            pattern("room", one, "\\S")?;
+        }
+        Ok(())
+    }
+}
+
+/// One daily window, household time, when the TV is simply online. An end before the start runs into the next morning. days are the days it starts on; omitted, every day.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct OpenHours {
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub days: Option<Vec<Weekday>>,
+    pub end: String,
+    pub start: String,
+}
+
+limited!(OpenHours);
+impl Limits for OpenHours {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.days {
+            count("days", one, 1, 7)?;
+            unique("days", one)?;
+        }
+        pattern("end", &self.end, "^([01][0-9]|2[0-3]):[0-5][0-9]$")?;
+        pattern("start", &self.start, "^([01][0-9]|2[0-3]):[0-5][0-9]$")?;
+        Ok(())
+    }
+}
+
+/// Every TV (all) or the ones listed, not both, for 1 hour, 2 hours or until midnight
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct OpenTvs {
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub all: Option<bool>,
+    pub duration: OpenTvsDuration,
+    #[serde(
+        rename = "tvIds",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tv_ids: Option<Vec<Uuid>>,
+}
+
+limited!(OpenTvs);
+impl Limits for OpenTvs {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.tv_ids {
+            count("tvIds", one, 1, 50)?;
+            unique("tvIds", one)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OpenTvsDuration {
+    #[serde(rename = "1h")]
+    H1,
+    #[serde(rename = "2h")]
+    H2,
+    #[serde(rename = "all_day")]
+    AllDay,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OpenedTv {
+    pub id: Uuid,
+    pub name: String,
+    #[serde(rename = "openClosesAt", deserialize_with = "or_null")]
+    pub open_closes_at: Option<Timestamp>,
+    #[serde(rename = "openUntil", deserialize_with = "or_null")]
+    pub open_until: Option<Timestamp>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OpenedTvs {
+    #[serde(rename = "endedSessions")]
+    pub ended_sessions: Vec<TvSession>,
+    #[serde(rename = "serverTime")]
+    pub server_time: Timestamp,
+    pub tvs: Vec<OpenedTv>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Pairing {
+    /// Six letters and digits, without 0, O, 1, I or L
+    pub code: String,
+    #[serde(rename = "expiresAt")]
+    pub expires_at: Timestamp,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PairingWait {
+    pub status: PairingWaitStatus,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PairingWaitStatus {
+    #[serde(rename = "waiting")]
+    Waiting,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PhoneSelf {
+    pub me: Me,
+    /// While in the future, this adult's phones get no alerts (silent updates still arrive)
+    #[serde(rename = "pushMutedUntil", deserialize_with = "or_null")]
+    pub push_muted_until: Option<Timestamp>,
+    pub session: PhoneSession,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PhoneSession {
+    #[serde(rename = "adultId")]
+    pub adult_id: Uuid,
+    #[serde(rename = "adultName")]
+    pub adult_name: String,
+    #[serde(rename = "createdAt")]
+    pub created_at: Timestamp,
+    /// This is the phone making the request
+    pub current: bool,
+    #[serde(rename = "expiresAt")]
+    pub expires_at: Timestamp,
+    pub id: Uuid,
+    /// Coarse (within 5 minutes); null until first used
+    #[serde(rename = "lastUsedAt", deserialize_with = "or_null")]
+    pub last_used_at: Option<Timestamp>,
+    pub name: String,
+    /// The phone gets pushes
+    #[serde(rename = "pushRegistered")]
+    pub push_registered: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct PhoneSignInBody {
+    /// The one-time code from the redirect
+    pub code: String,
+    #[serde(rename = "deviceName")]
+    pub device_name: String,
+    /// The text behind the challenge, 32 random bytes in base64url, made by the app for this sign-in
+    pub verifier: String,
+}
+
+limited!(PhoneSignInBody);
+impl Limits for PhoneSignInBody {
+    fn check(&self) -> Result<(), Invalid> {
+        pattern("code", &self.code, "^[A-Za-z0-9_-]{43}$")?;
+        length("deviceName", &self.device_name, 1, 80)?;
+        pattern("verifier", &self.verifier, "^[A-Za-z0-9_-]{43}$")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PhoneSignedIn {
+    pub me: Me,
+    pub session: PhoneSession,
+    /// The `ocp_` bearer secret; shown once
+    pub token: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Platform {
+    #[serde(rename = "ios")]
+    Ios,
+    #[serde(rename = "android")]
+    Android,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProfileColor {
+    #[serde(rename = "rose")]
+    Rose,
+    #[serde(rename = "sage")]
+    Sage,
+    #[serde(rename = "sky")]
+    Sky,
+    #[serde(rename = "butter")]
+    Butter,
+    #[serde(rename = "lilac")]
+    Lilac,
+    #[serde(rename = "peach")]
+    Peach,
+    #[serde(rename = "teal")]
+    Teal,
+    #[serde(rename = "sand")]
+    Sand,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PushMute {
+    /// Alerts are paused until then; null when they are on
+    #[serde(rename = "mutedUntil", deserialize_with = "or_null")]
+    pub muted_until: Option<Timestamp>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PushRegistered {
+    pub environment: PushRegisteredEnvironment,
+    #[serde(rename = "registeredAt")]
+    pub registered_at: Timestamp,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PushRegisteredEnvironment {
+    #[serde(rename = "development")]
+    Development,
+    #[serde(rename = "production")]
+    Production,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct PushRegistration {
+    /// The APNs environment the app was built for
+    pub environment: PushRegistrationEnvironment,
+    /// The APNs device token in hex
+    pub token: String,
+}
+
+limited!(PushRegistration);
+impl Limits for PushRegistration {
+    fn check(&self) -> Result<(), Invalid> {
+        pattern("token", &self.token, "^[A-Fa-f0-9]{64,200}$")?;
+        Ok(())
+    }
+}
+
+/// The APNs environment the app was built for
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PushRegistrationEnvironment {
+    #[serde(rename = "development")]
+    Development,
+    #[serde(rename = "production")]
+    Production,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Recipe {
+    pub archived: bool,
+    pub id: Uuid,
+    pub ingredients: Vec<String>,
+    pub servings: i64,
+    pub steps: Vec<String>,
+    pub title: String,
+    pub version: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct RecipeEdit {
+    pub archived: bool,
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+    pub ingredients: Vec<String>,
+    pub servings: i64,
+    pub steps: Vec<String>,
+    pub title: String,
+}
+
+limited!(RecipeEdit);
+impl Limits for RecipeEdit {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
+        count("ingredients", &self.ingredients, 0, 40)?;
+        for one in &self.ingredients {
+            length("ingredients", one, 1, 200)?;
+            pattern("ingredients", one, "\\S")?;
+        }
+        whole("servings", &self.servings, 1, 100)?;
+        count("steps", &self.steps, 0, 40)?;
+        for one in &self.steps {
+            length("steps", one, 1, 2000)?;
+            pattern("steps", one, "\\S")?;
+        }
+        length("title", &self.title, 1, 160)?;
+        pattern("title", &self.title, "\\S")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RecipeList {
+    pub recipes: Vec<RecipeSummary>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RecipeSummary {
+    pub archived: bool,
+    pub id: Uuid,
+    pub servings: i64,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordScreenTimeEventsAnswer {
+    pub recorded: Vec<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct RecordScreenTimeEventsBody {
+    pub events: Vec<RecordScreenTimeEventsBodyEventsItem>,
+}
+
+limited!(RecordScreenTimeEventsBody);
+impl Limits for RecordScreenTimeEventsBody {
+    fn check(&self) -> Result<(), Invalid> {
+        count("events", &self.events, 1, 50)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct RecordScreenTimeEventsBodyEventsItem {
+    pub id: Uuid,
+    pub kind: RecordScreenTimeEventsBodyEventsItemKind,
+    #[serde(rename = "secondsAgo")]
+    pub seconds_ago: i64,
+}
+
+limited!(RecordScreenTimeEventsBodyEventsItem);
+impl Limits for RecordScreenTimeEventsBodyEventsItem {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("secondsAgo", &self.seconds_ago, 0, 604800)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RecordScreenTimeEventsBodyEventsItemKind {
+    #[serde(rename = "one_more_minute")]
+    OneMoreMinute,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RedeemRewardBody {
+    #[serde(rename = "rewardId")]
+    pub reward_id: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Redemption {
+    pub id: Uuid,
+    pub status: RedemptionStatus,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RedemptionChild {
+    pub color: ProfileColor,
+    pub id: Uuid,
+    pub name: String,
+}
+
+/// A redemption as an adult sees it. approved is waiting to be given; fulfilled has been given.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct RedemptionRow {
+    /// Whether cancelRedemption can take it back: approved, or given screen time with its own record of the time. Imported screen time has none (its time is in the child's balance), so it isn't. Time already all used is refused too (usedMinutes).
+    pub cancellable: bool,
+    #[serde(
+        rename = "cancelledAt",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub cancelled_at: Option<Timestamp>,
+    pub child: RedemptionChild,
+    pub cost: i64,
+    #[serde(
+        rename = "fulfilledAt",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub fulfilled_at: Option<Timestamp>,
+    pub id: Uuid,
+    /// Screen time bought
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub minutes: Option<i64>,
+    /// Points given back (a rejection or a cancellation)
+    #[serde(rename = "refundedPoints")]
+    pub refunded_points: i64,
+    #[serde(rename = "requestedAt")]
+    pub requested_at: Timestamp,
+    pub status: RedemptionStatus,
+    /// For screen time, which screen
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub target: Option<Target>,
+    pub title: String,
+    /// iPad time used so far, rounded up
+    #[serde(
+        rename = "usedMinutes",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub used_minutes: Option<i64>,
+    pub version: i64,
+}
+
+limited!(RedemptionRow);
+impl Limits for RedemptionRow {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("version", &self.version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RedemptionStatus {
+    #[serde(rename = "pending")]
+    Pending,
+    #[serde(rename = "approved")]
+    Approved,
+    #[serde(rename = "fulfilled")]
+    Fulfilled,
+    #[serde(rename = "rejected")]
+    Rejected,
+    #[serde(rename = "cancelled")]
+    Cancelled,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct RejectInboxItemBody {
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reason: Option<String>,
+}
+
+limited!(RejectInboxItemBody);
+impl Limits for RejectInboxItemBody {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.reason {
+            length("reason", one, 1, 200)?;
+            pattern("reason", one, "\\S")?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct RemoveCalendarQuery {
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+}
+
+limited!(RemoveCalendarQuery);
+impl Limits for RemoveCalendarQuery {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ReversePointsBody {
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reason: Option<String>,
+}
+
+limited!(ReversePointsBody);
+impl Limits for ReversePointsBody {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.reason {
+            length("reason", one, 1, 200)?;
+            pattern("reason", one, "\\S")?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct Reward {
+    pub available: bool,
+    pub cost: i64,
+    pub id: Uuid,
+    pub kind: RewardKind,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub minutes: Option<i64>,
+    /// For screen_time, which screen
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub target: Option<Target>,
+    pub title: String,
+    pub version: i64,
+}
+
+limited!(Reward);
+impl Limits for Reward {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("version", &self.version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct RewardEdit {
+    /// false hides it from children
+    pub available: bool,
+    pub cost: i64,
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+    pub kind: RewardEditKind,
+    /// Required for screen_time, refused otherwise
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub minutes: Option<i64>,
+    /// For screen_time, which screen (unchanged when absent); refused otherwise
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub target: Option<Target>,
+    pub title: String,
+}
+
+limited!(RewardEdit);
+impl Limits for RewardEdit {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("cost", &self.cost, 1, 100000)?;
+        whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
+        if let Some(one) = &self.minutes {
+            whole("minutes", one, 1, 1440)?;
+        }
+        length("title", &self.title, 1, 80)?;
+        pattern("title", &self.title, "\\S")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RewardEditKind {
+    #[serde(rename = "item")]
+    Item,
+    #[serde(rename = "screen_time")]
+    ScreenTime,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RewardKind {
+    #[serde(rename = "item")]
+    Item,
+    #[serde(rename = "screen_time")]
+    ScreenTime,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Rewards {
+    pub rewards: Vec<Reward>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct Routine {
+    #[serde(rename = "childId")]
+    pub child_id: Uuid,
+    pub days: Vec<i64>,
+    pub id: Uuid,
+    pub points: i64,
+    pub steps: Vec<RoutineStepsItem>,
+    pub title: String,
+    pub version: i64,
+}
+
+limited!(Routine);
+impl Limits for Routine {
+    fn check(&self) -> Result<(), Invalid> {
+        count("days", &self.days, 0, 7)?;
+        unique("days", &self.days)?;
+        for one in &self.days {
+            whole("days", one, 0, 6)?;
+        }
+        whole("version", &self.version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct RoutineEdit {
+    #[serde(rename = "childId")]
+    pub child_id: Uuid,
+    pub days: Vec<i64>,
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+    pub points: i64,
+    /// In order. A step with the id of one of this routine's steps keeps it (a tick today stays); one without is new; any left out are removed.
+    pub steps: Vec<RoutineEditStepsItem>,
+    pub title: String,
+}
+
+limited!(RoutineEdit);
+impl Limits for RoutineEdit {
+    fn check(&self) -> Result<(), Invalid> {
+        count("days", &self.days, 0, 7)?;
+        unique("days", &self.days)?;
+        for one in &self.days {
+            whole("days", one, 0, 6)?;
+        }
+        whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
+        whole("points", &self.points, 0, 1000)?;
+        count("steps", &self.steps, 1, 20)?;
+        length("title", &self.title, 1, 80)?;
+        pattern("title", &self.title, "\\S")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct RoutineEditStepsItem {
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub id: Option<Uuid>,
+    pub title: String,
+}
+
+limited!(RoutineEditStepsItem);
+impl Limits for RoutineEditStepsItem {
+    fn check(&self) -> Result<(), Invalid> {
+        length("title", &self.title, 1, 80)?;
+        pattern("title", &self.title, "\\S")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RoutineStepsItem {
+    pub id: Uuid,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct ScreenTime {
+    /// How long a device may stay unlocked from serverTime without asking again
+    #[serde(rename = "allowanceSeconds")]
+    pub allowance_seconds: i64,
+    #[serde(
+        rename = "allowedHours",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub allowed_hours: Option<AllowedHours>,
+    /// Banked, not yet spent
+    #[serde(rename = "bankedSeconds")]
+    pub banked_seconds: i64,
+    #[serde(rename = "childId")]
+    pub child_id: Uuid,
+    /// Banked time with some left, oldest first (spent in this order); the oldest 200, while bankedSeconds is the whole bank
+    pub credits: Vec<Credit>,
+    #[serde(
+        rename = "hoursNow",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub hours_now: Option<HoursNow>,
+    #[serde(rename = "serverTime")]
+    pub server_time: Timestamp,
+    #[serde(
+        rename = "timeRequest",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub time_request: Option<TimeRequest>,
+    /// The end of the run of windows covering now; absent while locked
+    #[serde(
+        rename = "unlockedUntil",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub unlocked_until: Option<Timestamp>,
+    #[serde(rename = "webFilter")]
+    pub web_filter: WebFilter,
+    /// Running and queued windows, in order
+    pub windows: Vec<Window>,
+}
+
+limited!(ScreenTime);
+impl Limits for ScreenTime {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("allowanceSeconds", &self.allowance_seconds, 0, 300)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetAllowedHoursBody {
+    #[serde(rename = "allowedHours", deserialize_with = "or_null")]
+    pub allowed_hours: Option<AllowedHours>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct SetLockMessageBody {
+    /// 1–200 characters after trimming; null goes back to the default
+    #[serde(rename = "lockMessage", deserialize_with = "or_null")]
+    pub lock_message: Option<String>,
+}
+
+limited!(SetLockMessageBody);
+impl Limits for SetLockMessageBody {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.lock_message {
+            length("lockMessage", one, 1, 200)?;
+        }
+        Ok(())
+    }
+}
+
+/// Exactly one of recipeId and title.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct SetMeal {
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub note: Option<String>,
+    #[serde(
+        rename = "recipeId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub recipe_id: Option<Uuid>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub title: Option<String>,
+}
+
+limited!(SetMeal);
+impl Limits for SetMeal {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("expectedVersion", &self.expected_version, 0, 2147483647)?;
+        if let Some(one) = &self.note {
+            length("note", one, 1, 200)?;
+            pattern("note", one, "\\S")?;
+        }
+        if let Some(one) = &self.title {
+            length("title", one, 1, 160)?;
+            pattern("title", one, "\\S")?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPushMuteBody {
+    /// When alerts come back; null turns them back on now
+    #[serde(deserialize_with = "or_null")]
+    pub until: Option<Timestamp>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Spend {
+    /// Allowed hours cut it short; the rest stays banked
+    pub clipped: bool,
+    #[serde(rename = "endsAt")]
+    pub ends_at: Timestamp,
+    pub seconds: i64,
+    #[serde(rename = "startsAt")]
+    pub starts_at: Timestamp,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SpendResult {
+    #[serde(rename = "screenTime")]
+    pub screen_time: ScreenTime,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub spend: Option<Spend>,
+    /// For TV time given (target tv), the child's TV time now
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tv: Option<ChildTv>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct SpendScreenTimeBody {
+    pub minutes: i64,
+}
+
+limited!(SpendScreenTimeBody);
+impl Limits for SpendScreenTimeBody {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("minutes", &self.minutes, 1, 240)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StartTvSession {
+    #[serde(
+        rename = "childId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub child_id: Option<Uuid>,
+    pub watcher: StartTvSessionWatcher,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StartTvSessionWatcher {
+    #[serde(rename = "parents")]
+    Parents,
+    #[serde(rename = "child")]
+    Child,
+}
+
+/// Which screen the minutes are for (ipad when absent)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Target {
+    #[serde(rename = "ipad")]
+    Ipad,
+    #[serde(rename = "tv")]
+    Tv,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TimeChoice {
+    #[serde(rename = "30min")]
+    Min30,
+    #[serde(rename = "1h")]
+    H1,
+    #[serde(rename = "all_day")]
+    AllDay,
+    #[serde(rename = "no")]
+    No,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TimeRequest {
+    #[serde(rename = "askedAt")]
+    pub asked_at: Timestamp,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub choice: Option<TimeChoice>,
+    #[serde(
+        rename = "decidedAt",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub decided_at: Option<Timestamp>,
+    /// When a yes ends
+    #[serde(
+        rename = "grantedUntil",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub granted_until: Option<Timestamp>,
+    pub id: Uuid,
+    pub state: TimeRequestState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TimeRequestState {
+    #[serde(rename = "pending")]
+    Pending,
+    #[serde(rename = "approved")]
+    Approved,
+    #[serde(rename = "declined")]
+    Declined,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Today {
+    pub children: Vec<TodayChild>,
+    #[serde(rename = "householdDay")]
+    pub household_day: Date,
+    #[serde(rename = "serverTime")]
+    pub server_time: Timestamp,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TodayChild {
+    pub child: TodayChildChild,
+    pub groups: Vec<TodayGroup>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TodayChildChild {
+    pub color: ProfileColor,
+    pub completed: i64,
+    #[serde(rename = "earnedToday")]
+    pub earned_today: i64,
+    pub id: Uuid,
+    pub name: String,
+    pub points: i64,
+    pub total: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TodayGroup {
+    pub done: bool,
+    pub id: Uuid,
+    pub items: Vec<TodayItem>,
+    pub kind: TodayGroupKind,
+    /// Finished, waiting for an adult's approval
+    pub pending: bool,
+    /// A short note, such as "3 points"
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub status: Option<String>,
+    pub title: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TodayGroupKind {
+    #[serde(rename = "routine")]
+    Routine,
+    #[serde(rename = "chores")]
+    Chores,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct TodayItem {
+    pub id: Uuid,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub points: Option<i64>,
+    #[serde(
+        rename = "rejectedReason",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub rejected_reason: Option<String>,
+    pub state: TodayItemState,
+    pub title: String,
+}
+
+limited!(TodayItem);
+impl Limits for TodayItem {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.rejected_reason {
+            length("rejectedReason", one, 0, 200)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TodayItemState {
+    #[serde(rename = "open")]
+    Open,
+    #[serde(rename = "pending")]
+    Pending,
+    #[serde(rename = "complete")]
+    Complete,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct Tv {
+    #[serde(rename = "haEntityId", deserialize_with = "or_null")]
+    pub ha_entity_id: Option<String>,
+    pub id: Uuid,
+    pub macs: Vec<String>,
+    pub name: String,
+    #[serde(rename = "openHours", deserialize_with = "or_null")]
+    pub open_hours: Option<OpenHours>,
+    pub power: TvPower,
+    #[serde(rename = "powerChangedAt", deserialize_with = "or_null")]
+    pub power_changed_at: Option<Timestamp>,
+    #[serde(deserialize_with = "or_null")]
+    pub room: Option<String>,
+    pub version: i64,
+}
+
+limited!(Tv);
+impl Limits for Tv {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("version", &self.version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct TvAllowance {
+    pub mac: String,
+    #[serde(rename = "secondsRemaining")]
+    pub seconds_remaining: i64,
+}
+
+limited!(TvAllowance);
+impl Limits for TvAllowance {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("secondsRemaining", &self.seconds_remaining, 1, 300)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TvAllowances {
+    pub allowances: Vec<TvAllowance>,
+    #[serde(rename = "serverTime")]
+    pub server_time: Timestamp,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TvAsked {
+    pub asking: bool,
+    /// Already on (a session) or open
+    pub on: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct TvAttempt {
+    #[serde(rename = "lastSeenAt")]
+    pub last_seen_at: Timestamp,
+    pub mac: String,
+}
+
+limited!(TvAttempt);
+impl Limits for TvAttempt {
+    fn check(&self) -> Result<(), Invalid> {
+        pattern("mac", &self.mac, "^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TvAttemptResult {
+    pub mac: String,
+    pub state: TvAttemptResultState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TvAttemptResultState {
+    #[serde(rename = "requested")]
+    Requested,
+    #[serde(rename = "pending")]
+    Pending,
+    #[serde(rename = "open")]
+    Open,
+    #[serde(rename = "suppressed")]
+    Suppressed,
+    #[serde(rename = "unknown")]
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TvAttemptResults {
+    pub results: Vec<TvAttemptResult>,
+    #[serde(rename = "serverTime")]
+    pub server_time: Timestamp,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct TvAttempts {
+    pub attempts: Vec<TvAttempt>,
+}
+
+limited!(TvAttempts);
+impl Limits for TvAttempts {
+    fn check(&self) -> Result<(), Invalid> {
+        count("attempts", &self.attempts, 1, 50)?;
+        Ok(())
+    }
+}
+
+/// A live child as "Turn on for…" and "Who's watching?" offer them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TvChild {
+    /// canWatch, not watching, and has a paired device to start it from
+    #[serde(rename = "canStartOwn")]
+    pub can_start_own: bool,
+    /// Has TV time, is inside their hours and isn't watching another TV
+    #[serde(rename = "canWatch")]
+    pub can_watch: bool,
+    #[serde(rename = "childId")]
+    pub child_id: Uuid,
+    pub color: String,
+    /// The child's allowed hours now; null with no rule
+    #[serde(deserialize_with = "or_null")]
+    pub hours: Option<WindowStatus>,
+    pub name: String,
+    #[serde(rename = "tvSecondsRemaining")]
+    pub tv_seconds_remaining: i64,
+    #[serde(rename = "watchingTvId", deserialize_with = "or_null")]
+    pub watching_tv_id: Option<Uuid>,
+}
+
+/// TV time with some left
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TvCredit {
+    #[serde(rename = "createdAt")]
+    pub created_at: Timestamp,
+    /// The parent who gave it, by name
+    #[serde(
+        rename = "grantedBy",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub granted_by: Option<String>,
+    pub id: Uuid,
+    /// What it was given as
+    pub minutes: i64,
+    #[serde(
+        rename = "redemptionId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub redemption_id: Option<Uuid>,
+    #[serde(
+        rename = "rewardTitle",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reward_title: Option<String>,
+    /// What it holds
+    pub seconds: i64,
+    /// A reward bought with points, or a parent's grant
+    pub source: TvCreditSource,
+    #[serde(rename = "usedSeconds")]
+    pub used_seconds: i64,
+}
+
+/// A reward bought with points, or a parent's grant
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TvCreditSource {
+    #[serde(rename = "redemption")]
+    Redemption,
+    #[serde(rename = "grant")]
+    Grant,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct TvEdit {
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+    #[serde(rename = "haEntityId", deserialize_with = "or_null")]
+    pub ha_entity_id: Option<String>,
+    pub macs: Vec<String>,
+    pub name: String,
+    #[serde(rename = "openHours", deserialize_with = "or_null")]
+    pub open_hours: Option<OpenHours>,
+    #[serde(deserialize_with = "or_null")]
+    pub room: Option<String>,
+}
+
+limited!(TvEdit);
+impl Limits for TvEdit {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
+        if let Some(one) = &self.ha_entity_id {
+            length("haEntityId", one, 0, 255)?;
+            pattern("haEntityId", one, "^[a-z0-9_]{1,64}[.][a-z0-9_]{1,190}$")?;
+        }
+        count("macs", &self.macs, 1, 8)?;
+        unique("macs", &self.macs)?;
+        for one in &self.macs {
+            pattern("macs", one, "^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$")?;
+        }
+        length("name", &self.name, 1, 80)?;
+        pattern("name", &self.name, "\\S")?;
+        if let Some(one) = &self.room {
+            length("room", one, 1, 80)?;
+            pattern("room", one, "\\S")?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TvHistory {
+    pub openings: Vec<TvOpening>,
+    pub sessions: Vec<TvSession>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TvList {
+    pub children: Vec<TvChild>,
+    #[serde(rename = "serverTime")]
+    pub server_time: Timestamp,
+    pub tvs: Vec<TvState>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TvOpening {
+    pub action: TvOpeningAction,
+    pub at: Timestamp,
+    #[serde(rename = "byName", deserialize_with = "or_null")]
+    pub by_name: Option<String>,
+    #[serde(rename = "endedSessionId", deserialize_with = "or_null")]
+    pub ended_session_id: Option<Uuid>,
+    pub id: Uuid,
+    #[serde(rename = "tvId")]
+    pub tv_id: Uuid,
+    #[serde(rename = "tvName")]
+    pub tv_name: String,
+    #[serde(deserialize_with = "or_null")]
+    pub until: Option<Timestamp>,
+    #[serde(rename = "viaAssistant")]
+    pub via_assistant: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TvOpeningAction {
+    #[serde(rename = "open")]
+    Open,
+    #[serde(rename = "extend")]
+    Extend,
+    #[serde(rename = "close")]
+    Close,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TvPower {
+    #[serde(rename = "on")]
+    On,
+    #[serde(rename = "off")]
+    Off,
+    #[serde(rename = "unknown")]
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct TvPowerReport {
+    #[serde(rename = "entityId")]
+    pub entity_id: String,
+    #[serde(
+        rename = "lastChanged",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub last_changed: Option<Timestamp>,
+    /// The media_player state (on, playing, buffering, idle, paused, off, standby, unavailable, …)
+    pub state: String,
+}
+
+limited!(TvPowerReport);
+impl Limits for TvPowerReport {
+    fn check(&self) -> Result<(), Invalid> {
+        length("entityId", &self.entity_id, 0, 255)?;
+        pattern(
+            "entityId",
+            &self.entity_id,
+            "^[a-z0-9_]{1,64}[.][a-z0-9_]{1,190}$",
+        )?;
+        length("state", &self.state, 0, 32)?;
+        pattern("state", &self.state, "^[a-z_]{1,32}$")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TvPowerResult {
+    pub asking: bool,
+    pub online: bool,
+    pub power: TvPower,
+    #[serde(rename = "tvId")]
+    pub tv_id: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct TvPrompt {
+    #[serde(rename = "createdAt")]
+    pub created_at: Timestamp,
+    pub id: Uuid,
+    pub source: TvPromptSource,
+    pub version: i64,
+}
+
+limited!(TvPrompt);
+impl Limits for TvPrompt {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("version", &self.version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct TvPromptAnswer {
+    pub answer: TvPromptAnswerAnswer,
+    #[serde(
+        rename = "childId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub child_id: Option<Uuid>,
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+}
+
+limited!(TvPromptAnswer);
+impl Limits for TvPromptAnswer {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TvPromptAnswerAnswer {
+    #[serde(rename = "parents")]
+    Parents,
+    #[serde(rename = "child")]
+    Child,
+    #[serde(rename = "not_now")]
+    NotNow,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TvPromptAnswered {
+    pub prompt: TvPromptAnsweredPrompt,
+    #[serde(deserialize_with = "or_null")]
+    pub session: Option<TvSession>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct TvPromptAnsweredPrompt {
+    pub id: Uuid,
+    pub state: TvPromptAnsweredPromptState,
+    pub version: i64,
+}
+
+limited!(TvPromptAnsweredPrompt);
+impl Limits for TvPromptAnsweredPrompt {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("version", &self.version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TvPromptAnsweredPromptState {
+    #[serde(rename = "answered")]
+    Answered,
+    #[serde(rename = "dismissed")]
+    Dismissed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TvPromptSource {
+    #[serde(rename = "home_assistant")]
+    HomeAssistant,
+    #[serde(rename = "router")]
+    Router,
+    #[serde(rename = "display")]
+    Display,
+    #[serde(rename = "adult")]
+    Adult,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TvSession {
+    #[serde(rename = "childId", deserialize_with = "or_null")]
+    pub child_id: Option<Uuid>,
+    #[serde(rename = "childName", deserialize_with = "or_null")]
+    pub child_name: Option<String>,
+    #[serde(rename = "endReason", deserialize_with = "or_null")]
+    pub end_reason: Option<TvSessionEndReason>,
+    #[serde(rename = "endedAt", deserialize_with = "or_null")]
+    pub ended_at: Option<Timestamp>,
+    /// A running session's end at the latest (parents, the 4-hour safety cap)
+    #[serde(rename = "endsAt", deserialize_with = "or_null")]
+    pub ends_at: Option<Timestamp>,
+    /// The child's allowed hours end it before their time runs out
+    #[serde(rename = "endsWithHours")]
+    pub ends_with_hours: bool,
+    pub id: Uuid,
+    #[serde(rename = "secondsRemaining", deserialize_with = "or_null")]
+    pub seconds_remaining: Option<i64>,
+    #[serde(rename = "startedAt")]
+    pub started_at: Timestamp,
+    #[serde(rename = "tvId")]
+    pub tv_id: Uuid,
+    #[serde(rename = "tvName")]
+    pub tv_name: String,
+    #[serde(rename = "watchedSeconds")]
+    pub watched_seconds: i64,
+    pub watcher: TvSessionWatcher,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TvSessionEndReason {
+    #[serde(rename = "tv_off")]
+    TvOff,
+    #[serde(rename = "time_up")]
+    TimeUp,
+    #[serde(rename = "parent_ended")]
+    ParentEnded,
+    #[serde(rename = "done")]
+    Done,
+    #[serde(rename = "open_hours")]
+    OpenHours,
+    #[serde(rename = "parent_override")]
+    ParentOverride,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TvSessionWatcher {
+    #[serde(rename = "parents")]
+    Parents,
+    #[serde(rename = "child")]
+    Child,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct TvState {
+    #[serde(rename = "haEntityId", deserialize_with = "or_null")]
+    pub ha_entity_id: Option<String>,
+    pub id: Uuid,
+    pub macs: Vec<String>,
+    pub name: String,
+    /// Online without a session (open hours, or opened by a parent)
+    pub open: bool,
+    /// When the open TV is gated again; null while gated
+    #[serde(rename = "openClosesAt", deserialize_with = "or_null")]
+    pub open_closes_at: Option<Timestamp>,
+    #[serde(rename = "openHours", deserialize_with = "or_null")]
+    pub open_hours: Option<OpenHours>,
+    #[serde(rename = "openHoursNow", deserialize_with = "or_null")]
+    pub open_hours_now: Option<WindowStatus>,
+    #[serde(rename = "openReason", deserialize_with = "or_null")]
+    pub open_reason: Option<TvStateOpenReason>,
+    /// A parent's "Open TVs" end, while one is active
+    #[serde(rename = "openUntil", deserialize_with = "or_null")]
+    pub open_until: Option<Timestamp>,
+    pub power: TvPower,
+    #[serde(rename = "powerChangedAt", deserialize_with = "or_null")]
+    pub power_changed_at: Option<Timestamp>,
+    #[serde(deserialize_with = "or_null")]
+    pub prompt: Option<TvPrompt>,
+    #[serde(deserialize_with = "or_null")]
+    pub room: Option<String>,
+    #[serde(deserialize_with = "or_null")]
+    pub session: Option<TvSession>,
+    pub version: i64,
+}
+
+limited!(TvState);
+impl Limits for TvState {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("version", &self.version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TvStateOpenReason {
+    #[serde(rename = "open_hours")]
+    OpenHours,
+    #[serde(rename = "parent")]
+    Parent,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct UpdateChildBody {
+    pub archived: bool,
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+    pub name: String,
+}
+
+limited!(UpdateChildBody);
+impl Limits for UpdateChildBody {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
+        length("name", &self.name, 1, 40)?;
+        pattern("name", &self.name, "\\S")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct UpdateDeviceBody {
+    #[serde(
+        rename = "childId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub child_id: Option<Uuid>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub name: Option<String>,
+}
+
+limited!(UpdateDeviceBody);
+impl Limits for UpdateDeviceBody {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.name {
+            length("name", one, 1, 80)?;
+        }
+        enough(0, &[self.child_id.is_some(), self.name.is_some()], 1)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct UpdateHouseholdBody {
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub name: Option<String>,
+    /// An IANA zone name (`time_zone_unknown` otherwise)
+    #[serde(
+        rename = "timeZone",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub time_zone: Option<String>,
+}
+
+limited!(UpdateHouseholdBody);
+impl Limits for UpdateHouseholdBody {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
+        if let Some(one) = &self.name {
+            length("name", one, 1, 80)?;
+            pattern("name", one, "\\S")?;
+        }
+        if let Some(one) = &self.time_zone {
+            length("timeZone", one, 1, 64)?;
+        }
+        enough(1, &[self.name.is_some(), self.time_zone.is_some()], 2)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WaitingTv {
+    #[serde(deserialize_with = "or_null")]
+    pub room: Option<String>,
+    #[serde(rename = "tvId")]
+    pub tv_id: Uuid,
+    #[serde(rename = "tvName")]
+    pub tv_name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WatchTv {
+    #[serde(rename = "tvId")]
+    pub tv_id: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Watching {
+    #[serde(rename = "endsAt")]
+    pub ends_at: Timestamp,
+    #[serde(rename = "endsWithHours")]
+    pub ends_with_hours: bool,
+    #[serde(rename = "secondsRemaining")]
+    pub seconds_remaining: i64,
+    #[serde(rename = "tvId")]
+    pub tv_id: Uuid,
+    #[serde(rename = "tvName")]
+    pub tv_name: String,
+}
+
+/// Blocked websites: game portals always; games while the child has no iPad time running. Lowercase names; each covers its subdomains.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WebFilter {
+    #[serde(rename = "gamePortals")]
+    pub game_portals: Vec<String>,
+    pub games: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct WebFilterEdit {
+    #[serde(rename = "gamePortals")]
+    pub game_portals: Vec<String>,
+    pub games: Vec<String>,
+}
+
+limited!(WebFilterEdit);
+impl Limits for WebFilterEdit {
+    fn check(&self) -> Result<(), Invalid> {
+        count("gamePortals", &self.game_portals, 0, 500)?;
+        for one in &self.game_portals {
+            length("gamePortals", one, 0, 300)?;
+        }
+        count("games", &self.games, 0, 500)?;
+        for one in &self.games {
+            length("games", one, 0, 300)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Weekday {
+    #[serde(rename = "sun")]
+    Sun,
+    #[serde(rename = "mon")]
+    Mon,
+    #[serde(rename = "tue")]
+    Tue,
+    #[serde(rename = "wed")]
+    Wed,
+    #[serde(rename = "thu")]
+    Thu,
+    #[serde(rename = "fri")]
+    Fri,
+    #[serde(rename = "sat")]
+    Sat,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Window {
+    /// Its effective end, if a parent ended it early
+    #[serde(rename = "endsAt")]
+    pub ends_at: Timestamp,
+    pub id: Uuid,
+    #[serde(rename = "startsAt")]
+    pub starts_at: Timestamp,
+}
+
+/// Open until closesAt, or closed until opensAt
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WindowStatus {
+    #[serde(
+        rename = "closesAt",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub closes_at: Option<Timestamp>,
+    pub open: bool,
+    #[serde(
+        rename = "opensAt",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub opens_at: Option<Timestamp>,
+}
