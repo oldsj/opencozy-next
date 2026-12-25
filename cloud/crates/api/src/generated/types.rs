@@ -7,6 +7,34 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Adult {
+    pub email: String,
+    pub id: Uuid,
+    pub name: String,
+    /// Whether this is the one who asks
+    pub you: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct AdultEdit {
+    /// Of their Google account
+    pub email: String,
+    pub name: String,
+}
+
+limited!(AdultEdit);
+impl Limits for AdultEdit {
+    fn check(&self) -> Result<(), Invalid> {
+        length("email", &self.email, 0, 254)?;
+        pattern("email", &self.email, "^[^@\\s]+@[^@\\s]+$")?;
+        length("name", &self.name, 1, 40)?;
+        pattern("name", &self.name, "\\S")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AllowedHours {
     #[serde(rename = "schoolNight")]
@@ -1882,6 +1910,11 @@ pub struct LearningLink {
     #[serde(rename = "linkedAt")]
     pub linked_at: Timestamp,
     pub provider: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ListAdultsAnswer {
+    pub items: Vec<Adult>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

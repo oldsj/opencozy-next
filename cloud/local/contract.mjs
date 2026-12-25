@@ -24,7 +24,8 @@ export const operations = Object.entries(contract.paths).flatMap(([path, item]) 
         id: one.operationId,
         method: method.toUpperCase(),
         path,
-        names: parameters.filter((parameter) => parameter.in === "path").map((parameter) => parameter.name),
+        // The IDs in the path. A date names nobody's thing.
+        names: parameters.filter((parameter) => parameter.in === "path" && resolve(parameter.schema).format === "uuid").map((parameter) => parameter.name),
         query: parameters.filter((parameter) => parameter.in === "query" && parameter.required),
         actors: one["x-actors"].filter((actor) => actor !== "public"),
         scopes: one["x-scopes"] ?? [],

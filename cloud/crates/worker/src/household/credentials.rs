@@ -9,7 +9,7 @@ use super::{
 use crate::{
     directory::{self, Door},
     door::{self, Shown, Signed},
-    fault::Fault,
+    fault::{Fault, must},
     objects,
     runtime::{self, object, subtle},
     store::Store,
@@ -42,7 +42,7 @@ pub const STEPS: &[&str] = &["
         door TEXT NOT NULL UNIQUE,
         public_key TEXT, -- of a child's device: a point on P-256, uncompressed, in base64url
         adult TEXT REFERENCES adult (id), -- whose it is, or for whom an assistant acts
-        device TEXT REFERENCES credential (id), -- the child's device that opened this page
+        device TEXT REFERENCES credential (id), -- the child's device, or the parent's phone, that opened this page
         scopes TEXT NOT NULL, -- a JSON list
         children TEXT, -- a JSON list of those it may act for. Without one, all of them
         name TEXT NOT NULL,
@@ -51,7 +51,8 @@ pub const STEPS: &[&str] = &["
         until INTEGER,
         used INTEGER,
         CHECK ((public_key IS NOT NULL) = (kind = 'device')),
-        CHECK ((device IS NOT NULL) = (kind = 'device-web')),
+        CHECK (device IS NOT NULL OR kind <> 'device-web'),
+        CHECK (device IS NULL OR kind IN ('device-web', 'adult')),
         CHECK (adult IS NOT NULL OR kind NOT IN ('adult', 'phone', 'assistant'))
     ) STRICT;
     CREATE INDEX credential_adult ON credential (adult);
@@ -82,7 +83,7 @@ pub struct Caller {
     pub kind: Kind,
     /// The parent, for a parent's session, a phone or an assistant.
     pub adult: Option<Uuid>,
-    /// For a child's page: the device that opened it.
+    /// For a child's page the device that opened it, and for the app's web view the parent's phone.
     device: Option<Uuid>,
     pub scopes: Vec<String>,
     children: Option<Vec<Uuid>>,
@@ -99,6 +100,15 @@ impl Caller {
         self.children
             .as_ref()
             .is_none_or(|children| children.contains(&child))
+    }
+
+    /// The one child of a device or of the page on it.
+    pub fn child(&self) -> Result<Uuid, Fault> {
+        must(
+            self.children
+                .as_ref()
+                .and_then(|children| children.first().copied()),
+        )
     }
 
     /// Who gets the recorded answer to a command. A child's page has a new session every day, and may
@@ -135,7 +145,10 @@ pub fn find(store: &Store, now: &Now, asked: &Asked) -> Result<Option<Caller>, F
     let caller: Option<Caller> = store.one(
         "SELECT json_object('id', id, 'kind', kind, 'adult', adult, 'device', device, 'scopes', json(scopes),
             'children', json(children), 'signed_in', signed_in, 'until', until, 'used', used) AS json
-         FROM credential WHERE door = ?1->>'door' AND (until IS NULL OR until > ?1->>'now')",
+         FROM credential WHERE door = ?1->>'door' AND (until IS NULL OR until > ?1->>'now')
+            -- A device is out while its child is archived, and so is the page on it.
+            AND (kind NOT IN ('device', 'device-web')
+                OR children ->> '$[0]' IN (SELECT id FROM child WHERE archived IS NULL))",
         json!({"door": asked.shown.door(), "now": now.at.0}),
     )?;
     let Some(mut caller) = caller else {
@@ -215,7 +228,8 @@ fn canonical(asked: &Asked, signed: &Signed) -> Result<String, Fault> {
     ))
 }
 
-async fn verify(key: &[u8], signature: &[u8], text: &str) -> Result<bool, JsValue> {
+/// Whether the holder of this key signed this text. An error is a key that isn't one.
+pub async fn verify(key: &[u8], signature: &[u8], text: &str) -> Result<bool, JsValue> {
     let curve = object([
         ("name", "ECDSA".into()),
         ("namedCurve", "P-256".into()),
@@ -238,7 +252,7 @@ async fn verify(key: &[u8], signature: &[u8], text: &str) -> Result<bool, JsValu
 pub struct New<'a> {
     pub kind: Kind,
     pub adult: Option<Uuid>,
-    /// The device that opened this page, for a child's page.
+    /// The device or phone that opened this page. It ends together with it.
     pub device: Option<Uuid>,
     pub scopes: &'a [String],
     /// Those it may act for; `None` is all of them.
@@ -291,9 +305,37 @@ pub fn all(look: &Look) -> Result<Vec<(Uuid, Kind, String)>, Fault> {
     )
 }
 
-/// Ends every credential with this ID or door, of this parent, or opened by this device. Whoever holds
-/// one is out with their next request, and their live updates end. Says whether there was any.
+/// Ends the credential with this ID or door, if it is of one of these kinds, and what was opened by it.
+/// Whoever holds one is out with their next request, and their live updates end. Says whether there was any.
 pub fn remove(change: &Change, kinds: &[Kind], of: &str) -> Result<bool, Fault> {
+    let one = change.rows(
+        "SELECT json_quote(id) AS json FROM credential
+         WHERE ?1->>'of' IN (id, door) AND kind IN (SELECT value FROM json_each(?1->'kinds'))",
+        json!({"of": of, "kinds": kinds}),
+    )?;
+    end(change, &one)
+}
+
+/// Ends everything that this parent has or that acts for them.
+pub fn remove_all_of(change: &Change, adult: Uuid) -> Result<bool, Fault> {
+    let theirs = change.rows(
+        "SELECT json_quote(id) AS json FROM credential WHERE adult = ?1->>'adult'",
+        json!({"adult": adult}),
+    )?;
+    end(change, &theirs)
+}
+
+/// Ends the pages that this device or phone has opened, and not itself.
+pub fn close_pages(change: &Change, of: Uuid) -> Result<bool, Fault> {
+    let pages = change.rows(
+        "SELECT json_quote(id) AS json FROM credential WHERE device = ?1->>'of'",
+        json!({"of": of}),
+    )?;
+    end(change, &pages)
+}
+
+/// Whatever was opened by one of them goes with it, so nobody who removes one has to think of that.
+fn end(change: &Change, those: &[Uuid]) -> Result<bool, Fault> {
     #[derive(Deserialize)]
     struct Ended {
         id: Uuid,
@@ -301,9 +343,9 @@ pub fn remove(change: &Change, kinds: &[Kind], of: &str) -> Result<bool, Fault> 
     }
     let ended: Vec<Ended> = change.returning(
         "DELETE FROM credential
-         WHERE ?1->>'of' IN (id, door, adult, device) AND kind IN (SELECT value FROM json_each(?1->'kinds'))
+         WHERE id IN (SELECT value FROM json_each(?1->'those')) OR device IN (SELECT value FROM json_each(?1->'those'))
          RETURNING json_object('id', id, 'door', door) AS json",
-        json!({"of": of, "kinds": kinds}),
+        json!({"those": those}),
     )?;
     for Ended { id, door } in &ended {
         close_door(change, door)?;

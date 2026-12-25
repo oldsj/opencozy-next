@@ -5,7 +5,7 @@
 use super::{
     credentials::Caller,
     live::Topic,
-    people, today,
+    people, screen_time, today,
     work::{Change, Look},
 };
 use crate::{
@@ -19,6 +19,7 @@ use api::{
 use rules::points::{Entry, Kind, Points};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::cmp::Reverse;
 use uuid::Uuid;
 
 /// The newest entries that a history shows.
@@ -176,9 +177,13 @@ pub fn earned_since(look: &Look, child: Uuid, since: i64) -> Result<i64, Fault> 
 
 pub fn read(look: &Look, _: &Caller, wanted: PointsRead) -> Result<Answer, Fault> {
     let PointsRead::GetPointsHistory { child_id } = wanted;
+    let mut entries = history(look, child_id, None)?;
+    entries.extend(screen_time::history(look, child_id)?);
+    entries.sort_by_key(|entry| Reverse(entry.at));
+    entries.truncate(SHOWN);
     ok(&History {
         balance: balance(look, child_id)?,
-        entries: history(look, child_id, None)?,
+        entries,
     })
 }
 

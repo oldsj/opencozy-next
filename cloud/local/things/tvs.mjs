@@ -20,7 +20,8 @@ export async function make({ home, adult, childId }) {
   ]);
   await online(); // a child's time starts only while the house asks
   const { tvs } = (await adult.get("/inbox")).body;
-  return { tvId: tv.id, creditId, promptId: tvs.tvs[0].prompt.id };
+  // An iPad's banked time is named the same in its path, so this one is only for its own operation.
+  return { tvId: tv.id, forfeitTvCredit: { creditId }, promptId: tvs.tvs[0].prompt.id };
 }
 
 /** The names of what belongs to no child. */
@@ -30,6 +31,10 @@ export const bodies = {
   closeTvs: ({ tvId }) => ({ tvIds: [tvId] }),
   startTvSession: ({ childId }, body) => ({ ...body, childId }),
   watchTv: ({ tvId }) => ({ tvId }),
+  // These need the TVs that `make` makes.
+  extendTvs: (_, body) => body,
+  openTvs: (_, body) => body,
+  reportTvPower: (_, body) => body,
 };
 
 /** Time that was bought goes back with its reward. */

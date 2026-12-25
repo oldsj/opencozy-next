@@ -4,8 +4,9 @@ import { useState, type ReactNode } from 'react';
 import { Button, Countdown, List, ListRow, Notice, Section } from '@app/design';
 
 import { client, errorMessage, useAttempts } from '../api/client';
+import { useFamilyTime } from '../offline/clock';
 import { useOffline, usePoll } from '../offline/on-device';
-import { clockLabel, clockSkew, minutesLabel, secondsUntil, tvTitle, TV_REFRESH_MS, useTicking } from './tv';
+import { clockSkew, minutesLabel, secondsUntil, tvTitle, TV_REFRESH_MS, useTicking } from './tv';
 
 const displayTvsKey = ['display', 'tvs'] as const;
 
@@ -29,6 +30,7 @@ function useDisplayTvs() {
 // answers "Who's watching?" on their phone, or the child on their own device) and says when
 // they're done. Nothing here spends anyone's time.
 export function DisplayTvs() {
+  const time = useFamilyTime();
   const tvs = useDisplayTvs().data;
   const queryClient = useQueryClient();
   const attempts = useAttempts();
@@ -74,7 +76,7 @@ export function DisplayTvs() {
               </>
             );
           } else if (tv.openClosesAt) {
-            meta = `Open for everyone until ${clockLabel(tv.openClosesAt)}`;
+            meta = `Open for everyone until ${time(tv.openClosesAt)}`;
           } else if (tv.asking) {
             meta = 'Asking who’s watching. Answer on your iPad, or ask a parent.';
           } else {
@@ -96,6 +98,7 @@ export function DisplayTvs() {
 // the one on now with its countdown and "I'm done". Hidden for a child with no TV time and no TV
 // asking.
 export function KidTv({ childId }: { childId: string }) {
+  const time = useFamilyTime();
   const queryClient = useQueryClient();
   const attempts = useAttempts();
   const offline = useOffline();
@@ -130,7 +133,7 @@ export function KidTv({ childId }: { childId: string }) {
       await queryClient.invalidateQueries({ queryKey: key }).catch(() => undefined);
     }
   };
-  const closed = d.hours && !d.hours.open && d.hours.opensAt ? clockLabel(d.hours.opensAt) : null;
+  const closed = d.hours && !d.hours.open && d.hours.opensAt ? time(d.hours.opensAt) : null;
 
   if (d.watching) {
     const w = d.watching;

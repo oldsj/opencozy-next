@@ -29,9 +29,6 @@ export function minutesLabel(seconds: number): string {
   return m ? `${String(h)} hr ${String(m)} min` : `${String(h)} hr`;
 }
 
-/** "4:00 PM", in the browser's locale. */
-export const clockLabel = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-
 /** How far the server's clock is ahead of this one, from a response's serverTime. */
 export const clockSkew = (serverTime: string | undefined, receivedAt: number) =>
   serverTime ? new Date(serverTime).getTime() - receivedAt : 0;
@@ -83,16 +80,16 @@ export type WhoChoice = 'parents' | 'not_now' | 'open' | `child:${string}`;
 
 /**
  * The one-tap answers to "Who's watching?" for one TV: Parents, each child (without time, outside
- * their hours or on another TV, disabled and saying why), Open 1 hour, and Not now.
+ * their hours or on another TV, disabled and saying why), Open 1 hour, and Not now. `time` is `useFamilyTime()`.
  */
-export function whoChoices(tvId: string, kids: readonly TvChild[], options: { open?: boolean; notNow?: boolean } = {}): Choice<WhoChoice>[] {
+export function whoChoices(tvId: string, kids: readonly TvChild[], time: (iso: string) => string, options: { open?: boolean; notNow?: boolean } = {}): Choice<WhoChoice>[] {
   const out: Choice<WhoChoice>[] = [{ value: 'parents', label: 'Parents', variant: 'primary' }];
   for (const kid of kids) {
     if (kid.watchingTvId && kid.watchingTvId !== tvId) {
       out.push({ value: `child:${kid.childId}`, label: kid.name, detail: 'on another TV', disabled: true });
       continue;
     }
-    const opens = kid.hours && !kid.hours.open && kid.hours.opensAt ? clockLabel(kid.hours.opensAt) : null;
+    const opens = kid.hours && !kid.hours.open && kid.hours.opensAt ? time(kid.hours.opensAt) : null;
     const detail = kid.tvSecondsRemaining <= 0 ? 'no time' : opens ? `from ${opens}` : minutesLabel(kid.tvSecondsRemaining);
     out.push({ value: `child:${kid.childId}`, label: kid.name, detail, disabled: kid.tvSecondsRemaining <= 0 || opens !== null });
   }

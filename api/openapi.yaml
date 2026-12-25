@@ -260,6 +260,179 @@ paths:
           $ref: '#/components/responses/UnprocessableEntity'
         default:
           $ref: '#/components/responses/Error'
+  /household/export:
+    get:
+      operationId: exportHousehold
+      summary: Everything the household has, in one file to keep
+      description: |
+        JSON that a person can read: the parents, the devices and sessions, rewards, views and tiles, and for each child the chores, what was done, every point, what was asked for and the banked time. It is made for reading and not for programs, so names in it can change. It holds no key, token or hash. Needs a sign-in in the last 10 minutes.
+      tags:
+        - household
+      x-actors:
+        - adult
+      x-recent-auth: true
+      responses:
+        '200':
+          description: The file
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /adults:
+    get:
+      operationId: listAdults
+      summary: The household's parents
+      tags:
+        - adults
+      x-actors:
+        - adult
+      responses:
+        '200':
+          description: Parents, the longest here first
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Adult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: addAdult
+      summary: Add a parent
+      description: |
+        They can do everything that the others can. The sign-in in front of the app has a list of addresses
+        of its own, and whoever runs the installation adds this one there too. 409 `address_unavailable` when
+        the address can't be used here, 409 `too_many_adults` at 10.
+      tags:
+        - adults
+      x-actors:
+        - adult
+      x-recent-auth: true
+      x-command: true
+      x-body-limit: 1024
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdultEdit'
+            example:
+              name: Olive
+              email: olive@example.test
+      responses:
+        '201':
+          description: Added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Adult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        default:
+          $ref: '#/components/responses/Error'
+  /adults/{adultId}:
+    parameters:
+      - name: adultId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+    put:
+      operationId: updateAdult
+      summary: Change a parent's name or address
+      description: |
+        A new address ends all their sessions, phones and assistants at once. From then on only the new
+        address gets in. 409 `address_unavailable` as for addAdult. Nobody changes their own address, so one
+        parent who can sign in always stays: 409 `own_account`.
+      tags:
+        - adults
+      x-actors:
+        - adult
+      x-recent-auth: true
+      x-command: true
+      x-body-limit: 1024
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdultEdit'
+            example:
+              name: Olive
+              email: olive.new@example.test
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Adult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: removeAdult
+      summary: Remove a parent
+      description: |
+        Ends all their sessions, phones and assistants at once. What they did stays in the history. Nobody
+        removes themselves, so the last one always stays: 409 `own_account`.
+      tags:
+        - adults
+      x-actors:
+        - adult
+      x-recent-auth: true
+      x-command: true
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        default:
+          $ref: '#/components/responses/Error'
   /children:
     get:
       operationId: listChildren
@@ -2333,7 +2506,7 @@ paths:
       operationId: cancelRedemption
       summary: Cancel an approved reward, or the unused rest of given screen time, and give the points back
       description: |
-        iPad time refunds the unused share of its cost, rounded down: 409 `already_used` when none is left, `no_credit` when OpenCozy has no record of the time (so it can't tell how much was used).
+        iPad time refunds the unused share of its cost, rounded down: 409 `already_used` when none is left, `no_credit` when OpenCozy has no record of the time (so it can't tell how much was used), `waiting_for_ipad` while a parent wants some of it back and the iPad hasn't locked yet.
       tags:
         - rewards
       x-actors:
@@ -2517,7 +2690,7 @@ paths:
       operationId: answerInboxItem
       summary: Answer a child's "Ask for more time"
       description: |
-        30 minutes, an hour, all day (until the end of today's allowed hours, or midnight), or no. A yes is given at once, after anything already queued and regardless of allowed hours. Only for `time_request` items: 422 `not_a_time_request` otherwise. Approving a time request without a choice is 422 `choice_required`; rejecting it is "no". 409 `already_decided`, or `already_until` when "all day" would add nothing.
+        30 minutes, an hour, all day (until the end of today's allowed hours, or midnight), or no. A yes is given at once, after anything already queued and regardless of allowed hours. Only for `time_request` items: 422 `not_a_time_request` otherwise. Approving a time request without a choice is 422 `choice_required`; rejecting it is "no". 409 `already_decided`, `already_until` when "all day" would add nothing, or `waiting_for_ipad` while time that a parent ended waits for the iPad.
       tags:
         - inbox
       x-actors:
@@ -2620,7 +2793,7 @@ paths:
       operationId: spendScreenTime
       summary: Start some of the child's banked time
       description: |
-        Spends up to `minutes` (what is left, when less), starting when the child's queue ends. On the child's own device it must be within their allowed hours and stops at their end (`clipped`), the rest staying banked. 409 `nothing_banked`, `outside_hours` or `hours_full`, with a message to show the child.
+        Spends up to `minutes` (what is left, when less), starting when the child's queue ends. On the child's own device it must be within their allowed hours and stops at their end (`clipped`), the rest staying banked. 409 `nothing_banked`, `outside_hours`, `hours_full` or `waiting_for_ipad`, with a message to show the child.
       tags:
         - screentime
       x-actors:
@@ -2674,7 +2847,7 @@ paths:
       operationId: grantScreenTime
       summary: Give a child screen time
       description: |
-        Banks `minutes` for the child, free. With `startNow` (iPad only) it is also started at once, after anything already queued and regardless of allowed hours. TV time (`target: tv`) is added to the child's TV time, spent when they watch a TV; `startNow` is 422 with it.
+        Banks `minutes` for the child, free. With `startNow` (iPad only) it is also started at once, after anything already queued and regardless of allowed hours. TV time (`target: tv`) is added to the child's TV time, spent when they watch a TV; `startNow` is 422 with it. 409 `waiting_for_ipad` for `startNow` while time that a parent ended waits for the iPad.
       tags:
         - screentime
       x-actors:
@@ -2725,6 +2898,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -2797,7 +2972,7 @@ paths:
       operationId: forfeitScreenTimeCredit
       summary: Take back the unused rest of a parent's grant or "yes"
       description: |
-        The credit keeps what was already spent; the rest leaves the child's bank. Time already started or queued isn't touched (end it with `end`). A reward's time is taken back by cancelling the reward, which refunds its points: 409 `cancel_the_reward`. 409 `nothing_left` when it is all used.
+        The credit keeps what was already spent; the rest leaves the child's bank. Time already started or queued isn't touched (end it with `end`). A reward's time is taken back by cancelling the reward, which refunds its points: 409 `cancel_the_reward`. 409 `nothing_left` when it is all used, `waiting_for_ipad` while some of it may still come back.
       tags:
         - screentime
       x-actors:
@@ -3669,6 +3844,7 @@ paths:
         - name: expectedVersion
           in: query
           required: true
+          example: 1
           schema:
             type: integer
             minimum: 1
@@ -4911,7 +5087,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: link_exists, the account is linked to a child already
+          description: link_exists (the account is linked to a child already), or child_archived
           content:
             application/json:
               schema:
@@ -6000,6 +6176,40 @@ components:
           description: |
             When the adult last came through `/signin` in this session (for a phone and its web view,
             when the phone signed in). Operations with `x-recent-auth` need it to be at most 10 minutes ago.
+    Adult:
+      type: object
+      required:
+        - id
+        - name
+        - email
+        - you
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+        email:
+          type: string
+        you:
+          type: boolean
+          description: Whether this is the one who asks
+    AdultEdit:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - email
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: \S
+        email:
+          type: string
+          description: Of their Google account
+          maxLength: 254
+          pattern: ^[^@\s]+@[^@\s]+$
     ProfileColor:
       type: string
       enum:
@@ -9313,7 +9523,8 @@ components:
       required: true
       description: |
         Required on every state change. A retry with the same key, from the same caller with the
-        same body, gets the first answer (for 7 days) instead of doing it again.
+        same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+        `replaceHouseEvents` for an hour) instead of doing it again.
       schema:
         type: string
         minLength: 1

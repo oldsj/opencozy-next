@@ -3,10 +3,11 @@
 //!
 //! `changed` is the way to them from outside: a reward, a parent's gift, taking one back.
 use super::{
-    tvs,
+    screen_time, tvs,
     work::{Change, Look},
 };
 use crate::fault::{Fault, must};
+use api::types;
 use rules::{
     bank::{Bank, Credit},
     day::{AllowedHours, TimeOfDay, Window},
@@ -51,13 +52,10 @@ pub fn changed<T>(
     by: Option<Uuid>,
     work: impl FnOnce(&mut Bank) -> Result<T, Fault>,
 ) -> Result<T, Fault> {
-    if screen == Screen::Tv {
-        return tvs::bank_changed(change, child, credit, by, work); // a session may be using it
+    match screen {
+        Screen::Ipad => screen_time::with_bank(change, None, child, credit, by, work),
+        Screen::Tv => tvs::bank_changed(change, child, credit, by, work),
     }
-    let mut bank = load(change, child, screen, &[credit])?;
-    let done = work(&mut bank)?;
-    save(change, child, screen, &bank, by)?;
-    Ok(done)
 }
 
 /// The credits with something left, and `also` those that the rules need though they may have nothing left.
@@ -115,27 +113,51 @@ pub fn save(
 
 /// When a child may start their own time, on iPads and TVs. `None` is any time.
 pub fn hours(look: &Look, child: Uuid) -> Result<Option<AllowedHours>, Fault> {
-    let row: Option<[String; 4]> = look.one(
-        "SELECT json_array(school_from, school_to, weekend_from, weekend_to) AS json
+    let hours = allowed_hours(look, child)?;
+    hours.as_ref().map(rule).transpose()
+}
+
+/// The same as the contract has it.
+pub fn allowed_hours(look: &Look, child: Uuid) -> Result<Option<types::AllowedHours>, Fault> {
+    look.one(
+        "SELECT json_object('schoolNight', json_object('start', school_from, 'end', school_to),
+            'weekend', json_object('start', weekend_from, 'end', weekend_to)) AS json
          FROM hours WHERE child = ?1->>'child'",
         json!({"child": child}),
+    )
+}
+
+pub fn set_hours(
+    change: &Change,
+    child: Uuid,
+    hours: Option<&types::AllowedHours>,
+) -> Result<(), Fault> {
+    change.run(
+        "DELETE FROM hours WHERE child = ?1->>'child'",
+        json!({"child": child}),
     )?;
-    let Some(row) = row else {
-        return Ok(None);
+    let Some(hours) = hours else {
+        return Ok(());
     };
-    let [school_from, school_to, weekend_from, weekend_to] =
-        row.map(|text| TimeOfDay::parse(&text));
-    let window = |from, to| {
+    rule(hours)?;
+    change.run(
+        "INSERT INTO hours (child, school_from, school_to, weekend_from, weekend_to)
+         VALUES (?1->>'child', ?1->>'$.hours.schoolNight.start', ?1->>'$.hours.schoolNight.end',
+            ?1->>'$.hours.weekend.start', ?1->>'$.hours.weekend.end')",
+        json!({"child": child, "hours": hours}),
+    )
+}
+
+/// The rules refuse hours that end before they start.
+fn rule(hours: &types::AllowedHours) -> Result<AllowedHours, Fault> {
+    let window = |hours: &types::HoursWindow| {
         Ok::<_, Fault>(Window {
-            from: must(from)?,
-            to: must(to)?,
+            from: must(TimeOfDay::parse(&hours.start))?,
+            to: must(TimeOfDay::parse(&hours.end))?,
         })
     };
-    let hours = AllowedHours::new(
-        window(school_from, school_to)?,
-        window(weekend_from, weekend_to)?,
-    );
-    must(hours.ok()).map(Some)
+    let (school, weekend) = (window(&hours.school_night)?, window(&hours.weekend)?);
+    Ok(AllowedHours::new(school, weekend)?)
 }
 
 /// The contract's name for a screen, which is also ours.

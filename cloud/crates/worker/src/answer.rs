@@ -12,6 +12,9 @@ pub struct Answer {
     pub code: Option<String>,
     /// The first answer to the same command, given again.
     pub replayed: bool,
+    /// A session for the browser. It is never stored (`commands.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cookie: Option<String>,
 }
 
 pub fn ok(value: &impl Serialize) -> Result<Answer, Fault> {
@@ -32,6 +35,11 @@ pub fn waiting(value: &impl Serialize) -> Result<Answer, Fault> {
     with(202, value)
 }
 
+/// What is JSON already.
+pub fn text(json: String) -> Answer {
+    plain(200, Some(json))
+}
+
 pub fn nothing() -> Result<Answer, Fault> {
     Ok(plain(204, None))
 }
@@ -46,6 +54,7 @@ const fn plain(status: u16, json: Option<String>) -> Answer {
         json,
         code: None,
         replayed: false,
+        cookie: None,
     }
 }
 

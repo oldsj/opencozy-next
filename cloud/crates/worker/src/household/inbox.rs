@@ -2,7 +2,7 @@
 use super::{
     credentials::Caller,
     push::{self, What},
-    rewards, today, tvs,
+    rewards, screen_time, today, tvs,
     work::{Change, Look},
 };
 use crate::{
@@ -25,7 +25,6 @@ pub enum Decision {
         reason: Option<String>,
     },
     /// How much more time, for a child who asked for some.
-    #[expect(dead_code, reason = "no area reads the choice yet: the iPads' will")]
     Time(TimeChoice),
 }
 
@@ -36,6 +35,7 @@ type Decide = fn(&Change, &Caller, Uuid, &Decision) -> Result<Option<Answer>, Fa
 /// Everybody who asks parents something. One line per area.
 const AREAS: &[(Waiting, Decide)] = &[
     (rewards::waiting, rewards::decide),
+    (screen_time::waiting, screen_time::decide),
     (today::waiting, today::decide),
 ];
 
