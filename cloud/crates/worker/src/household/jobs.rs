@@ -1,7 +1,7 @@
 //! What a household does by itself at a certain time. It has one alarm, set to the job that is due
 //! next, and sleeps until then.
 use super::{
-    Household, backup, commands, credentials, push, restore, sessions,
+    Household, backup, commands, credentials, push, restore, sessions, tvs,
     work::{Change, Look},
 };
 use crate::fault::Fault;
@@ -37,6 +37,7 @@ pub const STEPS: &[&str] = &["
 pub enum Kind {
     Backup,
     CleanUp,
+    EndTvTime,
     SendDoors,
     SendPush,
 }
@@ -48,6 +49,7 @@ async fn run(household: &Household, kind: Kind, key: &str) -> Result<(), Fault> 
     match kind {
         Kind::Backup => backup::nightly(household).await,
         Kind::CleanUp => household.change(&household.now()?, clean_up),
+        Kind::EndTvTime => household.change(&household.now()?, tvs::settle),
         Kind::SendDoors => credentials::send_doors(household).await,
         Kind::SendPush => push::send(household, key).await,
     }
@@ -141,5 +143,6 @@ fn clean_up(change: &Change) -> Result<(), Fault> {
     commands::clean(change)?;
     credentials::clean(change)?;
     sessions::clean(change)?;
+    tvs::clean(change)?;
     change.later(Kind::CleanUp, "", change.now.at + DAY_S)
 }

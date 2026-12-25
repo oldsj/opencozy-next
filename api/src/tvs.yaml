@@ -946,7 +946,7 @@ schemas:
       name:
         type: string
       color:
-        type: string
+        $ref: children.yaml#/schemas/ProfileColor
       tvSecondsRemaining:
         type: integer
       watchingTvId:

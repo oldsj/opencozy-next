@@ -2759,7 +2759,7 @@ export interface components {
         TvChild: {
             childId: components["schemas"]["Id"];
             name: string;
-            color: string;
+            color: components["schemas"]["ProfileColor"];
             tvSecondsRemaining: number;
             watchingTvId: components["schemas"]["Id"] | null;
             /** @description The child's allowed hours now; null with no rule */

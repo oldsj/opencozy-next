@@ -4,6 +4,7 @@ use super::{
     inbox,
     live::Topic,
     push::{self, What},
+    tvs,
     work::{Change, Look},
 };
 use crate::{
@@ -219,6 +220,7 @@ pub fn change_children(
                         push::parents(change, What::Answered(item.id))?;
                     }
                 }
+                tvs::child_leaves(change, child_id)?;
             }
             change.run(
                 "UPDATE child SET name = ?1->>'name', version = version + 1,

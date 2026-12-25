@@ -6,6 +6,7 @@ mod chores;
 mod commands;
 mod credentials;
 pub mod displays;
+mod house;
 mod inbox;
 mod jobs;
 mod keys;
@@ -19,6 +20,7 @@ mod restore;
 mod rewards;
 pub mod sessions;
 mod today;
+mod tvs;
 mod views;
 mod work;
 
@@ -34,7 +36,7 @@ use crate::{
 use api::{
     Found, Invalid, Operation, Parameters,
     access::{Refused, Rule},
-    requests::{DevicesChange, Request as Wanted},
+    requests::{DevicesChange, Request as Wanted, TvsRead},
 };
 use credentials::Caller;
 pub use restore::moved;
@@ -62,6 +64,7 @@ const AREAS: &[Area] = &[
     ("push", push::STEPS),
     ("rewards", rewards::STEPS),
     ("sessions", sessions::STEPS),
+    ("tvs", tvs::STEPS),
     ("views", views::STEPS),
 ];
 
@@ -80,6 +83,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
         Wanted::PointsRead(wanted) => points::read(look, caller, wanted),
         Wanted::RewardsRead(wanted) => rewards::read(look, caller, wanted),
         Wanted::TodayRead(wanted) => today::read(look, caller, wanted),
+        Wanted::TvsRead(wanted) => tvs::read(look, caller, wanted),
         Wanted::ViewsRead(wanted) => views::read(look, caller, wanted),
         _ => not_ready(),
     }
@@ -104,10 +108,15 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
         Wanted::PointsChange(wanted) => points::change(change, caller, wanted),
         Wanted::RewardsChange(wanted) => rewards::change(change, caller, wanted),
         Wanted::TodayChange(wanted) => today::change(change, caller, wanted),
+        Wanted::TvsChange(wanted) => tvs::change(change, caller, wanted),
+        Wanted::TvsRead(TvsRead::TvAllowances) => house::allowances(change),
         Wanted::ViewsChange(wanted) => views::change(change, caller, wanted),
         _ => not_ready(),
     }
 }
+
+/// A GET that notes something, such as that the house asked. `change` answers it.
+const NOTES: &[Operation] = &[Operation::TvAllowances];
 
 /// What the contract has and nobody has written yet: 501 `not_ready`. Whoever writes one takes its
 /// line out. The list is empty at the end of step 9 of the plan.
@@ -177,27 +186,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::UpdateHomeTile,
     Operation::RemoveHomeTile,
     Operation::ReportHomeTiles,
-    // tvs
-    Operation::ListTvs,
-    Operation::CreateTv,
-    Operation::DisplayTvs,
-    Operation::TvHistory,
-    Operation::OpenTvs,
-    Operation::ExtendTvs,
-    Operation::CloseTvs,
-    Operation::UpdateTv,
-    Operation::RemoveTv,
-    Operation::StartTvSession,
-    Operation::EndTvSession,
-    Operation::AskForTv,
-    Operation::DoneWatching,
-    Operation::AnswerTvPrompt,
-    Operation::ChildTv,
-    Operation::ForfeitTvCredit,
-    Operation::WatchTv,
-    Operation::TvAllowances,
-    Operation::ReportTvAttempts,
-    Operation::ReportTvPower,
 ];
 
 /// Everything that the Worker asks of a household.
@@ -454,7 +442,7 @@ impl Household {
             return commands::once(self, &now, &caller, asked, rule, wanted);
         }
         match asked.method.as_str() {
-            "GET" => read(&look, &caller, wanted),
+            "GET" if !NOTES.contains(&operation) => read(&look, &caller, wanted),
             _ => self.change(&now, |work| change(work, &caller, wanted)),
         }
     }

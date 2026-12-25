@@ -2,7 +2,7 @@
 use super::{
     credentials::Caller,
     push::{self, What},
-    rewards, today,
+    rewards, today, tvs,
     work::{Change, Look},
 };
 use crate::{
@@ -11,7 +11,7 @@ use crate::{
 };
 use api::{
     requests::{InboxChange, InboxRead},
-    types::{Inbox, InboxItem, TimeChoice, TvList},
+    types::{Inbox, InboxItem, TimeChoice},
 };
 use uuid::Uuid;
 
@@ -54,6 +54,13 @@ pub fn waiting(look: &Look) -> Result<Vec<InboxItem>, Fault> {
     Ok(items)
 }
 
+/// What parents are told about: all of that, and each TV that asks who is watching.
+pub fn asked(look: &Look) -> Result<Vec<Uuid>, Fault> {
+    let mut asked = tvs::questions(look)?;
+    asked.extend(waiting(look)?.iter().map(|item| item.id));
+    Ok(asked)
+}
+
 pub fn read(look: &Look, caller: &Caller, wanted: InboxRead) -> Result<Answer, Fault> {
     let InboxRead::GetInbox = wanted;
     let mut items = waiting(look)?;
@@ -62,12 +69,7 @@ pub fn read(look: &Look, caller: &Caller, wanted: InboxRead) -> Result<Answer, F
     items.truncate(SHOWN);
     ok(&Inbox {
         items,
-        // The TVs that ask who is watching come with the TVs.
-        tvs: TvList {
-            children: Vec::new(),
-            server_time: look.time()?,
-            tvs: Vec::new(),
-        },
+        tvs: tvs::asking(look, caller)?,
     })
 }
 

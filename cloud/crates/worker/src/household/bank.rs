@@ -2,7 +2,10 @@
 //! iPads and one for TVs, and the rules decide about both (`rules::bank`).
 //!
 //! `changed` is the way to them from outside: a reward, a parent's gift, taking one back.
-use super::work::{Change, Look};
+use super::{
+    tvs,
+    work::{Change, Look},
+};
 use crate::fault::{Fault, must};
 use rules::{
     bank::{Bank, Credit},
@@ -48,6 +51,9 @@ pub fn changed<T>(
     by: Option<Uuid>,
     work: impl FnOnce(&mut Bank) -> Result<T, Fault>,
 ) -> Result<T, Fault> {
+    if screen == Screen::Tv {
+        return tvs::bank_changed(change, child, credit, by, work); // a session may be using it
+    }
     let mut bank = load(change, child, screen, &[credit])?;
     let done = work(&mut bank)?;
     save(change, child, screen, &bank, by)?;
@@ -108,7 +114,6 @@ pub fn save(
 }
 
 /// When a child may start their own time, on iPads and TVs. `None` is any time.
-#[expect(dead_code, reason = "iPad time and TV time come next")]
 pub fn hours(look: &Look, child: Uuid) -> Result<Option<AllowedHours>, Fault> {
     let row: Option<[String; 4]> = look.one(
         "SELECT json_array(school_from, school_to, weekend_from, weekend_to) AS json

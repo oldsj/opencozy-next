@@ -3555,7 +3555,7 @@ pub struct TvChild {
     pub can_watch: bool,
     #[serde(rename = "childId")]
     pub child_id: Uuid,
-    pub color: String,
+    pub color: ProfileColor,
     /// The child's allowed hours now; null with no rule
     #[serde(deserialize_with = "or_null")]
     pub hours: Option<WindowStatus>,

@@ -15,6 +15,8 @@ after(() => world.close());
 /** What each area has to say about its operations. */
 const bodies = Object.assign({}, ...areas.map((area) => area.bodies));
 const refused = Object.assign({}, ...areas.map((area) => area.refused));
+/** What belongs to the whole household and to no child, such as its TVs. */
+const common = new Set(areas.flatMap((area) => area.common ?? []));
 
 /** A family with one of everything that can be named in a path, and callers of these kinds. */
 async function family(name, kinds = KINDS) {
@@ -71,8 +73,9 @@ test("nobody gets past what the contract says, and nothing of another family is 
     }
     if (notReady.has(operation.id)) return;
 
-    const names = operation.names.length > 0 || /childId/.test(JSON.stringify(operation.example ?? null));
-    if (names) {
+    const ofChild = /childId/.test(JSON.stringify(operation.example ?? null));
+    const names = operation.names.length > 0 || ofChild;
+    if (ofChild || operation.names.some((name) => !common.has(name))) {
       for (const caller of forOther.filter(({ kind }) => operation.actors.includes(kind))) await expect(caller, 404, "not_found");
     }
     // Harbor's own callers, with the IDs of Maple's things.

@@ -7208,7 +7208,7 @@ components:
         name:
           type: string
         color:
-          type: string
+          $ref: '#/components/schemas/ProfileColor'
         tvSecondsRemaining:
           type: integer
         watchingTvId:
