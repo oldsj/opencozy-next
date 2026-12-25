@@ -37,6 +37,18 @@ setup: ## Install web dependencies and the browser `make design` uses
 .env:
 	cp .env.example .env
 
+.PHONY: dev
+dev: WEB_PORT ?= 5173
+dev: API_PORT ?= 8787
+dev: cloud/node_modules web/node_modules ## The app with hot reload, the server and two made-up families: http://localhost:5173/signin (WEB_PORT, API_PORT; needs worker-build, see cloud/README.md)
+	cd cloud && WEB_PORT=$(WEB_PORT) API_PORT=$(API_PORT) npm run dev
+
+cloud/node_modules: cloud/package-lock.json
+	cd cloud && npm ci && touch node_modules
+
+web/node_modules: web/pnpm-lock.yaml
+	$(PNPM) install --frozen-lockfile && touch web/node_modules
+
 .PHONY: dev-go
 dev-go: .env db-up ## The frozen Go server with hot reload: Go API on :8080 (air), Vite on http://localhost:5173
 	@set -a; source .env; set +a; \
