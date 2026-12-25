@@ -17,8 +17,9 @@ test/            Tests against the built Worker
 `cargo install worker-build@0.9.0 --locked`, and `npm ci` once.
 
 `make dev` starts the app with two made-up families: open http://localhost:5173/signin and choose who you are, a
-parent, the wall or a child. The browser is that one from then on, so take a private window for a second one. The web app
-reloads as you edit it. For the server, stop it and start it again, which also makes the families anew.
+parent, the wall or a child. The first time it installs `worker-build` if that is missing, which takes a few minutes.
+A browser is one person at a time, so take a private window for a second one. The web app reloads as you edit it. For
+the server, stop it and start it again, which also makes the families anew.
 `make dev WEB_PORT=5183 API_PORT=8797` runs a second one beside it. Safari doesn't take the cookies on localhost.
 
 ## The path of a request
