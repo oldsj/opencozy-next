@@ -102,7 +102,7 @@ pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<An
         },
     };
     for shown in door::shown(request)? {
-        let Some(leads) = leads(env, shown.door()).await? else {
+        let Some(leads) = leads(request, env, shown.door()).await? else {
             continue;
         };
         if operation == Operation::GetStarted {
@@ -140,13 +140,14 @@ pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<An
 }
 
 /// Where a door leads. A door that leads nowhere is asked for each time.
-pub async fn leads(env: &Env, door: String) -> Result<Option<Leads>, Fault> {
+pub async fn leads(request: &Request, env: &Env, door: String) -> Result<Option<Leads>, Fault> {
     let now = now_ms();
     let fresh = |(since, _): &&(i64, Leads)| now - since < REMEMBER_MS;
     let known = KNOWN.with_borrow(|known| known.get(&door).filter(fresh).cloned());
     if let Some((_, leads)) = known {
         return Ok(Some(leads));
     }
+    limit::doors(request, env).await?;
     let found = objects::directory(env, &directory::Call::Find(door.clone())).await?;
     let directory::Reply::Leads(leads) = found else {
         return Ok(None);
@@ -211,7 +212,7 @@ fn from_our_page(request: &Request, here: &Url) -> Result<bool, Fault> {
 /// Ends the parent's session in this browser, if there is one.
 pub async fn sign_out(request: &Request, env: &Env) -> Result<Answer, Fault> {
     if let Some(session) = door::cookie(request, door::SESSION)?
-        && let Some(leads) = leads(env, session.door()).await?
+        && let Some(leads) = leads(request, env, session.door()).await?
     {
         let call = household::Call::SignOut(session.door());
         return objects::household(env, &leads.store, &call).await;
@@ -241,14 +242,15 @@ impl Public<'_> {
             }
             Wanted::DevicesChange(DevicesChange::PairDevice { body }) => {
                 limit::tries(request, env).await?;
-                let Some(leads) = leads(env, household::devices::offered(&body)?).await? else {
+                let Some(leads) = leads(request, env, household::devices::offered(&body)?).await?
+                else {
                     return Err(household::devices::unavailable());
                 };
                 objects::household(env, &leads.store, &household::Call::Pair(body)).await
             }
             Wanted::PhonesChange(PhonesChange::PhoneSignIn { body }) => {
                 let code = door::of_code(&body.code);
-                let Some(leads) = leads(env, code.clone()).await? else {
+                let Some(leads) = leads(request, env, code.clone()).await? else {
                     return Err(household::sessions::bad_code());
                 };
                 let call = household::Call::Swap {
