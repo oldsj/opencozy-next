@@ -249,6 +249,7 @@ impl Public<'_> {
                 objects::household(env, &leads.store, &household::Call::Pair(body)).await
             }
             Wanted::PhonesChange(PhonesChange::PhoneSignIn { body }) => {
+                limit::tries(request, env).await?;
                 let code = door::of_code(&body.code);
                 let Some(leads) = leads(request, env, code.clone()).await? else {
                     return Err(household::sessions::bad_code());
