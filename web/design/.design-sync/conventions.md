@@ -69,3 +69,7 @@ Icons come from `lucide-react` (named imports, default stroke) and stay paired w
 
 - Inbox and redemption rows are `ListRow`s in a `Section` (see the List previews `Inbox` and `Redemptions`): one primary action per row, `danger` for Reject… or Cancel and refund, a ConfirmDialog or Sheet before anything that can't be undone.
 - One-tap answers (who is watching, more time) are a `ChoiceGroup`; a choice's `detail` is part of its name, so keep it plain words.
+
+## Dashboard views
+
+- A view is a `DashboardGrid` of `DashboardItem`s (`size="full" | "half"`) in order: the wall's own cards, each a `Widget` or the `PeopleBoard`.

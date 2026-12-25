@@ -68,6 +68,7 @@ pub enum Operation {
     ListDisplays,
     CreateDisplay,
     RevokeDisplay,
+    ChooseDisplayView,
     GetGamesAllowances,
     GetHousehold,
     UpdateHousehold,
@@ -135,6 +136,10 @@ pub enum Operation {
     DoneWatching,
     StartTvSession,
     EndTvSession,
+    ListViews,
+    CreateView,
+    UpdateView,
+    RemoveView,
 }
 
 impl Operation {
@@ -197,6 +202,7 @@ impl Operation {
         Self::ListDisplays,
         Self::CreateDisplay,
         Self::RevokeDisplay,
+        Self::ChooseDisplayView,
         Self::GetGamesAllowances,
         Self::GetHousehold,
         Self::UpdateHousehold,
@@ -264,6 +270,10 @@ impl Operation {
         Self::DoneWatching,
         Self::StartTvSession,
         Self::EndTvSession,
+        Self::ListViews,
+        Self::CreateView,
+        Self::UpdateView,
+        Self::RemoveView,
     ];
 
     /// Where it is and who may call it.
@@ -1041,6 +1051,19 @@ impl Operation {
                 command: true,
                 recorded: true,
                 body_limit: 65536,
+            },
+            Self::ChooseDisplayView => &Rule {
+                id: "chooseDisplayView",
+                method: "PUT",
+                path: "/displays/{displayId}/view",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
+                body_limit: 256,
             },
             Self::GetGamesAllowances => &Rule {
                 id: "getGamesAllowances",
@@ -1957,6 +1980,58 @@ impl Operation {
                 recorded: true,
                 body_limit: 65536,
             },
+            Self::ListViews => &Rule {
+                id: "listViews",
+                method: "GET",
+                path: "/views",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: false,
+                recorded: false,
+                body_limit: 65536,
+            },
+            Self::CreateView => &Rule {
+                id: "createView",
+                method: "POST",
+                path: "/views",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
+                body_limit: 2048,
+            },
+            Self::UpdateView => &Rule {
+                id: "updateView",
+                method: "PUT",
+                path: "/views/{viewId}",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
+                body_limit: 2048,
+            },
+            Self::RemoveView => &Rule {
+                id: "removeView",
+                method: "DELETE",
+                path: "/views/{viewId}",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
+                body_limit: 65536,
+            },
         }
     }
 }
@@ -2000,6 +2075,8 @@ pub enum Request {
     TodayChange(TodayChange),
     TvsRead(TvsRead),
     TvsChange(TvsChange),
+    ViewsRead(ViewsRead),
+    ViewsChange(ViewsChange),
 }
 
 /// `auth`, GET.
@@ -2451,6 +2528,21 @@ pub enum TvsChange {
     },
 }
 
+/// `views`, GET.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ViewsRead {
+    ListViews,
+}
+
+/// `views`, every other method.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ViewsChange {
+    ChooseDisplayView { display_id: Uuid, body: ViewChoice },
+    CreateView { body: NewView },
+    UpdateView { view_id: Uuid, body: ViewEdit },
+    RemoveView { view_id: Uuid },
+}
+
 /// Reads a request, and refuses one that the contract doesn't allow.
 pub fn read(
     operation: Operation,
@@ -2661,6 +2753,10 @@ pub fn read(
         Operation::RevokeDisplay => Request::DisplaysChange(DisplaysChange::RevokeDisplay {
             display_id: parameters.read("displayId")?,
         }),
+        Operation::ChooseDisplayView => Request::ViewsChange(ViewsChange::ChooseDisplayView {
+            display_id: parameters.read("displayId")?,
+            body: from_body(body)?,
+        }),
         Operation::GetGamesAllowances => {
             Request::ScreentimeRead(ScreentimeRead::GetGamesAllowances)
         }
@@ -2845,6 +2941,17 @@ pub fn read(
         }),
         Operation::EndTvSession => Request::TvsChange(TvsChange::EndTvSession {
             tv_id: parameters.read("tvId")?,
+        }),
+        Operation::ListViews => Request::ViewsRead(ViewsRead::ListViews),
+        Operation::CreateView => Request::ViewsChange(ViewsChange::CreateView {
+            body: from_body(body)?,
+        }),
+        Operation::UpdateView => Request::ViewsChange(ViewsChange::UpdateView {
+            view_id: parameters.read("viewId")?,
+            body: from_body(body)?,
+        }),
+        Operation::RemoveView => Request::ViewsChange(ViewsChange::RemoveView {
+            view_id: parameters.read("viewId")?,
         }),
     })
 }

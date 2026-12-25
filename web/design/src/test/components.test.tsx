@@ -11,8 +11,6 @@ import {
   CheckboxGroup,
   ChoiceGroup,
   CodeInput,
-  DashboardGrid,
-  DashboardItem,
   DayPicker,
   Reading,
   ManageNav,
@@ -550,19 +548,6 @@ describe('dashboard', () => {
     expect(container.firstElementChild).toHaveClass('oc-reading--stale');
     rerender(<Reading label="Back door" value="Open" tone="attention" status="error" />);
     expect(container.firstElementChild).not.toHaveClass('oc-reading--attention');
-  });
-
-  it('DashboardItem places with static classes and clamps out-of-range values', () => {
-    render(
-      <DashboardGrid editing aria-label="Layout">
-        <DashboardItem x={4} y={2} w={2} h={1} selected data-testid="a" />
-        <DashboardItem x={9} y={-1} w={0} h={40} data-testid="b" />
-      </DashboardGrid>,
-    );
-    const a = screen.getByTestId('a');
-    expect(a).toHaveClass('oc-dash-x4', 'oc-dash-y2', 'oc-dash-w2', 'oc-dash-h1', 'oc-dash__item--selected');
-    expect(a).not.toHaveAttribute('style');
-    expect(screen.getByTestId('b')).toHaveClass('oc-dash-x5', 'oc-dash-y0', 'oc-dash-w1', 'oc-dash-h6');
   });
 });
 

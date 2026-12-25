@@ -360,6 +360,29 @@ impl Limits for CancelRedemptionBody {
     }
 }
 
+/// The cards the app itself knows; never a web address, HTML or code. A display needs the scope of the
+/// same name (`tvs` needs `tv`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CardKind {
+    #[serde(rename = "today")]
+    Today,
+    #[serde(rename = "tvs")]
+    Tvs,
+    #[serde(rename = "calendar")]
+    Calendar,
+    #[serde(rename = "meals")]
+    Meals,
+}
+
+/// The whole width or half of it. Two halves in a row sit side by side. `today` is always shown full.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CardSize {
+    #[serde(rename = "full")]
+    Full,
+    #[serde(rename = "half")]
+    Half,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CheckRoutineStepBody {
@@ -921,6 +944,14 @@ pub struct Display {
     pub id: Uuid,
     pub name: String,
     pub scopes: Vec<DisplayScope>,
+    /// The view it shows; missing for the standard wall
+    #[serde(
+        rename = "viewId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub view_id: Option<Uuid>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -938,8 +969,26 @@ pub enum DisplayScope {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct DisplaySession {
+    /// The cards of its view, from top to bottom. Missing for the standard wall.
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub cards: Option<Vec<ViewCard>>,
     pub scopes: Vec<DisplayScope>,
+}
+
+limited!(DisplaySession);
+impl Limits for DisplaySession {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.cards {
+            count("cards", one, 0, 8)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1995,6 +2044,23 @@ impl Limits for NewTv {
             length("room", one, 1, 80)?;
             pattern("room", one, "\\S")?;
         }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct NewView {
+    pub cards: Vec<ViewCard>,
+    pub name: String,
+}
+
+limited!(NewView);
+impl Limits for NewView {
+    fn check(&self) -> Result<(), Invalid> {
+        count("cards", &self.cards, 1, 8)?;
+        length("name", &self.name, 1, 80)?;
+        pattern("name", &self.name, "\\S")?;
         Ok(())
     }
 }
@@ -3613,6 +3679,72 @@ impl Limits for UpdateHouseholdBody {
             length("timeZone", one, 1, 64)?;
         }
         enough(1, &[self.name.is_some(), self.time_zone.is_some()], 2)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct View {
+    pub cards: Vec<ViewCard>,
+    pub id: Uuid,
+    pub name: String,
+    pub version: i64,
+}
+
+limited!(View);
+impl Limits for View {
+    fn check(&self) -> Result<(), Invalid> {
+        count("cards", &self.cards, 1, 8)?;
+        whole("version", &self.version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewCard {
+    pub kind: CardKind,
+    pub size: CardSize,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewChoice {
+    #[serde(rename = "viewId", deserialize_with = "or_null")]
+    pub view_id: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ViewEdit {
+    pub cards: Vec<ViewCard>,
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+    pub name: String,
+}
+
+limited!(ViewEdit);
+impl Limits for ViewEdit {
+    fn check(&self) -> Result<(), Invalid> {
+        count("cards", &self.cards, 1, 8)?;
+        whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
+        length("name", &self.name, 1, 80)?;
+        pattern("name", &self.name, "\\S")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct ViewList {
+    pub views: Vec<View>,
+}
+
+limited!(ViewList);
+impl Limits for ViewList {
+    fn check(&self) -> Result<(), Invalid> {
+        count("views", &self.views, 0, 20)?;
         Ok(())
     }
 }

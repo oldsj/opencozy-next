@@ -33,13 +33,15 @@ session:
   get:
     operationId: getDisplaySession
     summary: What this wall display may show
-    description: Its scopes, so the board offers only the tabs it can load.
+    description: |
+      Its scopes, so the board offers only what it can load, and the cards of the view a parent chose
+      for it. Cards outside its scopes are left out. Ask again on the live topic `views`.
     tags: [displays]
     x-actors: [display]
     x-display-scopes: [today]
     responses:
       '200':
-        description: This display's scopes
+        description: This display's scopes and view
         content:
           application/json:
             schema:
@@ -180,6 +182,12 @@ schemas:
         type: array
         items:
           $ref: '#/schemas/DisplayScope'
+      cards:
+        type: array
+        description: The cards of its view, from top to bottom. Missing for the standard wall.
+        maxItems: 8
+        items:
+          $ref: views.yaml#/schemas/ViewCard
   DisplayScope:
     type: string
     enum: [today, tv, calendar, meals, dashboard]
@@ -233,6 +241,9 @@ schemas:
         type: array
         items:
           $ref: '#/schemas/DisplayScope'
+      viewId:
+        $ref: common.yaml#/schemas/Id
+        description: The view it shows; missing for the standard wall
       createdAt:
         type: string
         format: date-time
