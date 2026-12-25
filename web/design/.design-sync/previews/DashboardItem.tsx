@@ -1,15 +1,21 @@
 // @dsCard group="Dashboard"
 import { DashboardGrid, DashboardItem, Widget } from '../../src';
 
-/** One placed widget: 2 wide, 1 tall, at column 5. In the editor the selected item has the focus ring. */
-export function Selected() {
+/** The two sizes. A half on its own row keeps its width. */
+export function Sizes() {
   return (
-    <DashboardGrid editing aria-label="Layout">
-      <DashboardItem x={0} y={0} w={4} h={1}>
-        <Widget title="Today">Chores and routines</Widget>
+    <DashboardGrid aria-label="Sizes">
+      <DashboardItem size="half">
+        <Widget title="Calendar">Half</Widget>
       </DashboardItem>
-      <DashboardItem x={4} y={0} w={2} h={1} selected>
-        <Widget title="Meals">Pasta night</Widget>
+      <DashboardItem size="half">
+        <Widget title="Meals">Half</Widget>
+      </DashboardItem>
+      <DashboardItem size="full">
+        <Widget title="TVs">Full</Widget>
+      </DashboardItem>
+      <DashboardItem size="half">
+        <Widget title="Home">Half</Widget>
       </DashboardItem>
     </DashboardGrid>
   );

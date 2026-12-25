@@ -7,7 +7,8 @@ live:
       message is `{"topic": "...", "childId": "..."}` (childId when the change is about one
       child), or `{"topic": "resync"}` when the server may have missed changes and the client
       should refetch everything. Messages carry no names or values. Topics: resync, household,
-      children, credentials, today, tv, calendar, meals, dashboard.
+      children, credentials, today, tv, calendar, meals, dashboard, views (a view, or which one a display
+      shows, changed; every display gets it).
 
       A cookie-authenticated upgrade must carry an Origin equal to the app's own origin; the
       library's own same-host check stays on as well. The credential is checked again every

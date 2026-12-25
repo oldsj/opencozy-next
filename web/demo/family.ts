@@ -344,7 +344,33 @@ on('get', '/calendar/google/connections', () => ok({ enabled: false, connections
 on('get', '/credentials', () => ok({ items: [] }));
 on('get', '/learning/rules', () => ok({ rules: [{ id: 'rule-1', activityKey: 'reading', points: 3, dailyLimit: 2, version: 1, archived: false }] }));
 on('get', '/learning/links', () => ok({ links: [] }));
-on('get', '/displays', () => ok([{ id: 'wall', name: 'Kitchen wall', scopes: ['today', 'tv'], createdAt: iso(Date.now() - 30 * day), expiresAt: iso(Date.now() + 370 * day) }]));
+const kitchenView: S['View'] = { id: id(), name: 'Kitchen', version: 1, cards: [{ kind: 'today', size: 'full' }, { kind: 'calendar', size: 'half' }, { kind: 'meals', size: 'half' }, { kind: 'tvs', size: 'full' }] };
+let views: S['View'][] = [kitchenView, { id: id(), name: 'Hallway', version: 1, cards: [{ kind: 'calendar', size: 'full' }] }];
+const wall: S['Display'] = { id: 'wall', name: 'Kitchen wall', scopes: ['today', 'tv', 'calendar', 'meals'], createdAt: iso(Date.now() - 30 * day), expiresAt: iso(Date.now() + 370 * day) };
+on('get', '/displays', () => ok([wall]));
+on('put', '/displays/{displayId}/view', ({ body: { viewId } }) => {
+  delete wall.viewId;
+  if (viewId) wall.viewId = must(views.find((v) => v.id === viewId)).id;
+  return ok(wall);
+});
+on('get', '/views', () => ok({ views }));
+on('post', '/views', ({ body }) => {
+  const v = { id: id(), ...body, version: 1 };
+  views = [...views, v];
+  return created(v);
+});
+on('put', '/views/{viewId}', ({ path, body: { expectedVersion, ...body } }) => {
+  const v = must(views.find((x) => x.id === path.viewId));
+  if (v.version !== expectedVersion) return stale('view');
+  const next = { id: v.id, ...body, version: v.version + 1 };
+  views = views.map((x) => (x.id === v.id ? next : x));
+  return ok(next);
+});
+on('delete', '/views/{viewId}', ({ path }) => {
+  views = views.filter((v) => v.id !== path.viewId);
+  if (wall.viewId === path.viewId) delete wall.viewId;
+  return gone();
+});
 on('get', '/devices', () =>
   ok({
     devices: live().map((k) => ({ id: `ipad-${k.id}`, name: `${k.name}’s iPad`, platform: 'ios', child: face(k), pairedAt: iso(Date.now() - 20 * day), lastSeenAt: iso(Date.now() - 2 * minute) })),
@@ -443,7 +469,10 @@ on('get', '/device/session', () => {
   const k = kidOf(deviceChild ?? '');
   return ok({ child: publicKid(k), household: { ...household, lockMessage }, expiresAt: iso(Date.now() + day) });
 });
-on('get', '/display/session', () => ok({ scopes: ['today', 'tv'] }));
+on('get', '/display/session', () => {
+  const view = views.find((v) => v.id === wall.viewId);
+  return ok({ scopes: wall.scopes, ...(view ? { cards: view.cards } : {}) });
+});
 on('get', '/today', () => ok({ householdDay: localDate(new Date()), serverTime: iso(), children: live().filter((k) => !deviceChild || k.id === deviceChild).map(todayOf) }));
 
 const alreadyDone = () => refuse(409, 'already_done', 'That’s already done today.');

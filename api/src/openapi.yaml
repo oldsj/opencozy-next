@@ -80,6 +80,8 @@ tags:
     description: Parent phones (the iOS parent app) and their pushes
   - name: tvs
     description: The TV gate - TVs, sessions, "Who's watching?", open hours, the router and Home Assistant
+  - name: views
+    description: Dashboard views - which cards a wall display shows, in what order
   - name: mcp
     description: The assistant's Model Context Protocol endpoint
 
@@ -113,6 +115,12 @@ paths:
     $ref: displays.yaml#/displays
   /displays/{displayId}:
     $ref: displays.yaml#/display
+  /displays/{displayId}/view:
+    $ref: views.yaml#/displayView
+  /views:
+    $ref: views.yaml#/views
+  /views/{viewId}:
+    $ref: views.yaml#/view
   /devices:
     $ref: devices.yaml#/devices
   /devices/pairings:
