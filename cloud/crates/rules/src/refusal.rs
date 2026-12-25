@@ -40,6 +40,9 @@ pub enum Refusal {
     NothingLeft,
     NothingBanked,
     NothingToEnd,
+    WaitingForIpad {
+        until: String,
+    },
     OutsideHours {
         opens: String,
     },
@@ -62,6 +65,7 @@ pub enum Refusal {
     NoTvTime,
     NotOpen,
     OpenLimit,
+    HouseSilent,
 }
 
 impl Refusal {
@@ -136,6 +140,12 @@ impl Refusal {
             Self::NothingLeft => ("nothing_left", "This time has all been used.".into()),
             Self::NothingBanked => ("nothing_banked", "No iPad time left to use.".into()),
             Self::NothingToEnd => ("nothing_to_end", "There's no iPad time to end.".into()),
+            Self::WaitingForIpad { until } => (
+                "waiting_for_ipad",
+                format!(
+                    "The iPad hasn't said yet that it locked. Try again once it has, or after {until}."
+                ),
+            ),
             Self::OutsideHours { opens } => {
                 ("outside_hours", format!("Screen time starts at {opens}."))
             }
@@ -177,6 +187,10 @@ impl Refusal {
             Self::OpenLimit => (
                 "open_limit",
                 "A TV can be open at most 24 hours ahead.".into(),
+            ),
+            Self::HouseSilent => (
+                "house_silent",
+                "The TVs can't be reached right now, so TV time can't start.".into(),
             ),
         }
     }

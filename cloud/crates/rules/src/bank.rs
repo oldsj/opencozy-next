@@ -68,7 +68,8 @@ impl Bank {
         Ok(())
     }
 
-    /// A parent takes back the unused rest of a gift. Returns the seconds that went.
+    /// A parent takes back the unused rest of a gift. Returns the seconds that went. The bank is from
+    /// `Ipad::bank_to_close` or `Tvs::bank`.
     pub fn take_back(&mut self, id: Uuid) -> Result<i64, Refusal> {
         let credit = self
             .credits

@@ -3,28 +3,30 @@
 //!
 //! The family does what the Worker will: it loads the state a change takes, and stores it only when
 //! the change is accepted. Any earlier action can be sent again, with the same IDs and at any later
-//! time, so repeats, late ticks and late answers come up all the time.
+//! time, so repeats, late ticks and late answers come up all the time. The iPads and the house lose the
+//! server now and then. They go on with what they last heard, as the real ones do.
 
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use jiff::civil::Date;
 use proptest::prelude::*;
 use rules::bank::Bank;
 use rules::chores::{LATE_DAYS, Occurrence, State, Task, Tick};
 use rules::day::{
-    AllowedHours, HoursNow, OpenHours, TimeOfDay, Weekdays, Window, add_days, occurrence_id, zone,
+    AllowedHours, Days, HoursNow, OpenHours, TimeOfDay, Weekdays, Window, add_days, occurrence_id,
+    zone,
 };
-use rules::ipad::{Choice, End, Ipad, TimeRequest};
+use rules::ipad::{Choice, End, Ended, Ipad, TimeRequest, Unlock};
 use rules::points::{Entry, Kind, Points};
 use rules::rewards::{self, Redemption, Reward, Screen, ScreenTime, redeem};
-use rules::tv::{OpenFor, Power, Session, Tv, Tvs, Viewer, Watcher, Why};
+use rules::tv::{HOUSE_SILENT_AFTER, OpenFor, Power, Session, Tv, Tvs, Viewer, Watcher, Why};
 use rules::{By, HOUSE_SECONDS, Moment, Now, Refusal};
 use uuid::Uuid;
 
 const CHILDREN: usize = 2;
-const TASKS: usize = 3;
+const TASKS: usize = 4;
 const REWARDS: usize = 3;
 const TVS: usize = 2;
 
@@ -39,7 +41,7 @@ enum Action {
     Approve(usize),
     Reject(usize),
     Undo(usize),
-    /// Task, its new child, its new points.
+    /// Task, its new child, its new points. A one-off chore moves to today.
     EditTask(usize, usize, i64),
     /// Child, points.
     Correct(usize, i64),
@@ -53,8 +55,12 @@ enum Action {
     TakeBack(usize, Screen, usize),
     /// Child, seconds.
     StartIpad(usize, i64, By),
-    /// Child, what, whether the time is put back.
-    EndIpad(usize, End, bool),
+    /// Child, what, whether the time is put back, whether the iPad hears and answers at once.
+    EndIpad(usize, End, bool, bool),
+    /// Child. Their iPad hears from the server, and sets its lock.
+    IpadHears(usize),
+    /// Child, any window their iPad was ever told to drop.
+    IpadLocked(usize, usize),
     /// Child.
     Ask(usize),
     Answer(usize, Choice),
@@ -67,6 +73,8 @@ enum Action {
     OpenTv(usize, usize),
     /// TV, from and to in hours.
     TvHours(usize, Option<(usize, usize)>),
+    /// Whether the house reaches the server.
+    House(bool),
     /// Sends any earlier action again.
     Again(usize),
 }
@@ -105,7 +113,10 @@ fn action() -> impl Strategy<Value = Action> {
         2 => (child(), screen(), seconds()).prop_map(|(c, s, seconds)| Give(c, s, seconds)),
         1 => (child(), screen(), any_one()).prop_map(|(c, s, credit)| TakeBack(c, s, credit)),
         5 => (child(), seconds(), by()).prop_map(|(c, seconds, by)| StartIpad(c, seconds, by)),
-        2 => (child(), what, any::<bool>()).prop_map(|(c, what, back)| EndIpad(c, what, back)),
+        4 => (child(), what, any::<bool>(), any::<bool>())
+            .prop_map(|(c, what, back, online)| EndIpad(c, what, back, online)),
+        6 => child().prop_map(IpadHears),
+        5 => (child(), any_one()).prop_map(|(c, window)| IpadLocked(c, window)),
         2 => child().prop_map(Ask),
         2 => (child(), choice).prop_map(|(c, choice)| Answer(c, choice)),
         6 => (tv(), watcher(), any::<bool>()).prop_map(|(t, w, own)| StartTv(t, w, own)),
@@ -114,6 +125,7 @@ fn action() -> impl Strategy<Value = Action> {
         3 => (tv(), power).prop_map(|(t, power)| ReportTv(t, power)),
         1 => (tv(), 0..5_usize).prop_map(|(t, how)| OpenTv(t, how)),
         1 => (tv(), hours).prop_map(|(t, hours)| TvHours(t, hours)),
+        2 => prop::bool::weighted(0.7).prop_map(House),
         6 => any_one().prop_map(Again),
     ]
 }
@@ -129,8 +141,12 @@ struct Family {
     finishes: Vec<(Uuid, Uuid)>,
     redemptions: Vec<Redemption>,
     ipads: Vec<Ipad>,
+    devices: Vec<Device>,
     requests: Vec<Option<TimeRequest>>,
     tvs: Tvs,
+    in_touch: bool,
+    /// Every time the house asked.
+    asked: BTreeSet<Moment>,
     /// For each child: iPad seconds that a parent ended early and didn't put back.
     lost: Vec<i64>,
     /// For each child: when their iPad was told it locks.
@@ -140,6 +156,16 @@ struct Family {
     /// Every TV session that was seen running.
     sessions: HashSet<Uuid>,
     done: Vec<Sent>,
+}
+
+/// A child's iPad, which keeps to what it last heard.
+#[derive(Clone, Default)]
+struct Device {
+    locks: Option<Moment>,
+    /// The windows it was told to drop.
+    drops: Vec<Uuid>,
+    /// The seconds it was open.
+    open: i64,
 }
 
 /// An action, with the number its IDs are made from and the day it was first sent.
@@ -209,9 +235,10 @@ impl Family {
         };
         let mut family = Self {
             tasks: vec![
-                task(0, 3, Weekdays::EVERY, &[]),
-                task(1, 5, Weekdays::EVERY, &[0, 1]),
-                task(2, 0, Weekdays(0b0111110), &[]),
+                task(0, 3, Days::Weekly(Weekdays::EVERY), &[]),
+                task(1, 5, Days::Weekly(Weekdays::EVERY), &[0, 1]),
+                task(2, 0, Days::Weekly(Weekdays(0b0111110)), &[]),
+                task(3, 4, Days::Once(add_days(now.today(), 1)), &[]),
             ],
             rewards: vec![
                 reward(0, 4, None),
@@ -223,12 +250,16 @@ impl Family {
             finishes: Vec::new(),
             redemptions: Vec::new(),
             ipads: vec![ipad(Some(hours)), ipad(None)],
+            devices: vec![Device::default(); CHILDREN],
             requests: vec![None; CHILDREN],
             tvs: Tvs {
                 tvs: (0..TVS as u128).map(tv).collect(),
                 viewers: vec![viewer(children[0], Some(hours)), viewer(children[1], None)],
+                house_asked: None,
                 ended: Vec::new(),
             },
+            in_touch: false,
+            asked: BTreeSet::new(),
             lost: vec![0; CHILDREN],
             told: vec![None; CHILDREN],
             closed: BTreeMap::new(),
@@ -237,6 +268,7 @@ impl Family {
             children,
             now,
         };
+        family.run(Action::House(true));
         for child in 0..CHILDREN {
             family.run(Action::Correct(child, 25));
             family.run(Action::Give(child, Screen::Ipad, 7200));
@@ -272,6 +304,11 @@ impl Family {
             Action::Reject(nth) => Action::Reject(of_finishes(nth)),
             Action::Undo(nth) => Action::Undo(of_finishes(nth)),
             Action::DecideReward(nth, how) => Action::DecideReward(of_redemptions(nth), how),
+            // Mostly the last one it heard of.
+            Action::IpadLocked(child, nth) => {
+                let drops = self.devices[child].drops.len().max(1);
+                Action::IpadLocked(child, if nth < 700 { drops - 1 } else { nth % drops })
+            }
             action => action,
         };
         let sent = match action {
@@ -303,7 +340,17 @@ impl Family {
         };
         let action = &sent.action;
         match *action {
-            Action::Wait(seconds) => self.now.at = now.at + seconds,
+            Action::Wait(seconds) => {
+                for device in &mut self.devices {
+                    let open = device.locks.map_or(0, |locks| locks - now.at);
+                    device.open += open.clamp(0, seconds);
+                }
+                // The house asks far more often, but this is enough to stay in touch.
+                for later in (0..seconds).step_by(200).skip(1).chain([seconds]) {
+                    self.now.at = now.at + later;
+                    self.house_asks();
+                }
+            }
             Action::Tick(task, step, days_ago, by) => {
                 let task = self.tasks[task].clone();
                 let day = add_days(sent.day, -days_ago);
@@ -322,7 +369,11 @@ impl Family {
                     &mut points,
                     &now,
                 )?;
-                assert!(day >= now.first_day && day >= task.since && task.days.has(day));
+                assert!(day >= now.first_day && day >= task.since);
+                assert!(match task.days {
+                    Days::Weekly(days) => days.has(day),
+                    Days::Once(date) => date == day,
+                });
                 assert!((0..=LATE_DAYS).any(|late| day == add_days(now.today(), -late)));
                 assert_eq!(occurrence.child, task.child, "it would pay the wrong child");
                 assert_eq!(occurrence.points, task.points);
@@ -339,6 +390,12 @@ impl Family {
                 let before = occurrence.state;
                 let decided = match action {
                     Action::Approve(..) => {
+                        let moved = Now {
+                            first_day: add_days(occurrence.day, 1),
+                            ..now.clone()
+                        };
+                        let early = occurrence.clone().approve(finish, &mut points, &moved);
+                        assert!(early.is_err(), "paid for a day before the first");
                         occurrence.approve(finish, &mut points, &now)?;
                         State::Waiting(finish)
                     }
@@ -362,6 +419,9 @@ impl Family {
                     task.since = now.today();
                 }
                 task.points = points;
+                if let Days::Once(date) = &mut task.days {
+                    *date = now.today();
+                }
                 let today = occurrence_id(task.id, now.today());
                 if let Some(occurrence) = self.occurrences.get_mut(&today) {
                     occurrence.follow_edit(task);
@@ -400,6 +460,7 @@ impl Family {
                 let mut tvs = self.tvs.clone();
                 let mut ipad = self.ipads[child].clone();
                 let before = redemption.state;
+                let waiting = ipad.waiting(&now);
                 match how {
                     0 => redemption.approve()?,
                     1 => redemption.reject(new(1), &mut points)?,
@@ -409,7 +470,7 @@ impl Family {
                             Some(time) if time.screen == Screen::Tv => {
                                 tvs.bank(redemption.child, &now)?
                             }
-                            _ => &mut ipad.bank,
+                            _ => ipad.bank_to_close(redemption.id, &now)?,
                         };
                         redemption.cancel(new(1), &mut points, bank)?;
                         tvs.settle(&now);
@@ -421,6 +482,7 @@ impl Family {
                     before
                 };
                 assert_eq!(before, decided, "a reward was decided twice");
+                assert_eq!(ipad.waiting(&now), waiting, "time to be put back is lost");
                 self.redemptions[nth] = redemption;
                 self.store_points(points);
                 self.ipads[child] = ipad;
@@ -433,15 +495,19 @@ impl Family {
                 })?,
             },
             Action::TakeBack(child, screen, nth) => {
-                let take = |bank: &mut Bank| {
+                let credit = |bank: &Bank| {
                     let nth = nth % bank.credits.len().max(1);
-                    let credit = bank.credits.get(nth).ok_or(Refusal::NotFound)?.id;
-                    bank.take_back(credit)
+                    bank.credits.get(nth).map(|c| c.id).ok_or(Refusal::NotFound)
                 };
                 match screen {
-                    Screen::Ipad => _ = take(&mut self.ipads[child].bank)?,
+                    Screen::Ipad => {
+                        let ipad = &mut self.ipads[child];
+                        let credit = credit(&ipad.bank)?;
+                        ipad.bank_to_close(credit, &now)?.take_back(credit)?;
+                    }
                     Screen::Tv => self.change_tvs(|tvs, children| {
-                        take(tvs.bank(children[child], &now)?)?;
+                        let bank = tvs.bank(children[child], &now)?;
+                        bank.take_back(credit(bank)?)?;
                         tvs.settle(&now);
                         Ok(())
                     })?,
@@ -460,14 +526,19 @@ impl Family {
                 }
                 self.ipads[child] = ipad;
             }
-            Action::EndIpad(child, what, put_back) => {
+            Action::EndIpad(child, what, put_back, online) => {
                 let mut ipad = self.ipads[child].clone();
-                let ended = ipad.end_early(what, put_back, &now)?;
-                assert!(put_back || ended.put_back == 0);
-                self.lost[child] += ended.cut - ended.put_back;
+                ipad.end_early(what, put_back, &now)?;
+                assert_eq!(ipad.bank, self.ipads[child].bank, "banked before it locked");
                 self.ipads[child] = ipad;
                 self.told[child] = None; // the one way it may end sooner than it was told
+                if online {
+                    self.ipad_hears(child);
+                    self.ipad_locked(child, self.devices[child].drops.len() - 1)?;
+                }
             }
+            Action::IpadHears(child) => self.ipad_hears(child),
+            Action::IpadLocked(child, nth) => self.ipad_locked(child, nth)?,
             Action::Ask(child) => {
                 let (request, _) = TimeRequest::ask(self.requests[child].clone(), new(1), &now)?;
                 self.requests[child] = Some(request);
@@ -518,9 +589,50 @@ impl Family {
                 };
                 self.change_tvs(|tvs, _| tvs.set_open_hours(tvs.tvs[tv].id, hours, &now))?;
             }
+            Action::House(in_touch) => {
+                self.in_touch = in_touch;
+                self.house_asks();
+            }
             Action::Again(..) => {}
         }
         Ok(())
+    }
+
+    fn ipad_hears(&mut self, child: usize) {
+        let (ipad, device) = (&self.ipads[child], &mut self.devices[child]);
+        device.locks = ipad.unlocked_until(&self.now);
+        let waiting = ipad.waiting(&self.now);
+        device.drops.extend(waiting.map(|w| w.window));
+    }
+
+    fn ipad_locked(&mut self, child: usize, nth: usize) -> Result<(), Refusal> {
+        let drops = &self.devices[child].drops;
+        let window = *drops.get(nth).ok_or(Refusal::NotFound)?;
+        let ended = self.ipads[child].locked(window, &self.now)?;
+        self.lost[child] += ended.cut - ended.put_back;
+        Ok(())
+    }
+
+    fn house_asks(&mut self) {
+        if self.in_touch {
+            self.tvs.house_answer(&self.now);
+            self.asked.insert(self.now.at);
+        }
+    }
+
+    /// Whether a TV can have been on all this time: no answer lasts longer than five minutes.
+    fn can_watch(&self, from: Moment, to: Moment) -> bool {
+        let Some(last) = self.asked.range(..=from).next_back() else {
+            return false;
+        };
+        let mut until = *last + HOUSE_SECONDS;
+        for asked in self.asked.range(from..=to) {
+            if *asked > until {
+                return false;
+            }
+            until = *asked + HOUSE_SECONDS;
+        }
+        from - *last <= HOUSE_SILENT_AFTER && to <= until
     }
 
     fn change_tvs(
@@ -580,11 +692,12 @@ impl Family {
         known.extend(self.tvs.ended.iter().map(|e| e.session.id));
         assert!(self.sessions.is_subset(&known), "a session went missing");
         self.sessions.extend(running);
-        for allowed in self.tvs.house_answer(&self.now) {
+        let mut tvs = self.tvs.clone();
+        for allowed in tvs.house_answer(&self.now) {
             assert!((1..=HOUSE_SECONDS).contains(&allowed.seconds));
-            let tv = self.tvs.tvs.iter().find(|tv| tv.id == allowed.tv).unwrap();
+            let tv = tvs.tvs.iter().find(|tv| tv.id == allowed.tv).unwrap();
             if tv.closes(self.now.at, &self.now.zone).is_none() {
-                let (end, why) = self.tvs.planned_end(tv.session.as_ref().unwrap());
+                let (end, why) = tvs.planned_end(tv.session.as_ref().unwrap());
                 // Into open hours it simply stays on.
                 assert!(why == Why::OpenHours || allowed.seconds < end - self.now.at);
             }
@@ -609,6 +722,25 @@ impl Family {
             assert!(until >= Some(told));
         }
         self.told[child] = until;
+
+        // An iPad is never open for longer than was paid, wherever it lost the server.
+        let ran = |w: &Unlock| self.now.at.min(w.ends) - self.now.at.min(w.starts);
+        let paid: i64 = ipad.windows.iter().map(ran).sum();
+        assert!(self.devices[child].open <= paid, "time was used twice");
+
+        // Only what a parent ended can end, and it gives what the parent was told.
+        for window in ipad.windows.iter().filter(|w| w.ending.is_none()) {
+            let mut same = ipad.clone();
+            assert_eq!(same.locked(window.id, &self.now), Ok(Ended::default()));
+            assert_eq!(&same, ipad);
+        }
+        if let Some(waiting) = ipad.waiting(&self.now) {
+            let mut locked = ipad.clone();
+            let ended = locked.locked(waiting.window, &self.now).unwrap();
+            assert_eq!(ended.put_back, waiting.put_back);
+            assert_eq!(locked.bank.left(), ipad.bank.left() + waiting.put_back);
+            assert_eq!(locked.waiting(&self.now), None);
+        }
         assert!((0..=HOUSE_SECONDS).contains(&ipad.games_seconds(&self.now)));
     }
 
@@ -629,6 +761,14 @@ impl Family {
             assert_eq!(ended.session.charged, ended.at - ended.session.started);
             assert!(ended.session.hours_end.is_none_or(|end| ended.at <= end));
             assert!(ended.session.tv_opens.is_none_or(|opens| ended.at <= opens));
+            assert!(
+                self.can_watch(ended.session.started, ended.at),
+                "paid for a closed TV"
+            );
+            if ended.why == Why::HouseSilent {
+                let since = ended.at + -HOUSE_SECONDS;
+                assert_eq!(self.asked.range(since..=ended.at).last(), Some(&since));
+            }
             charged += ended.session.charged;
         }
         assert_eq!(used(&self.tvs.viewers[child].bank), charged);
