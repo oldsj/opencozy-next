@@ -17,15 +17,18 @@ use serde::Deserialize;
 use serde_json::json;
 
 const KEEP_S: i64 = 7 * 24 * 60 * 60;
+/// The house sends these all day, each with a new key, and nothing it sent an hour ago comes again.
+const SOON_OLD: &[&str] = &["reportHomeTiles", "replaceHouseEvents"];
+const KEEP_SOON_OLD_S: i64 = 60 * 60;
 
 pub const STEPS: &[&str] = &["
     CREATE TABLE command (
         key TEXT PRIMARY KEY,
         request TEXT NOT NULL, -- a hash of all that was asked, and by whom
         answer TEXT, -- none if it had a secret
-        at INTEGER NOT NULL
+        until INTEGER NOT NULL
     ) STRICT;
-    CREATE INDEX command_at ON command (at);
+    CREATE INDEX command_until ON command (until);
 "];
 
 #[derive(Deserialize)]
@@ -78,10 +81,15 @@ pub fn once(
         // A cookie is a secret too, whatever the contract says about the rest.
         let secret = (!rule.recorded && answer.code.is_none()) || answer.cookie.is_some();
         let answer = (!secret).then_some(answer);
+        let soon_old = SOON_OLD.contains(&rule.id);
+        if soon_old {
+            clean(work)?; // or a whole day of them would pile up
+        }
+        let until = now.at + if soon_old { KEEP_SOON_OLD_S } else { KEEP_S };
         work.run(
-            "INSERT INTO command (key, request, answer, at)
-             VALUES (?1->>'key', ?1->>'request', ?1->'answer', ?1->>'at')",
-            json!({"key": key, "request": request, "answer": answer, "at": now.at.0}),
+            "INSERT INTO command (key, request, answer, until)
+             VALUES (?1->>'key', ?1->>'request', ?1->'answer', ?1->>'until')",
+            json!({"key": key, "request": request, "answer": answer, "until": until.0}),
         )?;
         jobs::clean_up_daily(work)
     };
@@ -112,10 +120,10 @@ fn fingerprint(caller: &Caller, asked: &Asked, rule: &Rule) -> String {
     hash(all.to_string())
 }
 
-/// Part of the daily cleanup.
+/// Part of the daily cleanup, and of each report from the house.
 pub fn clean(change: &Change) -> Result<(), Fault> {
     change.run(
-        "DELETE FROM command WHERE at < ?1->>'before'",
-        json!({"before": change.now.at.0 - KEEP_S}),
+        "DELETE FROM command WHERE until < ?1->>'now'",
+        json!({"now": change.now.at.0}),
     )
 }

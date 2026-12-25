@@ -1,6 +1,11 @@
 //! Who may come in, and as what: sessions, phones, wall screens, children's devices, programs and
 //! assistants. Each has a door (`door.rs`), which the Directory has to know too.
-use super::{Asked, Household, jobs, live::Topic, people, work::Change};
+use super::{
+    Asked, Household, jobs,
+    live::Topic,
+    people,
+    work::{Change, Look},
+};
 use crate::{
     directory::{self, Door},
     door::{self, Shown, Signed},
@@ -279,6 +284,14 @@ pub fn add(change: &Change, id: Uuid, new: &New, door: &str) -> Result<(), Fault
     open_door(change, door, until)
 }
 
+/// Every credential, with its door.
+pub fn all(look: &Look) -> Result<Vec<(Uuid, Kind, String)>, Fault> {
+    look.rows(
+        "SELECT json_array(id, kind, door) AS json FROM credential",
+        json!({}),
+    )
+}
+
 /// Ends the credential with this ID or door, if it is of one of these kinds, and what was opened by it.
 /// Whoever holds one is out with their next request, and their live updates end. Says whether there was any.
 pub fn remove(change: &Change, kinds: &[Kind], of: &str) -> Result<bool, Fault> {
@@ -291,7 +304,6 @@ pub fn remove(change: &Change, kinds: &[Kind], of: &str) -> Result<bool, Fault> 
 }
 
 /// Ends everything that this parent has or that acts for them.
-#[cfg(feature = "local")]
 pub fn remove_all_of(change: &Change, adult: Uuid) -> Result<bool, Fault> {
     let theirs = change.rows(
         "SELECT json_quote(id) AS json FROM credential WHERE adult = ?1->>'adult'",
@@ -328,6 +340,14 @@ fn end(change: &Change, those: &[Uuid]) -> Result<bool, Fault> {
     }
     change.tell(Topic::Credentials, None);
     Ok(!ended.is_empty())
+}
+
+/// Opens all of their doors again.
+pub fn open_all(change: &Change) -> Result<(), Fault> {
+    change.run(
+        "INSERT INTO door_change (door, open, until) SELECT door, 1, until FROM credential WHERE true",
+        json!({}),
+    )
 }
 
 /// From now on this door leads here, until that second.
