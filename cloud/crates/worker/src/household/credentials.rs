@@ -83,6 +83,9 @@ pub struct Caller {
     children: Option<Vec<Uuid>>,
     pub signed_in: Option<i64>,
     used: Option<i64>,
+    /// The door of the waiting wall whose code they entered (`Asked::wall`).
+    #[serde(skip)]
+    pub wall: Option<String>,
 }
 
 impl Caller {
@@ -125,9 +128,10 @@ pub fn find(store: &Store, now: &Now, asked: &Asked) -> Result<Option<Caller>, F
          FROM credential WHERE door = ?1->>'door' AND (until IS NULL OR until > ?1->>'now')",
         json!({"door": asked.shown.door(), "now": now.at.0}),
     )?;
-    let Some(caller) = caller else {
+    let Some(mut caller) = caller else {
         return Ok(None);
     };
+    caller.wall.clone_from(&asked.wall);
     if let Shown::Signed(Signed { nonce, .. }) = &asked.shown {
         let new: Option<String> = store.one(
             "INSERT INTO nonce (device, nonce, until) VALUES (?1->>'device', ?1->>'nonce', ?1->>'until')
@@ -243,6 +247,12 @@ pub fn issue(change: &Change, new: &New) -> Result<(Uuid, String), Fault> {
         Kind::Device => (door::of_device(id), String::new()),
         kind => door::new_token(kind, runtime::random()?),
     };
+    add(change, id, new, &door)?;
+    Ok((id, token))
+}
+
+/// Lets in whoever holds the token of this door.
+pub fn add(change: &Change, id: Uuid, new: &New, door: &str) -> Result<(), Fault> {
     let now = change.now.at;
     let until = new.lasts.map(|lasts| (now + lasts).0);
     let signed_in = matches!(new.kind, Kind::Adult | Kind::Phone).then_some(now.0);
@@ -260,8 +270,7 @@ pub fn issue(change: &Change, new: &New) -> Result<(Uuid, String), Fault> {
         jobs::clean_up_daily(change)?;
     }
     change.tell(Topic::Credentials, None);
-    open_door(change, &door, until)?;
-    Ok((id, token))
+    open_door(change, door, until)
 }
 
 /// Ends every credential with this ID or door, of this parent, or opened by this device. Whoever holds

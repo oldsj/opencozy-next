@@ -1,12 +1,17 @@
 //! What a caller shows at the door, and the names under which the Directory and the households know
 //! it. Nobody stores a token: a door is its hash, made together with the place it belongs in, so a
 //! wall screen's cookie is worth nothing in a header.
-use crate::{fault::Fault, runtime::hash, settings};
+use crate::{
+    fault::{Fault, must},
+    runtime::{self, hash},
+    settings,
+};
 use api::access::Kind;
 use base64ct::{Base64UrlUnpadded, Encoding};
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
+use std::net::IpAddr;
 use uuid::Uuid;
 use worker::{Env, Request};
 
@@ -14,6 +19,8 @@ use worker::{Env, Request};
 pub const SESSION: &str = "__Host-session";
 pub const DISPLAY: &str = "__Host-display";
 pub const DEVICE: &str = "__Host-device";
+/// What a wall screen holds while it waits for a parent to enter its code.
+const PAIRING: &str = "__Host-display-pairing";
 const BEARER: &str = "bearer";
 
 /// Tokens in a header say what they are, for whoever finds one.
@@ -76,13 +83,71 @@ pub fn of_code(code: &str) -> String {
     of_token("code", code)
 }
 
+/// Letters and digits that nobody mistakes for one another: 31 of them.
+const CODE: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+/// The code that a wall screen shows.
+pub fn new_wall_code() -> Result<String, Fault> {
+    let mut code = String::new();
+    while code.len() < 6 {
+        for byte in runtime::random::<16>()? {
+            // Five bits. The one that is no letter is thrown away, so that all are equally likely.
+            if let Some(letter) = CODE.get(usize::from(byte & 31))
+                && code.len() < 6
+            {
+                code.push(char::from(*letter));
+            }
+        }
+    }
+    Ok(code)
+}
+
+/// What the Directory knows a wall's code by, however a parent types it.
+pub fn of_wall_code(code: &str) -> String {
+    let plain = code.replace(['-', ' '], "").to_ascii_uppercase();
+    of_token("wall-code", &plain)
+}
+
+/// The waiting wall that sends this: its door, and the token that will open it. It holds the token from
+/// the start. A parent's yes makes the door lead somewhere.
+pub fn waiting_wall(request: &Request) -> Result<Option<(String, String)>, Fault> {
+    let token = cookie_text(request, PAIRING)?.filter(|token| random(token));
+    Ok(token.map(|token| (of_token(DISPLAY, &token), token)))
+}
+
+/// Keeps the token of a waiting wall in its browser.
+pub fn waiting_cookie(token: &str, seconds: i64) -> String {
+    set_cookie(PAIRING, token, seconds)
+}
+
+pub fn set_cookie(name: &str, value: &str, seconds: i64) -> String {
+    format!("{name}={value}; Path=/; Max-Age={seconds}; HttpOnly; Secure; SameSite=Lax")
+}
+
+/// The network that a request comes from, as nothing but a keyed hash. In IPv6 a home has many addresses,
+/// which begin alike.
+pub fn network(request: &Request, env: &Env) -> Result<String, Fault> {
+    let sent = request.headers().get("CF-Connecting-IP")?;
+    let network = match sent.and_then(|address| address.parse().ok()) {
+        Some(IpAddr::V6(address)) => address.segments().map(|part| part.to_string())[..4].join(":"),
+        Some(IpAddr::V4(address)) => address.to_string(),
+        None => String::new(), // Cloudflare always says it. Without it they all count as one
+    };
+    must(keyed(env, &format!("network:{network}")))
+}
+
 /// The door of a parent's address. The Directory sees no address, and can't try out likely ones
 /// without the key. `None` while there is no key: then nobody can sign in.
 pub fn of_address(env: &Env, address: &str) -> Option<String> {
+    Some(format!("address:{}", keyed(env, &plain_address(address))?))
+}
+
+fn keyed(env: &Env, text: &str) -> Option<String> {
     let mut mac = Hmac::<Sha256>::new_from_slice(settings::address_key(env)?.as_bytes()).ok()?;
-    mac.update(plain_address(address).as_bytes());
-    let code = Base64UrlUnpadded::encode_string(&mac.finalize().into_bytes());
-    Some(format!("address:{code}"))
+    mac.update(text.as_bytes());
+    Some(Base64UrlUnpadded::encode_string(
+        &mac.finalize().into_bytes(),
+    ))
 }
 
 /// Only A to Z change: other alphabets have letters whose small form is one of ours.
