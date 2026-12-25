@@ -7,16 +7,15 @@ export type ConnectionBannerStatus = 'live' | 'stale' | 'offline';
 export interface ConnectionBannerProps extends Omit<NoticeProps, 'tone' | 'title' | 'children'> {
   /** `live` renders nothing. */
   status: ConnectionBannerStatus;
-  /** When the shown data was last confirmed, already formatted for the household: "4:12 pm". */
+  /** When the shown data was last confirmed (offline: the server last reached), already formatted for the household: "4:12 pm". */
   lastUpdated?: ReactNode;
   /** Overrides the default sentence. */
   children?: ReactNode;
 }
 
-const TITLES = { stale: 'This may be out of date', offline: 'Offline — changes paused' } as const;
 const BODIES = {
   stale: 'OpenCozy could not be reached, so this shows the last information it had.',
-  offline: 'Ticks and requests wait until the connection is back.',
+  offline: 'Ticks are saved and sent later. Everything else waits until OpenCozy is back.',
 } as const;
 
 /**
@@ -25,10 +24,11 @@ const BODIES = {
  */
 export function ConnectionBanner({ children, lastUpdated, status, ...props }: ConnectionBannerProps) {
   if (status === 'live') return null;
+  const title = status === 'stale' ? 'This may be out of date' : lastUpdated != null ? <>Offline since {lastUpdated}</> : 'Offline';
   return (
-    <Notice {...props} tone="attention" title={TITLES[status]}>
+    <Notice {...props} tone="attention" title={title}>
       {children ?? BODIES[status]}
-      {lastUpdated != null && <> Last updated {lastUpdated}.</>}
+      {status === 'stale' && lastUpdated != null && <> Last updated {lastUpdated}.</>}
     </Notice>
   );
 }

@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { Button, Countdown, List, ListRow, Notice, Section } from '@app/design';
 
 import { client, errorMessage, useAttempts } from '../api/client';
+import { useOffline } from '../offline/on-device';
 import { clockLabel, clockSkew, minutesLabel, secondsUntil, tvTitle, TV_REFRESH_MS, useTicking } from './tv';
 
 const displayTvsKey = ['display', 'tvs'] as const;
@@ -30,6 +31,7 @@ export function DisplayTvs() {
   const tvs = useDisplayTvs().data;
   const queryClient = useQueryClient();
   const attempts = useAttempts();
+  const offline = useOffline();
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const now = useTicking(tvs?.tvs.some((t) => t.session?.endsAt) ?? false);
@@ -65,8 +67,8 @@ export function DisplayTvs() {
             action = (
               <>
                 {s.endsAt && <Countdown seconds={secondsUntil(s.endsAt, tvs.skew, now)} />}
-                <Button variant="secondary" disabled={busy !== null} onClick={() => void act(tv.id, 'done')}>
-                  Done watching
+                <Button variant="secondary" disabled={busy !== null || offline} onClick={() => void act(tv.id, 'done')}>
+                  {offline ? 'Can’t stop it offline' : 'Done watching'}
                 </Button>
               </>
             );
@@ -77,8 +79,8 @@ export function DisplayTvs() {
           } else {
             meta = 'Off';
             action = (
-              <Button variant="primary" disabled={busy !== null} onClick={() => void act(tv.id, 'ask')}>
-                Ask for this TV
+              <Button variant="primary" disabled={busy !== null || offline} onClick={() => void act(tv.id, 'ask')}>
+                {offline ? 'Can’t ask offline' : 'Ask for this TV'}
               </Button>
             );
           }
@@ -95,6 +97,7 @@ export function DisplayTvs() {
 export function KidTv({ childId }: { childId: string }) {
   const queryClient = useQueryClient();
   const attempts = useAttempts();
+  const offline = useOffline();
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const key = ['kid', 'tv', childId] as const;
@@ -137,10 +140,10 @@ export function KidTv({ childId }: { childId: string }) {
         <div className="flex flex-wrap items-center gap-4">
           <Countdown size="large" seconds={left} />
           <Button
-            disabled={busy}
+            disabled={busy || offline}
             onClick={() => void send(`done:${w.tvId}`, (p) => client.POST('/tvs/{tvId}/done', { params: { ...p, path: { tvId: w.tvId } } }))}
           >
-            I’m done
+            {offline ? 'Can’t stop it offline' : 'I’m done'}
           </Button>
         </div>
       </Section>
@@ -155,10 +158,10 @@ export function KidTv({ childId }: { childId: string }) {
             <Button
               key={t.tvId}
               variant="primary"
-              disabled={busy}
+              disabled={busy || offline}
               onClick={() => void send(`watch:${t.tvId}`, (p) => client.POST('/children/{childId}/tv/watch', { params: { ...p, path: { childId } }, body: { tvId: t.tvId } }))}
             >
-              Watch {tvTitle({ name: t.tvName, room: t.room })}
+              {offline ? 'Can’t start time offline' : `Watch ${tvTitle({ name: t.tvName, room: t.room })}`}
             </Button>
           ))}
         </div>

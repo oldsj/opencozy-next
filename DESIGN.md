@@ -225,7 +225,7 @@ are agreed with the screen authors.
 ## Do
 
 - Let each person's colour lead; keep everything around it neutral.
-- Say states in words a child understands: "Waiting for approval", "Couldn't save — tap to try again".
+- Say states in words a child understands: "Waiting for approval", "Saved, will send".
 - Give every child action a 64px target and space around it.
 - Show when information was last updated whenever it might be stale.
 

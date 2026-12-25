@@ -60,7 +60,8 @@ product without requiring children to have personal accounts.
   TanStack Router and Query, Tailwind 4 over the `@app/design` design system), shipped as one binary.
 - The source is public. Committed content uses fictional data and portable configuration only.
 - The server owns identity, household scope, permissions, transactions, request replay, and
-  persisted state. Browser storage is limited to preferences or cache.
+  persisted state. Browser storage is limited to preferences or cache, and on the wall and a child's
+  page the ticks still to send. That saved day belongs to one pairing and goes with it.
 - Shared displays may perform explicitly allowed family actions but cannot perform adult management
   or receive provider credentials.
 - The page runs under a strict Content Security Policy: no inline styles or scripts.

@@ -64,8 +64,13 @@ function answer(method: string, url: URL, body: unknown): { status: number; body
   return refuse(501, 'not_in_demo', 'This part isn’t in the click-through yet.');
 }
 
+/** The screen in the window has no internet; the others still do, like phones away from home. */
+let offline = false;
+export const setOffline = (is: boolean) => { offline = is; };
+
 /** Takes the place of the browser's fetch, which src/api/client.ts looks up on every call. */
 export async function demoFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  if (offline) throw new TypeError('Failed to fetch');
   const req = new Request(input, init);
   const text = await req.text();
   await new Promise((done) => setTimeout(done, 120)); // long enough to see "saving"

@@ -22,6 +22,7 @@
 }
 
 .oc-task-row--pending,
+.oc-task-row--held,
 .oc-task-row--sending {
   border-color: var(--attention-line);
   background: var(--attention-soft);
@@ -98,6 +99,7 @@
 .oc-task-row__content .oc-task-row__status { margin: 0; font-size: var(--font-size-meta); text-align: left; }
 
 .oc-task-row__status--pending,
+.oc-task-row__status--held,
 .oc-task-row__status--sending { color: var(--attention-ink); }
 
 @keyframes oc-task-settle {

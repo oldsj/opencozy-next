@@ -11,6 +11,7 @@ for behavior until the switch. It keeps its own copy of the contract, so it does
 api/src/*.yaml          The wire contract, one file per domain; bundled into api/openapi.yaml, from
                         which the TS client and the Rust types are generated.
 web/                    React + Vite app; web/src/api/schema.gen.ts is generated
+web/src/offline/        The wall and a child's page without internet: the saved day, held ticks, /sw.js
 web/design/             OpenCozy's design system (@app/design): tokens, components, previews (its README; why: DESIGN.md)
 ios/                    iOS app (XcodeGen, Swift): its own README; CI in .github/workflows/ios.yml
 android/                The wall display's WebView shell (Gradle, Java): its own README; CI in .github/workflows/android.yml

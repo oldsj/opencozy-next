@@ -19,9 +19,12 @@ export const client = createFetchClient<paths>({
 });
 export const $api = createQueryClient(client);
 
-/** Whether an error is the server's answer (an error body), rather than a request that never got one. */
+/**
+ * Whether an error is OpenCozy's own answer (an error body), rather than a request that never got one or
+ * an error page from something in front of the server.
+ */
 export function isAnswer(error: unknown): error is ApiError {
-  return typeof error === 'object' && error !== null && 'error' in error;
+  return typeof (error as Partial<ApiError> | null | undefined)?.error?.code === 'string';
 }
 
 /** The error's stable code, if the server answered. */
