@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/rules"]
+members = ["crates/api", "crates/rules", "crates/xtask"]
 
 # A panic in a Worker stops every request in the same copy of it, not only its own.
 [workspace.lints.clippy]
