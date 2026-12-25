@@ -1148,7 +1148,7 @@ pub enum DisplayTvSessionWatcher {
 pub struct DoneHere {
     pub day: Date,
     pub kind: DoneHereKind,
-    /// False while it waits for a parent
+    /// False while it waits for a parent. Its points aren't in `points` then
     pub paid: bool,
     pub points: i64,
     pub title: String,
@@ -3314,7 +3314,7 @@ pub struct SetPushMuteBody {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SinceSwitch {
-    /// Without those who were archived and have the same as before
+    /// Without those who were archived, have the same as before and wait for nothing
     pub children: Vec<SinceSwitchChild>,
     /// The first household day that counts here
     #[serde(rename = "firstDay")]
@@ -3323,7 +3323,10 @@ pub struct SinceSwitch {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SinceSwitchChild {
-    /// Chores and routines finished here, the newest day first: of the last seven days, and those with a date of their own however old they are, because they are still open in the app from before
+    /// They asked for more iPad time and have no answer yet. Nothing was given for it
+    #[serde(rename = "asksForTime")]
+    pub asks_for_time: bool,
+    /// Chores and routines finished here, the newest day first: of the last seven days, and however old they are those that wait for a parent, and those with a date of their own, because they are still open in the app from before
     pub done: Vec<DoneHere>,
     pub id: Uuid,
     #[serde(rename = "ipadSeconds")]
@@ -3333,7 +3336,7 @@ pub struct SinceSwitchChild {
     pub is_new: bool,
     pub name: String,
     pub points: ThenAndNow,
-    /// Rewards that were paid for here and not handed over yet
+    /// Rewards that were asked for or bought here and not handed over yet, however old they are. Their cost is off the points already
     pub rewards: Vec<SinceSwitchChildRewardsItem>,
     /// iPad or TV time runs right now, so the numbers still change
     pub running: bool,

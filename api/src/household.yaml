@@ -141,12 +141,12 @@ schemas:
         description: The first household day that counts here
       children:
         type: array
-        description: Without those who were archived and have the same as before
+        description: Without those who were archived, have the same as before and wait for nothing
         items:
           $ref: '#/schemas/SinceSwitchChild'
   SinceSwitchChild:
     type: object
-    required: [id, name, isNew, running, points, ipadSeconds, tvSeconds, done, rewards]
+    required: [id, name, isNew, running, points, ipadSeconds, tvSeconds, done, rewards, asksForTime]
     properties:
       id:
         $ref: common.yaml#/schemas/Id
@@ -167,13 +167,16 @@ schemas:
       done:
         type: array
         description: >
-          Chores and routines finished here, the newest day first: of the last seven days, and those with a
-          date of their own however old they are, because they are still open in the app from before
+          Chores and routines finished here, the newest day first: of the last seven days, and however old
+          they are those that wait for a parent, and those with a date of their own, because they are still
+          open in the app from before
         items:
           $ref: '#/schemas/DoneHere'
       rewards:
         type: array
-        description: Rewards that were paid for here and not handed over yet
+        description: >
+          Rewards that were asked for or bought here and not handed over yet, however old they are. Their cost
+          is off the points already
         items:
           type: object
           required: [title, cost]
@@ -182,6 +185,9 @@ schemas:
               type: string
             cost:
               type: integer
+      asksForTime:
+        type: boolean
+        description: They asked for more iPad time and have no answer yet. Nothing was given for it
   ThenAndNow:
     type: object
     required: [then, now]
@@ -207,7 +213,7 @@ schemas:
         type: integer
       paid:
         type: boolean
-        description: False while it waits for a parent
+        description: False while it waits for a parent. Its points aren't in `points` then
   Household:
     type: object
     required: [id, name, timeZone, version]

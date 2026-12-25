@@ -2416,7 +2416,7 @@ export interface components {
             /** @enum {string} */
             kind: "chore" | "routine";
             points: number;
-            /** @description False while it waits for a parent */
+            /** @description False while it waits for a parent. Its points aren't in `points` then */
             paid: boolean;
         };
         SinceSwitchChild: {
@@ -2429,13 +2429,15 @@ export interface components {
             points: components["schemas"]["ThenAndNow"];
             ipadSeconds: components["schemas"]["ThenAndNow"];
             tvSeconds: components["schemas"]["ThenAndNow"];
-            /** @description Chores and routines finished here, the newest day first: of the last seven days, and those with a date of their own however old they are, because they are still open in the app from before */
+            /** @description Chores and routines finished here, the newest day first: of the last seven days, and however old they are those that wait for a parent, and those with a date of their own, because they are still open in the app from before */
             done: components["schemas"]["DoneHere"][];
-            /** @description Rewards that were paid for here and not handed over yet */
+            /** @description Rewards that were asked for or bought here and not handed over yet, however old they are. Their cost is off the points already */
             rewards: {
                 title: string;
                 cost: number;
             }[];
+            /** @description They asked for more iPad time and have no answer yet. Nothing was given for it */
+            asksForTime: boolean;
         };
         SinceSwitch: {
             /**
@@ -2443,7 +2445,7 @@ export interface components {
              * @description The first household day that counts here
              */
             firstDay: string;
-            /** @description Without those who were archived and have the same as before */
+            /** @description Without those who were archived, have the same as before and wait for nothing */
             children: components["schemas"]["SinceSwitchChild"][];
         };
         Adult: {
