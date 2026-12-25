@@ -1,0 +1,168 @@
+# The parents of a household. Each signs in with a Google account of their own ("Signing in" in
+# openapi.yaml); here is which address is whose. A household is made by whoever runs the installation.
+
+adults:
+  get:
+    operationId: listAdults
+    summary: The household's parents
+    tags: [adults]
+    x-actors: [adult]
+    responses:
+      '200':
+        description: Parents, the longest here first
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: '#/schemas/Adult'
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      default:
+        $ref: common.yaml#/responses/Error
+  post:
+    operationId: addAdult
+    summary: Add a parent
+    description: |
+      They can do everything that the others can. The sign-in in front of the app has a list of addresses
+      of its own, and whoever runs the installation adds this one there too. 409 `address_unavailable` when
+      the address can't be used here, 409 `too_many_adults` at 10.
+    tags: [adults]
+    x-actors: [adult]
+    x-recent-auth: true
+    x-command: true
+    x-body-limit: 1024
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/schemas/AdultEdit'
+          example: { name: Olive, email: olive@example.test }
+    responses:
+      '201':
+        description: Added
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/Adult'
+      '400':
+        $ref: common.yaml#/responses/BadRequest
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '409':
+        $ref: common.yaml#/responses/Conflict
+      default:
+        $ref: common.yaml#/responses/Error
+adult:
+  parameters:
+    - name: adultId
+      in: path
+      required: true
+      schema:
+        $ref: common.yaml#/schemas/Id
+  put:
+    operationId: updateAdult
+    summary: Change a parent's name or address
+    description: |
+      A new address ends all their sessions, phones and assistants at once. From then on only the new
+      address gets in. 409 `address_unavailable` as for addAdult. Nobody changes their own address, so one
+      parent who can sign in always stays: 409 `own_account`.
+    tags: [adults]
+    x-actors: [adult]
+    x-recent-auth: true
+    x-command: true
+    x-body-limit: 1024
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/schemas/AdultEdit'
+          example: { name: Olive, email: olive.new@example.test }
+    responses:
+      '200':
+        description: Saved
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/Adult'
+      '400':
+        $ref: common.yaml#/responses/BadRequest
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '404':
+        $ref: common.yaml#/responses/NotFound
+      '409':
+        $ref: common.yaml#/responses/Conflict
+      default:
+        $ref: common.yaml#/responses/Error
+  delete:
+    operationId: removeAdult
+    summary: Remove a parent
+    description: |
+      Ends all their sessions, phones and assistants at once. What they did stays in the history. Nobody
+      removes themselves, so the last one always stays: 409 `own_account`.
+    tags: [adults]
+    x-actors: [adult]
+    x-recent-auth: true
+    x-command: true
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    responses:
+      '204':
+        description: Removed
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '404':
+        $ref: common.yaml#/responses/NotFound
+      '409':
+        $ref: common.yaml#/responses/Conflict
+      default:
+        $ref: common.yaml#/responses/Error
+
+schemas:
+  AdultEdit:
+    type: object
+    additionalProperties: false
+    required: [name, email]
+    properties:
+      name:
+        type: string
+        minLength: 1
+        maxLength: 40
+        pattern: \S
+      email:
+        type: string
+        description: Of their Google account
+        maxLength: 254
+        pattern: '^[^@\s]+@[^@\s]+$'
+  Adult:
+    type: object
+    required: [id, name, email, you]
+    properties:
+      id:
+        $ref: common.yaml#/schemas/Id
+      name:
+        type: string
+      email:
+        type: string
+      you:
+        type: boolean
+        description: Whether this is the one who asks

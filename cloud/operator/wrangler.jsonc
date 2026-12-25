@@ -1,0 +1,19 @@
+// The operator's way in. `ask.mjs` deploys it for a few minutes and deletes it again; it is never left there.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "opencozy-operator",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+  "workers_dev": true,
+  "preview_urls": false,
+  // The app's own objects: `script_name` is its Worker.
+  "durable_objects": {
+    "bindings": [
+      { "name": "DIRECTORY", "class_name": "Directory", "script_name": "opencozy" },
+      { "name": "HOUSEHOLD", "class_name": "Household", "script_name": "opencozy" }
+    ]
+  },
+  "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "opencozy-backups" }],
+  "observability": { "enabled": false }
+}

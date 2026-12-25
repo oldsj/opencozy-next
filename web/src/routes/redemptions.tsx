@@ -7,11 +7,12 @@ import { Button, ButtonPrimary, ConfirmDialog, EmptyState, List, ListRow, PageHe
 import { $api, errorMessage, useAttempts } from '../api/client';
 import { RouterButtonLink } from '../link';
 import type { components } from '../api/schema.gen';
+import { useFamilyTime } from '../offline/clock';
 import { EditError } from './edit-error';
 
 type RedemptionRow = components['schemas']['RedemptionRow'];
 
-const when = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const when = { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' } as const;
 
 /** What cancelling gives back, as the server works it out: all of it, or screen time's unused share rounded down. */
 export function refundFor(r: Pick<RedemptionRow, 'status' | 'cost' | 'minutes' | 'usedMinutes' | 'cancellable'>): number {
@@ -23,16 +24,17 @@ export function refundFor(r: Pick<RedemptionRow, 'status' | 'cost' | 'minutes' |
   return Math.floor((r.cost * left) / r.minutes);
 }
 
-function meta(r: RedemptionRow): string {
+function meta(r: RedemptionRow, time: (iso: string) => string): string {
   const at = r.cancelledAt ?? r.fulfilledAt ?? r.requestedAt;
   const used = r.minutes === undefined ? null : `${String(r.usedMinutes ?? 0)} of ${String(r.minutes)} min used`;
   const back = r.refundedPoints > 0 ? `${pointsLabel(r.refundedPoints)} back` : null;
-  return [r.child.name, pointsLabel(r.cost), when.format(new Date(at)), used, back].filter(Boolean).join(' · ');
+  return [r.child.name, pointsLabel(r.cost), time(at), used, back].filter(Boolean).join(' · ');
 }
 
 // Manage: rewards an adult said yes to, to give; what was given; what was cancelled. Cancelling
 // gives the points back (screen time: the share not used yet).
 export function RedemptionsPage() {
+  const time = useFamilyTime(when);
   const queryClient = useQueryClient();
   // One list per section: each has its own cap of 200, so newer history can't push a reward still
   // to give out of view, and asks still waiting or turned down don't use up the room.
@@ -91,7 +93,7 @@ export function RedemptionsPage() {
                 stackOnNarrow
                 leading={avatar(r)}
                 title={r.title}
-                meta={meta(r)}
+                meta={meta(r, time)}
                 trailing={
                   <>
                     <Button variant="quiet" aria-label={`Cancel ${r.title} for ${r.child.name} and refund`} onClick={() => { cancel.reset(); setCancelling(r); }}>
@@ -116,7 +118,7 @@ export function RedemptionsPage() {
                 stackOnNarrow
                 leading={avatar(r)}
                 title={r.title}
-                meta={meta(r)}
+                meta={meta(r, time)}
                 trailing={
                   refundFor(r) > 0 ? (
                     <Button variant="quiet" aria-label={`Cancel the rest of ${r.title} for ${r.child.name}, ${pointsLabel(refundFor(r))} back`} onClick={() => { cancel.reset(); setCancelling(r); }}>
@@ -133,7 +135,7 @@ export function RedemptionsPage() {
         <Section title="Cancelled" count={cancelled.length}>
           <List aria-label="Cancelled">
             {cancelled.map((r) => (
-              <ListRow key={r.id} muted leading={avatar(r)} title={r.title} meta={meta(r)} />
+              <ListRow key={r.id} muted leading={avatar(r)} title={r.title} meta={meta(r, time)} />
             ))}
           </List>
         </Section>

@@ -1,7 +1,7 @@
-//! The family: the household itself, its parents and its children.
+//! The family: the household itself and its children. `adults.rs` has what is done with the parents.
 use super::{
-    credentials::{self, Caller},
-    inbox,
+    credentials::Caller,
+    export, inbox,
     live::Topic,
     push::{self, What},
     tvs,
@@ -9,12 +9,10 @@ use super::{
 };
 use crate::{
     answer::{Answer, created, ok},
-    door,
     fault::{Fault, must, not_found, refuse, stale},
     store::Store,
 };
 use api::{
-    access::Kind,
     requests::{AuthRead, ChildrenChange, ChildrenRead, HouseholdChange, HouseholdRead},
     types::{Child, Household, ListChildrenAnswer, Me, MeAdult, ProfileColor},
 };
@@ -24,7 +22,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 /// The most children that aren't archived.
-const MOST_CHILDREN: usize = 20;
+pub const MOST_CHILDREN: usize = 20;
 
 /// What new children get, in this order.
 const COLORS: [ProfileColor; 8] = [
@@ -91,6 +89,24 @@ pub fn id(store: &Store) -> Result<Uuid, Fault> {
     must(store.one("SELECT json_quote(id) AS json FROM household", json!({}))?)
 }
 
+/// Refuses when this object has a family.
+pub fn none_yet(store: &Store) -> Result<(), Fault> {
+    let there: Option<bool> = store.one("SELECT 'true' AS json FROM household", json!({}))?;
+    match there {
+        Some(_) => refuse(409, "not_empty", "There is a family in this object."),
+        None => Ok(()),
+    }
+}
+
+/// The first row, whose first day is today.
+pub fn found(change: &Change, id: Uuid, name: &str, zone: &str) -> Result<(), Fault> {
+    change.run(
+        "INSERT INTO household (one, id, name, zone, first_day)
+         VALUES (1, ?1->>'id', ?1->>'name', ?1->>'zone', ?1->>'first_day')",
+        json!({"id": id, "name": name.trim(), "zone": zone, "first_day": change.now.first_day}),
+    )
+}
+
 /// One child, archived or not.
 pub fn child(look: &Look, id: Uuid) -> Result<Child, Fault> {
     let child = children(look, Some(id))?.pop();
@@ -144,7 +160,7 @@ pub fn me(look: &Look, adult: Uuid, signed_in: i64) -> Result<Me, Fault> {
     })
 }
 
-fn household(look: &Look) -> Result<Household, Fault> {
+pub fn household(look: &Look) -> Result<Household, Fault> {
     must(look.one(
         "SELECT json_object('id', id, 'name', name, 'timeZone', zone, 'version', version) AS json FROM household",
         json!({}),
@@ -153,6 +169,7 @@ fn household(look: &Look) -> Result<Household, Fault> {
 
 pub fn read_household(look: &Look, _: &Caller, wanted: HouseholdRead) -> Result<Answer, Fault> {
     match wanted {
+        HouseholdRead::ExportHousehold => export::everything(look),
         HouseholdRead::GetHousehold => ok(&household(look)?),
         HouseholdRead::GetStarted => Err(not_found()), // the Worker answers it: `front.rs`
     }
@@ -202,7 +219,7 @@ pub fn change_children(
 ) -> Result<Answer, Fault> {
     match wanted {
         ChildrenChange::CreateChild { body } => {
-            let id = add_child(change, &body.name, body.color)?;
+            let id = add_child(change, change.new_id()?, &body.name, body.color)?;
             created(&child(change, id)?)
         }
         ChildrenChange::UpdateChild { child_id, body } => {
@@ -234,9 +251,13 @@ pub fn change_children(
     }
 }
 
-pub fn add_child(change: &Change, name: &str, color: Option<ProfileColor>) -> Result<Uuid, Fault> {
+pub fn add_child(
+    change: &Change,
+    id: Uuid,
+    name: &str,
+    color: Option<ProfileColor>,
+) -> Result<Uuid, Fault> {
     let next = COLORS.into_iter().cycle().nth(room_for_one(change)?);
-    let id = change.new_id()?;
     change.run(
         "INSERT INTO child (id, name, color, created)
          VALUES (?1->>'id', ?1->>'name', ?1->>'color', ?1->>'now')",
@@ -251,53 +272,12 @@ fn room_for_one(change: &Change) -> Result<usize, Fault> {
     let mut there = children(change, None)?;
     there.retain(|child| !child.archived);
     if there.len() >= MOST_CHILDREN {
-        let words = format!("A household can have at most {MOST_CHILDREN} children.");
-        return refuse(409, "too_many_children", words);
+        return too_many_children();
     }
     Ok(there.len())
 }
 
-/// Every parent who hasn't been removed: their ID and address.
-pub fn adults(look: &Look) -> Result<Vec<(Uuid, String)>, Fault> {
-    look.rows(
-        "SELECT json_array(id, email) AS json FROM adult WHERE removed IS NULL",
-        json!({}),
-    )
-}
-
-/// From now on whoever has this address can sign in, unless another household has them.
-#[cfg(feature = "local")]
-pub fn add_adult(change: &Change, name: &str, address: &str) -> Result<Uuid, Fault> {
-    let id = change.new_id()?;
-    change.run(
-        "INSERT INTO adult (id, name, email, created)
-         VALUES (?1->>'id', ?1->>'name', ?1->>'email', ?1->>'now')",
-        json!({
-            "id": id, "name": name, "email": door::plain_address(address), "now": change.now.at.0,
-        }),
-    )?;
-    let door = must(door::of_address(change.env, address))?;
-    credentials::open_door(change, &door, None)?;
-    Ok(id)
-}
-
-/// Ends all of their sessions, on phones and in assistants too.
-pub fn remove_adult(change: &Change, adult: Uuid) -> Result<(), Fault> {
-    let address: Option<String> = change
-        .returning(
-            "UPDATE adult SET removed = ?1->>'now' WHERE id = ?1->>'id' AND removed IS NULL
-             RETURNING json_quote(email) AS json",
-            json!({"id": adult, "now": change.now.at.0}),
-        )?
-        .pop();
-    let address = address.ok_or_else(not_found)?;
-    let door = must(door::of_address(change.env, &address))?;
-    credentials::close_door(change, &door)?;
-    change.run(
-        "DELETE FROM code WHERE adult = ?1->>'id'",
-        json!({"id": adult}),
-    )?;
-    let theirs = [Kind::Adult, Kind::Phone, Kind::Assistant];
-    credentials::remove(change, &theirs, &adult.to_string())?;
-    Ok(())
+pub fn too_many_children<T>() -> Result<T, Fault> {
+    let words = format!("A household can have at most {MOST_CHILDREN} children.");
+    refuse(409, "too_many_children", words)
 }

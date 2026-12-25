@@ -1,11 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode, type SyntheticEvent } from 'react';
 
-import { ButtonPrimary, Input, Notice, PageHeader, Panel } from '@app/design';
+import { Button, ButtonPrimary, Input, Notice, PageHeader, Panel } from '@app/design';
 
-import { $api, useAttempts } from '../api/client';
+import { $api, errorMessage, useAttempts } from '../api/client';
 import type { components } from '../api/schema.gen';
 import { EditError } from './edit-error';
+import { useReauth } from './reauth';
 
 type Household = components['schemas']['Household'];
 
@@ -40,7 +41,34 @@ export function HouseholdPage() {
           {saved && !save.error && <Notice tone="success">Saved.</Notice>}
         </HouseholdForm>
       )}
+      <Export />
     </>
+  );
+}
+
+/** One file with everything the family has here. */
+function Export() {
+  const reauth = useReauth();
+  const file = $api.useQuery('get', '/household/export', { parseAs: 'blob' }, { enabled: false, gcTime: 0, retry: false });
+  const download = async () => {
+    const { data, error } = await file.refetch();
+    if (error) { reauth.ask(error); return; }
+    if (!data) return;
+    const url = URL.createObjectURL(data);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `opencozy-${new Date().toLocaleDateString('en-CA')}.json`;
+    link.click();
+    setTimeout(() => { URL.revokeObjectURL(url); }, 60_000);
+  };
+  return (
+    <Panel className="mt-6 max-w-xl" heading="Your family’s data" description="Everything OpenCozy has about your family, in one file you can keep: the children, their chores, what was done, and every point.">
+      {file.error && !reauth.needsSignIn(file.error) && <Notice tone="error">{errorMessage(file.error)}</Notice>}
+      <div>
+        <Button disabled={file.isFetching} onClick={() => { reauth.first(() => { void download(); }); }}>Download</Button>
+      </div>
+      {reauth.dialog}
+    </Panel>
   );
 }
 

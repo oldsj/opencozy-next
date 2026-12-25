@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { after, test } from "node:test";
+import { operations } from "../local/contract.mjs";
+import { address } from "../local/things/displays.mjs";
 import { SITE, caller, challenge, each, here, start, token } from "../local/world.mjs";
 
 const world = await start();
@@ -150,7 +152,7 @@ test("a removed parent is out everywhere, at once", async () => {
   const verifier = randomBytes(32).toString("base64url");
   const waiting = await code(verifier, "ash@example.test");
   for (const one of theirs) assert.equal((await one.get("/today")).status, 200);
-  await maple.removeAdult(ash);
+  assert.equal((await (await maple.as("adult")).send("DELETE", `/adults/${ash}`)).status, 204);
   for (const one of theirs) assert.equal((await one.get("/today")).status, 401, one.kind);
   assert.equal((await swap(waiting, verifier)).status, 401);
   refused(await world.signIn(token("ash@example.test")), "/login?error=no_adult");
@@ -170,6 +172,21 @@ test("while a household hasn't moved here, a parent can sign in and nothing else
   }
 });
 
+test("one network can't try to sign in without end", async () => {
+  const network = address();
+  // More than twice what is allowed: the count starts again with each minute, which can fall in between.
+  const tokens = Array.from({ length: 200 }, () => token(OLIVE));
+  const answers = await Promise.all(tokens.map((one) => world.signIn(one, { network })));
+  const kept = answers.findIndex((answer) => !answer.headers.get("Set-Cookie"));
+  assert.notEqual(kept, -1);
+  refused(answers[kept], "/login?error=sign_in_failed");
+  session(await world.signIn(tokens[kept])); // from elsewhere the same token is good
+
+  const body = { code: "x".repeat(43), verifier: "x".repeat(43), deviceName: "x" };
+  const swaps = await Promise.all(tokens.map(() => world.send("POST", "/api/phone/sessions", { body, headers: { "CF-Connecting-IP": network } })));
+  assert.ok(swaps.some((answer) => answer.status === 429));
+});
+
 test("under another name, or without its settings, it is closed", async () => {
   const signed = token(OLIVE);
   const elsewhere = await world.server.fetch("https://another.example/signin", { headers: { "Cf-Access-Jwt-Assertion": signed }, redirect: "manual" });
@@ -186,4 +203,57 @@ test("under another name, or without its settings, it is closed", async () => {
       await half.close();
     }
   });
+});
+
+test("a phone's web view has a session that is the phone's own: no younger, no longer, and gone with it", async () => {
+  const home = await world.family({ name: "Phone House", adults: [["Moss", "moss@example.test"]], children: ["Lark"] });
+  const adult = await home.as("adult");
+  const open = async (phone) => {
+    const answer = await phone.post("/phone/web-session");
+    assert.deepEqual([answer.status, answer.text, answer.headers.get("Cache-Control")], [204, "", "no-store"]);
+    const [, secret, seconds] = /^__Host-session=([\w-]{43}); Path=\/; Max-Age=(\d+); HttpOnly; Secure; SameSite=Lax$/.exec(answer.headers.get("Set-Cookie"));
+    return Object.assign(caller(world, { kind: "adult", secret }), { seconds: Number(seconds) });
+  };
+  const status = async (one) => (await one.get("/auth/me")).status;
+
+  const phone = await home.as("phone");
+  const signedIn = (await phone.get("/phone/session")).body.me.signedInAt;
+  await home.pass(11 * 60); // too long ago for what needs a recent sign-in
+  const first = await open(phone);
+  assert.equal((await first.get("/auth/me")).body.signedInAt, signedIn);
+  const key = operations.find((one) => one.recent && one.actors.includes("adult") && one.method === "POST");
+  assert.equal((await first.post(key.path, key.example)).body.error.code, "reauthentication_required");
+  const second = await open(phone);
+  assert.deepEqual([await status(first), await status(second)], [401, 200], "one at a time");
+
+  // In the last days of the phone it is shorter.
+  await home.pass(30 * 86_400 - 3600);
+  assert.equal(await status(phone), 403, "a phone asks elsewhere, but is still signed in");
+  const last = await open(phone);
+  assert.ok(last.seconds > 0 && last.seconds < 3600, String(last.seconds));
+  await home.pass(3600);
+  assert.deepEqual([(await phone.get("/phone/session")).status, await status(last)], [401, 401]);
+
+  // Whichever way the phone goes, its web view goes too. Another phone stays.
+  const parent = await home.as("adult");
+  const stays = await open(await home.as("phone"));
+  for (const end of [(one) => one.send("DELETE", "/phone/session"), (one) => parent.send("DELETE", `/phones/${one.id}`)]) {
+    const other = await home.as("phone");
+    const web = await open(other);
+    assert.equal((await end(other)).status, 204);
+    assert.equal(await status(web), 401);
+  }
+  // An ID that isn't a phone's or a wall's ends nothing.
+  const wall = await home.as("display", { scopes: ["today"] });
+  for (const path of ["phones", "displays"]) {
+    assert.equal((await parent.send("DELETE", `/${path}/${home.adults[0]}`)).status, 404, path);
+  }
+  assert.equal((await parent.send("DELETE", `/phones/${wall.id}`)).status, 404);
+  assert.deepEqual([await status(parent), await status(stays), (await wall.get("/household")).status], [200, 200, 200]);
+  // And the other way round: signing out in the web view signs the phone out.
+  const other = await home.as("phone");
+  const web = await open(other);
+  assert.equal((await web.send("POST", "/auth/logout")).status, 204);
+  assert.deepEqual([(await other.get("/phone/session")).status, await status(web), await status(stays)], [401, 401, 200]);
+  assert.equal(await status(adult), 401, "that one ran out by itself");
 });

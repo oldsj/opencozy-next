@@ -79,6 +79,78 @@ export interface paths {
         patch: operations["updateHousehold"];
         trace?: never;
     };
+    "/household/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything the household has, in one file to keep
+         * @description JSON that a person can read: the parents, the devices and sessions, rewards, views and tiles, and for each child the chores, what was done, every point, what was asked for and the banked time. It is made for reading and not for programs, so names in it can change. It holds no key, token or hash. Needs a sign-in in the last 10 minutes.
+         */
+        get: operations["exportHousehold"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The household's parents */
+        get: operations["listAdults"];
+        put?: never;
+        /**
+         * Add a parent
+         * @description They can do everything that the others can. The sign-in in front of the app has a list of addresses
+         *     of its own, and whoever runs the installation adds this one there too. 409 `address_unavailable` when
+         *     the address can't be used here, 409 `too_many_adults` at 10.
+         */
+        post: operations["addAdult"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adults/{adultId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                adultId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a parent's name or address
+         * @description A new address ends all their sessions, phones and assistants at once. From then on only the new
+         *     address gets in. 409 `address_unavailable` as for addAdult. Nobody changes their own address, so one
+         *     parent who can sign in always stays: 409 `own_account`.
+         */
+        put: operations["updateAdult"];
+        post?: never;
+        /**
+         * Remove a parent
+         * @description Ends all their sessions, phones and assistants at once. What they did stays in the history. Nobody
+         *     removes themselves, so the last one always stays: 409 `own_account`.
+         */
+        delete: operations["removeAdult"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/children": {
         parameters: {
             query?: never;
@@ -890,7 +962,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel an approved reward, or the unused rest of given screen time, and give the points back
-         * @description iPad time refunds the unused share of its cost, rounded down: 409 `already_used` when none is left, `no_credit` when OpenCozy has no record of the time (so it can't tell how much was used).
+         * @description iPad time refunds the unused share of its cost, rounded down: 409 `already_used` when none is left, `no_credit` when OpenCozy has no record of the time (so it can't tell how much was used), `waiting_for_ipad` while a parent wants some of it back and the iPad hasn't locked yet.
          */
         post: operations["cancelRedemption"];
         delete?: never;
@@ -961,7 +1033,7 @@ export interface paths {
         put?: never;
         /**
          * Answer a child's "Ask for more time"
-         * @description 30 minutes, an hour, all day (until the end of today's allowed hours, or midnight), or no. A yes is given at once, after anything already queued and regardless of allowed hours. Only for `time_request` items: 422 `not_a_time_request` otherwise. Approving a time request without a choice is 422 `choice_required`; rejecting it is "no". 409 `already_decided`, or `already_until` when "all day" would add nothing.
+         * @description 30 minutes, an hour, all day (until the end of today's allowed hours, or midnight), or no. A yes is given at once, after anything already queued and regardless of allowed hours. Only for `time_request` items: 422 `not_a_time_request` otherwise. Approving a time request without a choice is 422 `choice_required`; rejecting it is "no". 409 `already_decided`, `already_until` when "all day" would add nothing, or `waiting_for_ipad` while time that a parent ended waits for the iPad.
          */
         post: operations["answerInboxItem"];
         delete?: never;
@@ -1001,7 +1073,7 @@ export interface paths {
         put?: never;
         /**
          * Start some of the child's banked time
-         * @description Spends up to `minutes` (what is left, when less), starting when the child's queue ends. On the child's own device it must be within their allowed hours and stops at their end (`clipped`), the rest staying banked. 409 `nothing_banked`, `outside_hours` or `hours_full`, with a message to show the child.
+         * @description Spends up to `minutes` (what is left, when less), starting when the child's queue ends. On the child's own device it must be within their allowed hours and stops at their end (`clipped`), the rest staying banked. 409 `nothing_banked`, `outside_hours`, `hours_full` or `waiting_for_ipad`, with a message to show the child.
          */
         post: operations["spendScreenTime"];
         delete?: never;
@@ -1021,7 +1093,7 @@ export interface paths {
         put?: never;
         /**
          * Give a child screen time
-         * @description Banks `minutes` for the child, free. With `startNow` (iPad only) it is also started at once, after anything already queued and regardless of allowed hours. TV time (`target: tv`) is added to the child's TV time, spent when they watch a TV; `startNow` is 422 with it.
+         * @description Banks `minutes` for the child, free. With `startNow` (iPad only) it is also started at once, after anything already queued and regardless of allowed hours. TV time (`target: tv`) is added to the child's TV time, spent when they watch a TV; `startNow` is 422 with it. 409 `waiting_for_ipad` for `startNow` while time that a parent ended waits for the iPad.
          */
         post: operations["grantScreenTime"];
         delete?: never;
@@ -1061,7 +1133,7 @@ export interface paths {
         put?: never;
         /**
          * Take back the unused rest of a parent's grant or "yes"
-         * @description The credit keeps what was already spent; the rest leaves the child's bank. Time already started or queued isn't touched (end it with `end`). A reward's time is taken back by cancelling the reward, which refunds its points: 409 `cancel_the_reward`. 409 `nothing_left` when it is all used.
+         * @description The credit keeps what was already spent; the rest leaves the child's bank. Time already started or queued isn't touched (end it with `end`). A reward's time is taken back by cancelling the reward, which refunds its points: 409 `cancel_the_reward`. 409 `nothing_left` when it is all used, `waiting_for_ipad` while some of it may still come back.
          */
         post: operations["forfeitScreenTimeCredit"];
         delete?: never;
@@ -2285,6 +2357,18 @@ export interface components {
              *     when the phone signed in). Operations with `x-recent-auth` need it to be at most 10 minutes ago.
              */
             signedInAt: string;
+        };
+        Adult: {
+            id: components["schemas"]["Id"];
+            name: string;
+            email: string;
+            /** @description Whether this is the one who asks */
+            you: boolean;
+        };
+        AdultEdit: {
+            name: string;
+            /** @description Of their Google account */
+            email: string;
         };
         /** @enum {string} */
         ProfileColor: "rose" | "sage" | "sky" | "butter" | "lilac" | "peach" | "teal" | "sand";
@@ -3661,7 +3745,8 @@ export interface components {
     parameters: {
         /**
          * @description Required on every state change. A retry with the same key, from the same caller with the
-         *     same body, gets the first answer (for 7 days) instead of doing it again.
+         *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+         *     `replaceHouseEvents` for an hour) instead of doing it again.
          */
         IdempotencyKey: string;
         ItemId: components["schemas"]["Id"];
@@ -3795,7 +3880,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -3846,6 +3932,175 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    exportHousehold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listAdults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Parents, the longest here first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Adult"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Error"];
+        };
+    };
+    addAdult: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Olive",
+                 *       "email": "olive@example.test"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AdultEdit"];
+            };
+        };
+        responses: {
+            /** @description Added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Adult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            default: components["responses"]["Error"];
+        };
+    };
+    updateAdult: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                adultId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Olive",
+                 *       "email": "olive.new@example.test"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AdultEdit"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Adult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            default: components["responses"]["Error"];
+        };
+    };
+    removeAdult: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                adultId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            default: components["responses"]["Error"];
+        };
+    };
     listChildren: {
         parameters: {
             query?: {
@@ -3880,7 +4135,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -3951,7 +4207,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4026,7 +4283,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4095,7 +4353,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4262,7 +4521,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4308,7 +4568,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4338,7 +4599,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4405,7 +4667,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4460,7 +4723,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4520,7 +4784,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4574,7 +4839,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4618,7 +4884,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4659,7 +4926,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4690,7 +4958,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4851,7 +5120,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4892,7 +5162,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5029,7 +5300,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5070,7 +5342,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5145,7 +5418,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5191,7 +5465,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5244,7 +5519,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5280,7 +5556,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5342,7 +5619,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5391,7 +5669,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5460,7 +5739,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5503,7 +5783,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5561,7 +5842,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5591,7 +5873,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5666,7 +5949,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5720,7 +6004,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5798,7 +6083,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5838,7 +6124,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5884,7 +6171,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5961,7 +6249,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6007,7 +6296,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6047,6 +6337,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             413: components["responses"]["TooLarge"];
             422: components["responses"]["UnprocessableEntity"];
             default: components["responses"]["Error"];
@@ -6058,7 +6349,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6111,7 +6403,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6155,7 +6448,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6210,7 +6504,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6259,7 +6554,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6314,7 +6610,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6377,7 +6674,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6475,7 +6773,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6525,7 +6824,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6583,7 +6883,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6635,7 +6936,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6682,7 +6984,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6748,7 +7051,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6835,7 +7139,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6880,12 +7185,14 @@ export interface operations {
     clearMeal: {
         parameters: {
             query: {
+                /** @example 1 */
                 expectedVersion: number;
             };
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6946,7 +7253,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7022,7 +7330,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7131,7 +7440,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7201,7 +7511,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7247,7 +7558,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7294,7 +7606,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7327,7 +7640,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7375,7 +7689,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7460,7 +7775,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7520,7 +7836,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7591,7 +7908,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7635,7 +7953,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7683,7 +8002,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7714,7 +8034,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7764,7 +8085,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7850,7 +8172,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7902,7 +8225,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7983,7 +8307,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8016,7 +8341,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description link_exists, the account is linked to a child already */
+            /** @description link_exists (the account is linked to a child already), or child_archived */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8035,7 +8360,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8065,7 +8391,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8165,7 +8492,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8263,7 +8591,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8307,7 +8636,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8350,7 +8680,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8386,7 +8717,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8445,7 +8777,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8476,7 +8809,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8522,7 +8856,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8555,7 +8890,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8588,7 +8924,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8629,7 +8966,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8709,7 +9047,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8753,7 +9092,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8829,7 +9169,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8875,7 +9216,8 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
