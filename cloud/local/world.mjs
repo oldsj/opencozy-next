@@ -68,7 +68,8 @@ export async function start({ config, secrets, site = SITE } = here) {
   /** Asks an object itself, past the Worker. Only a program that holds the binding can. */
   world.object = async (binding, name, call) => {
     const env = await server.getWorker().getEnv(); // a new one after a crash
-    const answer = await env[binding].getByName(name).fetch("https://object/", { method: "POST", body: JSON.stringify(call) });
+    const late = wait(20_000, undefined, { ref: false }).then(() => { throw new Error(`${binding} doesn't answer`); });
+    const answer = await Promise.race([env[binding].getByName(name).fetch("https://object/", { method: "POST", body: JSON.stringify(call) }), late]);
     if (!answer.ok) throw new Error(`${binding} answered ${answer.status}`);
     return answer.json();
   };
@@ -133,13 +134,13 @@ export async function start({ config, secrets, site = SITE } = here) {
   return world;
 }
 
-/** Does this with all of them, many at a time. */
+/** Does this with all of them, some at a time. With 24 the runtime had 600 connections open, and lost some or hung. */
 export async function each(all, work) {
   const left = [...all];
   const some = async () => {
     while (left.length > 0) await work(left.shift());
   };
-  await Promise.all(Array.from({ length: 24 }, some));
+  await Promise.all(Array.from({ length: 8 }, some));
 }
 
 const day = (offset, zone) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString("en-CA", { timeZone: zone });
