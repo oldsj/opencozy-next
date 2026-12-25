@@ -305,7 +305,7 @@ Each step is one or a few pull requests and ends with something to check. **S, M
 | 3 | A tiny Worker with made-up data | S | A notification arrives on a phone. A socket stays open for an hour and wakes. A parent signs in through Access on the web and from the iPhone app, and a missing or forged token is refused |
 | 4 | Worker, Directory, Household, generated API, the Access check and sessions; then chore, approval, points | L | That path works locally, for two made-up families that can't see each other |
 | 5 | Rewards, iPad time, notifications, and the iOS app that knows both servers | L | A simulator locks and unlocks against both, and an error page doesn't lock it |
-| 6 | TV and game answers, and the alerts | M | A stand-in for the house gets the right answers. Paid TV time can't start while it is out of touch. Cutting the line sends an alert. The house's own one, for when the server is down, comes with step 12 |
+| 6 | TV and game answers, and the alerts | M | A stand-in for the house gets the right answers. Paid TV time can't start while it is out of touch. Cutting the line, from either end, sends an alert |
 | 7 | Wall pairing, live updates, offline day | M | A tick made offline counts once, on its own day |
 | 8 | Backup, restore, export, import, the first-day rule, "changed since the switch" | M | A made-up old household matches to the second. A wrong total is refused. A chore paid before the move can't be paid again |
 | 9 | The rest of what the earlier app does (section 6): one-off chores, meals and recipes, calendars, learning points, dashboard views, home tiles | L | A made-up family has all of it on the wall. A stand-in for the house sends tiles and calendar events, and its keys can do nothing else |
@@ -314,7 +314,7 @@ Each step is one or a few pull requests and ends with something to check. **S, M
 | | **Ask: first real data.** A fresh reviewer reads sign-in, access, import and backups first | | |
 | 11 | A practice import, compared and then wiped | S | Real totals match |
 | | **Ask: changes at home, then the switch** | | |
-| 12 | Home changes, with the house's own alert, and the iPad update, which work with both servers. Every adult signs in at the new address with Google, every device is paired. Then the switch | M | The checks pass |
+| 12 | Home changes and the iPad update, which work with both servers. Every adult signs in at the new address with Google, every device is paired. Then the switch | M | The checks pass |
 | | **Ask: retiring the old app** | | |
 | 13 | Remove the old app and the Go code | S | A quiet stretch, and a last backup kept |
 
