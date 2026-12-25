@@ -82,10 +82,13 @@ test("a family comes back as it was, in one place only, and without those who we
   assert.equal((await operator(store, { Restore: file })).code, "not_empty");
 
   const over = { TakeOver: { lost: false, parents: [] } };
+  const socket = await all.listen();
   assert.equal((await operator(store, over)).status, 204);
+  assert.equal(await socket.end(), 1012, "the wall connects again");
+  await assert.rejects(all.listen(), /503/, "the Worker still remembers the old one, once");
+  await (await all.listen()).heard();
   await assert.rejects(world.object("HOUSEHOLD", old, { SignOut: "x" }), /410/);
-  // The Worker still remembers the old one, once.
-  assert.deepEqual([(await adult.get("/children")).body.error?.code, (await adult.get("/children")).status], ["moved", 200]);
+  assert.equal((await adult.get("/children")).status, 200);
   assert.deepEqual((await adult.get(`/children/${childId}/history`)).body, history.body);
   const again = await adult.post(`/today/chores/${chore.id}/complete`, {}, { key: command });
   assert.deepEqual([again.headers.get("Idempotent-Replayed"), again.text], ["true", paid.text]);

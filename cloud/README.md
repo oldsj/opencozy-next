@@ -103,8 +103,8 @@ for six hours, the parents are told.
    everybody to the new one. If it fails, ask again; if it refuses, the family stays where it is. With `lost` it goes on
    although the old one doesn't answer.
 
-- An object that has stopped refuses everything (503 `moved`), and the Worker asks the Directory again. It keeps its data,
-  and `TakeOver` at that one is the way back, also when step 3 stopped halfway.
+- An object that has stopped closes its sockets and refuses everything (503 `moved`), and the Worker asks the Directory
+  again. It keeps its data, and `TakeOver` at that one is the way back, also when step 3 stopped halfway.
 - Before an object does its jobs, it asks the Directory whether the family is still there, and stops if not. So one that
   was lost and wakes up later doesn't back up its old copy, or send anything.
 - Codes that open something once don't come back. If your area has any, add a line in `still_open`.
