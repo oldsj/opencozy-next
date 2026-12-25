@@ -7,11 +7,12 @@
   "send_metrics": false,
   // Without the feature `local`, so nothing in this build can make a household or move its clock.
   "build": { "command": "worker-build --release", "cwd": "crates/worker" },
-  // Cloudflare serves the web app's files by itself, with the headers in web/public/_headers. A path that
-  // isn't a file gets index.html, where the app finds its way. Only these reach the Worker:
+  // Cloudflare serves the web app's files by itself, with the headers in web/public/_headers. The Worker
+  // gets what isn't a file (page.rs), and these without looking for a file first:
   "assets": {
     "directory": "../web/dist",
-    "not_found_handling": "single-page-application",
+    "binding": "ASSETS",
+    "not_found_handling": "none",
     "run_worker_first": ["/api/*", "/signin", "/.well-known/*"]
   },
   // Off until sign-in is set up. Then add the app's address as a custom domain.

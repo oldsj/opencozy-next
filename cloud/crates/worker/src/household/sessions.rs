@@ -88,6 +88,7 @@ fn session(
     let new = New {
         kind,
         adult: Some(adult),
+        device: None,
         scopes: &[],
         children: None,
         name,

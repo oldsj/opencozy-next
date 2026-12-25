@@ -23,7 +23,7 @@ const PREFIXES: [(Kind, &str); 3] = [
     (Kind::Assistant, "oca_"),
 ];
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Shown {
     /// The door of a token.
     Token(String),
@@ -31,7 +31,7 @@ pub enum Shown {
 }
 
 /// A child's device signs each request with a key that never leaves it.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Signed {
     pub device: Uuid,
     /// As sent, because it is part of what was signed.

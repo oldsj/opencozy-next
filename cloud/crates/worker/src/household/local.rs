@@ -31,6 +31,7 @@ pub enum Call {
     Issue {
         kind: Kind,
         adult: Option<Uuid>,
+        device: Option<Uuid>,
         scopes: Vec<String>,
         children: Option<Vec<Uuid>>,
         name: String,
@@ -100,6 +101,7 @@ impl Household {
             Call::Issue {
                 kind,
                 adult,
+                device,
                 scopes,
                 children,
                 name,
@@ -108,6 +110,7 @@ impl Household {
                 let new = New {
                     kind,
                     adult,
+                    device,
                     scopes: &scopes,
                     children: children.as_deref(),
                     name: &name,

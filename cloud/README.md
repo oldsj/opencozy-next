@@ -58,7 +58,11 @@ example. The shared files get one line each, in alphabetical order.
    `test/<area>.test.mjs` for what must hold: money, points, safety, time. `home.pass(seconds)` moves a family's clock.
 
 An operation that is open to everybody (`x-actors: [public]`), such as pairing, has no household yet. It starts in
-`Public` in `front.rs`, which asks the Directory and then a household, with a `Call` of its own.
+`Public` in `front.rs`, which asks the Directory and then a household, with a `Call` of its own. An address outside
+`/api` that isn't a page of the app, such as the link that opens a child's page, gets a line in `answer` in `lib.rs`.
+
+Two things that the wall and a child's page rely on: a 401 means that this credential is over, and nothing else (they
+delete what they have saved), and a command sent again later, also with a child's new session, gets its first answer.
 
 ## Never
 
@@ -75,5 +79,9 @@ An operation that is open to everybody (`x-actors: [public]`), such as pairing, 
 
 - Limits on how often somebody may ask. Needed before the first deploy, at least for `/signin` and pairing.
 - Adding a household, and parents to it. Only tests do it now (`household/local.rs`, `people::add_adult`).
+- Live updates. `openLive` keeps a socket open while the household sleeps: answer the text `ping` with `pong` by the
+  runtime's automatic answer, which wakes nobody, and close the socket when its credential ends.
+- Restoring a backup into a new object. The Worker remembers for a minute which object a door leads to, so the old one
+  can still be asked. It has to refuse from the moment the new one takes over.
 - The import. A household that hasn't started answers 409 `not_started` to all but `/started` and what is in
   `BEFORE_THE_START` (`front.rs`), so the import has to go in there.

@@ -40,7 +40,7 @@ function page() {
   const folder = mkdtempSync(join(tmpdir(), "opencozy-page-"));
   mkdirSync(join(folder, "assets"));
   writeFileSync(join(folder, "index.html"), "<!doctype html><title>A page</title>");
-  writeFileSync(join(folder, "assets", "app.js"), "// a script\n");
+  for (const script of ["assets/app.js", "sw.js"]) writeFileSync(join(folder, script), "// a script\n");
   copyFileSync(`${root}../web/public/_headers`, join(folder, "_headers"));
   return folder;
 }
@@ -74,11 +74,11 @@ export async function start({ config, secrets } = here) {
   };
 
   /** One request, as a browser or a program sends it. A redirect isn't followed. */
-  world.send = async (method, path, { headers, body, key = crypto.randomUUID() } = {}) => {
+  world.send = async (method, path, { headers, body, key = crypto.randomUUID(), patience = 20_000 } = {}) => {
     const answer = await server.fetch(`${SITE}${path}`, {
       method,
       redirect: "manual",
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(patience),
       headers: {
         ...(method !== "GET" && { "Idempotency-Key": key }),
         ...(body !== undefined && { "Content-Type": "application/json" }),
@@ -94,11 +94,11 @@ export async function start({ config, secrets } = here) {
   world.signIn = (signed, { path = "/signin", cookie } = {}) =>
     world.send("GET", path, { headers: { ...(signed && { "Cf-Access-Jwt-Assertion": signed }), ...(cookie && { Cookie: cookie }) } });
 
-  /** Waits for the runtime, which starts again by itself after a crash. */
+  /** Waits for the runtime, which starts again by itself after a crash. What was asked just then may never be answered. */
   world.back = async () => {
     for (const end = Date.now() + 20_000; ; await wait(20)) {
-      const { status } = await world.send("GET", "/api/nothing").catch((error) => {
-        if (!["ECONNRESET", "ECONNREFUSED", "UND_ERR_SOCKET"].includes(error.cause?.code)) throw error;
+      const { status } = await world.send("GET", "/api/nothing", { patience: 1_000 }).catch((error) => {
+        if (error.name !== "TimeoutError" && !["ECONNRESET", "ECONNREFUSED", "UND_ERR_SOCKET"].includes(error.cause?.code)) throw error;
         return {};
       });
       if (status === 404) return;
@@ -153,12 +153,14 @@ async function family(world, { name, adults, children, zone = "America/New_York"
   };
 
   /** Somebody who can call: `as("phone")`, `as("display", { children: [id] })`. */
-  home.as = async (kind, { adult = made.adults[0], children = null, scopes = [], label = "Made up" } = {}) => {
+  home.as = async (kind, { adult = made.adults[0], children = null, device, scopes = [], label = "Made up" } = {}) => {
+    if (kind === "device-web") device ??= (await home.as("device", { children, label })).id;
     const key = kind === "device" ? generateKeyPairSync("ec", { namedCurve: "P-256" }) : undefined;
     const [id, secret] = await local({
       Issue: {
         kind,
         adult: ["adult", "phone", "assistant"].includes(kind) ? adult : null,
+        device: device ?? null,
         children: ["device", "device-web"].includes(kind) ? (children ?? [made.children[0]]) : children,
         scopes,
         name: label,

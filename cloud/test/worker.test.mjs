@@ -58,12 +58,19 @@ test("the web app's files carry what the Worker's own answers carry", async () =
   const api = await world.send("GET", "/api/nothing");
   const safe = [...api.headers].filter(([name]) => /^(content-security-policy|strict-transport|x-|referrer|cross-origin|permissions)/.test(name));
   assert.equal(safe.length, 8);
-  for (const path of ["/", "/assets/app.js", "/manage/chores", "/nothing.js"]) {
+  const { text: page } = await world.send("GET", "/");
+  for (const path of ["/", "/display", "/kid", "/manage/chores", "/assets/app.js", "/sw.js"]) {
     const answer = await world.send("GET", path);
-    assert.equal(answer.status, 200);
+    assert.equal(answer.status, 200, path);
+    assert.equal(answer.text === page, !path.endsWith(".js"), path);
     for (const [name, value] of safe) assert.equal(answer.headers.get(name), value, `${path}: ${name}`);
-    assert.doesNotMatch(answer.headers.get("Cache-Control"), /immutable/);
+    assert.equal(/immutable/.test(answer.headers.get("Cache-Control")), path.startsWith("/assets/"), path);
   }
+  const worker = await world.send("GET", "/sw.js");
+  assert.match(worker.headers.get("Content-Type"), /javascript/);
+  assert.equal(worker.headers.get("Cache-Control"), "no-cache");
+  // Never the page in place of a script that a new version of the app no longer has.
+  for (const path of ["/assets/gone.js", "/gone.js"]) assert.equal((await world.send("GET", path)).status, 404, path);
 });
 
 test("the Worker that would ship is closed, and nobody can make a household in it", async () => {

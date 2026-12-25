@@ -101,7 +101,13 @@ pub fn once(
 }
 
 fn fingerprint(caller: &Caller, asked: &Asked, rule: &Rule) -> String {
-    let all = json!([caller.id, rule.id, asked.path, asked.query, asked.body]);
+    let all = json!([
+        caller.same_as_before(),
+        rule.id,
+        asked.path,
+        asked.query,
+        asked.body
+    ]);
     hash(all.to_string())
 }
 

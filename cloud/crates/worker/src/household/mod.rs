@@ -95,6 +95,8 @@ pub const NOT_READY: &[Operation] = &[
     Operation::DisconnectGoogle,
     Operation::ListGoogleCalendars,
     Operation::FollowGoogleCalendar,
+    Operation::AddHouseCalendar,
+    Operation::ReplaceHouseEvents,
     // credentials
     Operation::ListCredentials,
     Operation::CreateCredential,
@@ -166,6 +168,12 @@ pub const NOT_READY: &[Operation] = &[
     Operation::GetWebFilter,
     Operation::SetWebFilter,
     Operation::GetGamesAllowances,
+    // tiles
+    Operation::ListHomeTiles,
+    Operation::AllowHomeTile,
+    Operation::UpdateHomeTile,
+    Operation::RemoveHomeTile,
+    Operation::ReportHomeTiles,
     // tvs
     Operation::ListTvs,
     Operation::CreateTv,
@@ -187,6 +195,12 @@ pub const NOT_READY: &[Operation] = &[
     Operation::TvAllowances,
     Operation::ReportTvAttempts,
     Operation::ReportTvPower,
+    // views
+    Operation::ListViews,
+    Operation::CreateView,
+    Operation::UpdateView,
+    Operation::RemoveView,
+    Operation::ChooseDisplayView,
 ];
 
 /// Everything that the Worker asks of a household.
@@ -212,7 +226,7 @@ pub enum Call {
 }
 
 /// A request as it came, so that the household can check all of it by itself.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Asked {
     pub method: String,
     /// What comes after `/api`.
@@ -271,8 +285,11 @@ impl DurableObject for Household {
     }
 
     async fn alarm(&self) -> WorkerResult<Response> {
-        jobs::run_due(self).await;
-        Response::empty()
+        // After an error the runtime calls again by itself. Otherwise the next job would wait for somebody
+        // to change something.
+        let done = jobs::run_due(self).await;
+        done.map_err(|_| "the jobs didn't run".into())
+            .and_then(|()| Response::empty())
     }
 }
 

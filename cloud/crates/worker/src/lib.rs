@@ -1,5 +1,5 @@
-//! OpenCozy's Worker. Every request for `/api`, `/signin` and `/.well-known` comes in here;
-//! Cloudflare serves the web app's files by itself.
+//! OpenCozy's Worker. Cloudflare serves the web app's files by itself. Every request for `/api`,
+//! `/signin` and `/.well-known` comes in here, and whatever isn't a file.
 mod access_token;
 mod answer;
 mod crash;
@@ -9,6 +9,7 @@ mod fault;
 mod front;
 mod household;
 mod objects;
+mod page;
 mod runtime;
 mod settings;
 mod signin;
@@ -58,6 +59,11 @@ async fn answer(request: &mut Request, env: &Env) -> Result<Response, Fault> {
     let started = runtime::now_ms();
     let path = request.path();
     let get = request.inner().method() == "GET";
+    if get && page::is_one(&path) && our_host(request, env)? {
+        let response = page::open(request, env).await?;
+        log("page", response.status_code(), started, None);
+        return Ok(response);
+    }
     let mut done = Done::default();
     let (name, response, code) = if path == "/signin" && get && our_host(request, env)? {
         let (response, code) = signin::enter(request, env).await?;

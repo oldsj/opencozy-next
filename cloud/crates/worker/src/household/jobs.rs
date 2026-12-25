@@ -63,10 +63,10 @@ pub fn put(change: &Change, kind: Kind, key: &str, due: Moment) -> Result<(), Fa
 }
 
 /// Every job that is due. Each is put off before it runs, so one that crashes the household is tried
-/// again later and doesn't hold up the others.
-pub async fn run_due(household: &Household) {
+/// again later and doesn't hold up the others. An error means that no alarm may be set for the next one.
+pub async fn run_due(household: &Household) -> Result<(), Fault> {
     for _ in 0..AT_ONCE {
-        let Ok(Some((job, again))) = take(household) else {
+        let Some((job, again)) = take(household)? else {
             break;
         };
         if run(household, job.kind, &job.key).await.is_ok() {
@@ -78,7 +78,7 @@ pub async fn run_due(household: &Household) {
         }
         household.settle().await;
     }
-    let _ = set_alarm(household).await; // it has logged why
+    set_alarm(household).await
 }
 
 fn take(household: &Household) -> Result<Option<(Job, Moment)>, Fault> {

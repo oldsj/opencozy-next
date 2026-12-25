@@ -94,6 +94,15 @@ test("a new sign-in replaces the browser's session, signing out ends it, and it 
   assert.equal((await third.get("/auth/me")).status, 401);
 });
 
+test("a parent's session that has ended doesn't end the wall's in the same browser", async () => {
+  const [adult, wall] = [await maple.as("adult"), await maple.as("display", { scopes: ["today"] })];
+  const cookies = `__Host-session=${adult.secret}; __Host-display=${wall.secret}`;
+  const household = () => world.send("GET", "/api/household", { headers: { Cookie: cookies } });
+  assert.equal((await household()).status, 200); // from now on the Worker remembers the session
+  assert.equal((await adult.send("POST", "/auth/logout")).status, 204);
+  assert.equal((await household()).status, 200);
+});
+
 test("no parent signs in on a child's device", async () => {
   const cookie = "__Host-device=anything";
   refused(await world.signIn(token(OLIVE), { cookie }), "/login?error=kid_device");

@@ -102,7 +102,13 @@ pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<An
             return refuse(409, "not_started", "Your family hasn't moved here yet.");
         }
         asked.shown = shown;
-        return objects::household(env, &leads.store, &household::Call::Ask(asked)).await;
+        let call = household::Call::Ask(asked.clone());
+        let answer: Answer = objects::household(env, &leads.store, &call).await?;
+        // The Worker can still remember a door that has closed. A wall's browser may have a parent's old
+        // session too, and must not hear that the wall itself is out.
+        if answer.status != 401 {
+            return Ok(answer);
+        }
     }
     Err(sign_in_first())
 }

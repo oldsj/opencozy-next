@@ -162,6 +162,13 @@ test("a command counts once, whatever happens in between", async () => {
   await parent.post(`/today/chores/${chore.id}/complete`, {}, { key: "tick" });
   assert.equal((await history()).balance, 5);
 
+  // A child's page has a new session every day. A tick whose answer got lost still counts as sent.
+  const device = (await home.as("device")).id;
+  const tick = async (page) => page.post(`/today/chores/${chore.id}/complete`, { day: home.today() }, { key: "held" });
+  const [first, second] = [await tick(await home.as("device-web", { device })), await tick(await home.as("device-web", { device }))];
+  assert.deepEqual([second.status, second.text, second.headers.get("Idempotent-Replayed")], [first.status, first.text, "true"]);
+  refused(await tick(await home.as("device-web")), 422, "idempotency_key_reused");
+
   // A week later the household forgets the answers by itself.
   const kept = () => home.rows("SELECT json_quote(key) AS json FROM command");
   assert.ok((await kept()).includes(key));
