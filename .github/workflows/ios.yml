@@ -6,13 +6,14 @@ name: iOS
 #
 # Public repository: GitHub-hosted runners only, never self-hosted.
 
-# Every push to main runs it, so a change elsewhere that breaks the app shows at once. A pull
-# request runs it when it touches the app, or the API contract the app's Swift client follows.
+# Only when the app changes: it is built and tested from ios/ alone, so nothing else can change the
+# result. If a test ever reads the contract, add api/** here again.
 on:
   push:
     branches: [main]
+    paths: [ios/**, .github/workflows/ios.yml]
   pull_request:
-    paths: [ios/**, api/**, .github/workflows/ios.yml]
+    paths: [ios/**, .github/workflows/ios.yml]
   workflow_dispatch:
 
 permissions:
