@@ -99,6 +99,11 @@ headers:
     description: Sets or clears the __Host-session cookie
     schema:
       type: string
+  NoStore:
+    description: Always `no-store`
+    schema:
+      type: string
+      const: no-store
 
 parameters:
   IdempotencyKey:

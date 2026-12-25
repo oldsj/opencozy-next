@@ -1,8 +1,8 @@
 import Foundation
 
-// Parent device API (api/src/phones.yaml, inbox.yaml). The phone signs in with a password, a
-// passkey, or the web view's sign-in, and gets an `ocp_` phone session that acts as its adult:
-// the inbox, decisions and its APNs token.
+// Parent device API (api/src/phones.yaml, inbox.yaml). The phone signs in through `/signin`
+// (`PhoneSignIn`) and gets an `ocp_` phone session that acts as its adult: the inbox, decisions, its
+// APNs token and the web view's own session.
 
 /// An inbox id as a path segment: ids are UUIDs, anything else is refused rather
 /// than put in a URL.
@@ -27,23 +27,19 @@ struct HouseholdInfo: Decodable, Equatable, Sendable {
     var name: String
 }
 
-/// `Me`: the adult and their household.
+/// `Me`, as far as the app shows it.
 struct ParentMe: Decodable, Equatable, Sendable {
-    struct Adult: Decodable, Equatable, Sendable {
-        var id: String
-        var name: String
-    }
-    var adult: Adult
     var household: HouseholdInfo
 }
 
-struct SignInRequest: Encodable, Sendable {
-    var email: String
-    var password: String
+/// `POST /api/phone/sessions`.
+struct PhoneSignInRequest: Encodable, Equatable, Sendable {
+    var code: String
+    var verifier: String
     var deviceName: String
 }
 
-/// `PhoneSignedIn`, from every sign-in.
+/// `PhoneSignedIn`.
 struct SignInResponse: Decodable, Sendable {
     var token: String
     var session: ParentSessionInfo
@@ -54,8 +50,6 @@ struct SignInResponse: Decodable, Sendable {
 struct SessionResponse: Decodable, Sendable {
     var session: ParentSessionInfo
     var me: ParentMe
-    /// While in the future, this adult's phones get no alerts (silent updates still arrive).
-    var pushMutedUntil: Date?
 }
 
 /// One thing waiting for an adult (api/src/inbox.yaml `InboxItem`). The native app
@@ -86,6 +80,8 @@ struct InboxItem: Decodable, Equatable, Identifiable, Sendable {
 /// `GET /api/inbox` → `{ items }`, oldest first; every item is pending.
 struct InboxResponse: Decodable, Sendable {
     var items: [InboxItem]
+    /// The old server also counts what the app doesn't list.
+    var pendingCount: Int?
 }
 
 /// `POST /api/inbox/{id}/reject` `{ reason? }`. An empty reason is omitted (the server refuses one).
@@ -151,60 +147,19 @@ struct PushTokenRequest: Encodable, Equatable, Sendable {
 
 struct PushTokenResponse: Decodable {}
 
-/// `POST /api/auth/passkey/options` → the WebAuthn request options we need.
-struct PasskeyOptionsResponse: Decodable, Sendable {
-    struct Options: Decodable, Sendable {
-        /// base64url
-        var challenge: String
-        var rpId: String
-    }
-    var challengeId: String
-    var options: Options
-}
-
-/// WebAuthn `AuthenticationResponseJSON`, every binary value base64url without padding.
-struct AuthenticationResponseJSON: Encodable, Equatable, Sendable {
-    struct Response: Encodable, Equatable, Sendable {
-        var clientDataJSON: String
-        var authenticatorData: String
-        var signature: String
-        var userHandle: String?
-    }
-    struct Extensions: Encodable, Equatable, Sendable {}
-
-    var id: String
-    var rawId: String
-    var type = "public-key"
-    var response: Response
-    var clientExtensionResults = Extensions()
-
-    init(_ assertion: PasskeyAssertion) {
-        id = assertion.credentialId
-        rawId = assertion.credentialId
-        response = Response(clientDataJSON: assertion.clientDataJSON, authenticatorData: assertion.authenticatorData,
-                            signature: assertion.signature, userHandle: assertion.userHandle)
-    }
-}
-
-struct PasskeySessionRequest: Encodable, Equatable, Sendable {
-    var challengeId: String
-    var credential: AuthenticationResponseJSON
-    var deviceName: String
-}
-
-
 protocol ParentAPI: Sendable {
-    func signIn(_ request: SignInRequest) async throws -> SignInResponse
-    func passkeyOptions() async throws -> PasskeyOptionsResponse
-    func signIn(passkey request: PasskeySessionRequest) async throws -> SignInResponse
+    func signIn(_ request: PhoneSignInRequest) async throws -> SignInResponse
     func session() async throws -> SessionResponse
     func signOut() async throws
+    /// The cookie that signs the web view in.
+    func webSession() async throws -> [HTTPCookie]
     func inbox() async throws -> InboxResponse
-    /// `idempotencyKey` makes a retry replay the first answer instead of deciding twice.
-    func approve(id: String, idempotencyKey: String) async throws -> Decision
-    func reject(id: String, _ request: RejectRequest, idempotencyKey: String) async throws -> Decision
+    /// `idempotencyKey` makes a retry replay the first answer instead of deciding twice. `version` is
+    /// the one the notification had; only the old server wants it.
+    func approve(id: String, version: Int?, idempotencyKey: String) async throws -> Decision
+    func reject(id: String, version: Int?, _ request: RejectRequest, idempotencyKey: String) async throws -> Decision
     /// Answers a child's "Ask for more time" (an inbox item of kind `time_request`).
-    func answer(id: String, _ request: TimeAnswerRequest, idempotencyKey: String) async throws -> Decision
+    func answer(id: String, version: Int?, _ request: TimeAnswerRequest, idempotencyKey: String) async throws -> Decision
     func registerPushToken(_ request: PushTokenRequest) async throws
     func unregisterPushToken() async throws
 }
@@ -221,19 +176,9 @@ struct HTTPParentAPI: ParentAPI {
 
     private var http: APITransport { APITransport(baseURL: baseURL, token: token, session: session) }
 
-    func signIn(_ request: SignInRequest) async throws -> SignInResponse {
+    func signIn(_ request: PhoneSignInRequest) async throws -> SignInResponse {
         try await APITransport(baseURL: baseURL, token: nil, session: session)
             .post("phone/sessions", body: request, as: SignInResponse.self)
-    }
-
-    func passkeyOptions() async throws -> PasskeyOptionsResponse {
-        try await APITransport(baseURL: baseURL, token: nil, session: session)
-            .post("auth/passkey/options", body: EmptyRequest(), as: PasskeyOptionsResponse.self)
-    }
-
-    func signIn(passkey request: PasskeySessionRequest) async throws -> SignInResponse {
-        try await APITransport(baseURL: baseURL, token: nil, session: session)
-            .post("phone/sessions/passkey", body: request, as: SignInResponse.self)
     }
 
     func session() async throws -> SessionResponse {
@@ -244,19 +189,25 @@ struct HTTPParentAPI: ParentAPI {
         try await http.delete("phone/session")
     }
 
+    func webSession() async throws -> [HTTPCookie] {
+        let cookies = try await http.cookies("POST", "phone/web-session", body: EmptyRequest()).filter { $0.name == "__Host-session" }
+        guard !cookies.isEmpty else { throw APIError.decoding("no web session") }
+        return cookies
+    }
+
     func inbox() async throws -> InboxResponse {
         try await http.get("inbox", as: InboxResponse.self)
     }
 
-    func approve(id: String, idempotencyKey: String) async throws -> Decision {
+    func approve(id: String, version: Int?, idempotencyKey: String) async throws -> Decision {
         try await http.post("inbox/\(InboxPath.id(id))/approve", body: EmptyRequest(), headers: ["Idempotency-Key": idempotencyKey], as: Decision.self)
     }
 
-    func reject(id: String, _ request: RejectRequest, idempotencyKey: String) async throws -> Decision {
+    func reject(id: String, version: Int?, _ request: RejectRequest, idempotencyKey: String) async throws -> Decision {
         try await http.post("inbox/\(InboxPath.id(id))/reject", body: request, headers: ["Idempotency-Key": idempotencyKey], as: Decision.self)
     }
 
-    func answer(id: String, _ request: TimeAnswerRequest, idempotencyKey: String) async throws -> Decision {
+    func answer(id: String, version: Int?, _ request: TimeAnswerRequest, idempotencyKey: String) async throws -> Decision {
         try await http.post("inbox/\(InboxPath.id(id))/answer", body: request, headers: ["Idempotency-Key": idempotencyKey], as: Decision.self)
     }
 
