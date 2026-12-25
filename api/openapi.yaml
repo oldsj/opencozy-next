@@ -112,6 +112,30 @@ paths:
           $ref: '#/components/responses/Forbidden'
         default:
           $ref: '#/components/responses/Error'
+  /auth/logout-others:
+    post:
+      operationId: logoutOthers
+      summary: Sign out everywhere else
+      description: |
+        Ends all other browser sessions of this adult, and their live connections. This one stays, and so do
+        their phones, which have a list of their own (`GET /phones`).
+      tags:
+        - auth
+      x-actors:
+        - adult
+      x-command: true
+      x-body-limit: 1
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Signed out there (also when there was no other session)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
   /auth/me:
     get:
       operationId: getMe

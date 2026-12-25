@@ -24,7 +24,7 @@ import {
 
 import { Button, ManageNav, ManageShell, Notice, type ManageNavGroup, type ManageNavItem } from '@app/design';
 
-import { $api, errorMessage, meQuery, type Me } from './api/client';
+import { $api, errorMessage, meQuery, useAttempts, type Me } from './api/client';
 import { FamilyZone } from './offline/clock';
 import { TV_REFRESH_MS } from './routes/tv';
 
@@ -130,6 +130,9 @@ function AccountFooter({ me }: { me: Me }) {
       void navigate({ to: '/login' });
     },
   });
+  const others = $api.useMutation('post', '/auth/logout-others');
+  const attempts = useAttempts();
+  const signOutOthers = () => { others.mutate({ params: attempts.params('others') }, { onSettled: attempts.settleIfAnswered('others') }); };
   return (
     <div className="grid gap-2">
       <p className="m-0 flex items-center gap-2 px-3 text-meta text-muted-foreground">
@@ -141,6 +144,14 @@ function AccountFooter({ me }: { me: Me }) {
         <LogOut aria-hidden="true" size={18} />
         {logout.isPending ? 'Signing out…' : 'Sign out'}
       </Button>
+      {others.error && <Notice tone="error">{errorMessage(others.error)}</Notice>}
+      {others.isSuccess ? (
+        <Notice tone="success">Your other browsers are signed out. Phones stay signed in.</Notice>
+      ) : (
+        <Button variant="quiet" disabled={others.isPending} onClick={signOutOthers}>
+          {others.isPending ? 'Signing out…' : 'Sign out everywhere else'}
+        </Button>
+      )}
     </div>
   );
 }
