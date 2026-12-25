@@ -36,7 +36,7 @@ use rules::{
     bank::Bank,
     day::{HoursNow, OpenHours, TimeOfDay, Weekdays},
     rewards::Screen,
-    tv::{OpenFor, Power, Question, Session, Tv, Tvs, Viewer, Watcher, Why},
+    tv::{EARLY_CUT, OpenFor, Power, Question, Session, Tv, Tvs, Viewer, Watcher, Why},
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -853,7 +853,7 @@ impl State {
             let left = self.left(look, child.id);
             let watching = self.watching(child.id).map(|(row, _)| row.id);
             let closed = matches!(hours, Some(HoursNow::Closed { .. }));
-            let can_watch = left > 0 && !closed && watching.is_none();
+            let can_watch = left > EARLY_CUT && !closed && watching.is_none();
             Ok(TvChild {
                 child_id: child.id,
                 name: child.name.clone(),
