@@ -17,9 +17,12 @@
 pub mod bank;
 pub mod chores;
 pub mod day;
+pub mod ics;
+mod ics_zones;
 pub mod ipad;
 pub mod points;
 mod refusal;
+mod repeats;
 pub mod rewards;
 pub mod tv;
 
