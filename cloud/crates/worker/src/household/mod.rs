@@ -22,10 +22,11 @@ pub mod sessions;
 mod today;
 mod tvs;
 mod views;
+mod web_filter;
 mod work;
 
 use crate::{
-    answer::Answer,
+    answer::{Answer, ok},
     door::Shown,
     fault::{Fault, not_found, refuse, refused},
     objects,
@@ -36,7 +37,7 @@ use crate::{
 use api::{
     Found, Invalid, Operation, Parameters,
     access::{Refused, Rule},
-    requests::{DevicesChange, Request as Wanted, TvsRead},
+    requests::{DevicesChange, Request as Wanted, ScreentimeChange, ScreentimeRead, TvsRead},
 };
 use credentials::Caller;
 pub use restore::moved;
@@ -66,6 +67,7 @@ const AREAS: &[Area] = &[
     ("sessions", sessions::STEPS),
     ("tvs", tvs::STEPS),
     ("views", views::STEPS),
+    ("web_filter", web_filter::STEPS),
 ];
 
 /// Answers a GET. One line per tag of the contract.
@@ -82,6 +84,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
         Wanted::PhonesRead(wanted) => sessions::read(look, caller, wanted),
         Wanted::PointsRead(wanted) => points::read(look, caller, wanted),
         Wanted::RewardsRead(wanted) => rewards::read(look, caller, wanted),
+        Wanted::ScreentimeRead(ScreentimeRead::GetWebFilter) => ok(&web_filter::lists(look)?),
         Wanted::TodayRead(wanted) => today::read(look, caller, wanted),
         Wanted::TvsRead(wanted) => tvs::read(look, caller, wanted),
         Wanted::ViewsRead(wanted) => views::read(look, caller, wanted),
@@ -107,6 +110,9 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
         Wanted::PhonesChange(wanted) => sessions::change(change, caller, wanted),
         Wanted::PointsChange(wanted) => points::change(change, caller, wanted),
         Wanted::RewardsChange(wanted) => rewards::change(change, caller, wanted),
+        Wanted::ScreentimeChange(ScreentimeChange::SetWebFilter { body }) => {
+            web_filter::set(change, &body)
+        }
         Wanted::TodayChange(wanted) => today::change(change, caller, wanted),
         Wanted::TvsChange(wanted) => tvs::change(change, caller, wanted),
         Wanted::TvsRead(TvsRead::TvAllowances) => house::allowances(change),
@@ -177,8 +183,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::AskForTime,
     Operation::RecordScreenTimeEvents,
     Operation::ConfirmScreenTimeLocked,
-    Operation::GetWebFilter,
-    Operation::SetWebFilter,
     Operation::GetGamesAllowances,
     // tiles
     Operation::ListHomeTiles,

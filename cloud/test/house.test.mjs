@@ -33,3 +33,16 @@ test("a key for the house does one thing, is shown once, and ends when a parent 
   assert.equal((await parent.send("DELETE", `/credentials/${body.credential.id}`)).status, 204);
   refused(await router.get("/credential"), 401, "unauthorized");
 });
+
+test("blocked websites are tidied, never on both lists, and the house can read them", async () => {
+  const home = await world.family({ name: "Maple House", adults: [["Olive", "sites@example.test"]], children: ["Robin"] });
+  const [parent, router] = [await home.as("adult"), await home.as("service", { scopes: ["games:gate"] })];
+  const save = (gamePortals, games) => parent.send("PUT", "/household/web-filter", { gamePortals, games });
+  const saved = { gamePortals: ["a.example.test", "games.example.test"], games: ["blocks.example.test"] };
+  assert.deepEqual((await save([" Games.Example.test. ", "a.example.test", "games.example.test", ""], ["blocks.example.test"])).body, saved);
+  for (const wrong of ["example", "https://example.test", "a..test", "-a.test", "a_b.test", `${"a".repeat(64)}.test`]) {
+    refused(await save([], [wrong]), 422, "invalid_domain");
+  }
+  refused(await save(["blocks.example.test"], ["BLOCKS.example.test"]), 422, "on_both_lists");
+  assert.deepEqual((await router.get("/household/web-filter")).body, saved, "a refused list changes nothing");
+});
