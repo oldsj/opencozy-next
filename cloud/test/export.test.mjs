@@ -11,6 +11,12 @@ after(() => world.close());
 /** Tables and columns that aren't in the file. Every `id` and `version` is left out: they only hold the rest together. */
 const LEFT_OUT = {
   backup: "how the backups are doing",
+  "calendar.fails": "when it is tried again",
+  "calendar.link": "opens a calendar somewhere else",
+  calendar_added: "a limit on new links, an hour long",
+  "calendar_choice.calendar": "an ID",
+  "calendar_choice.series": "an ID",
+  "calendar_choice.seen": "when it can be forgotten",
   clock: "only for tests",
   code: "a sign-in that is over in two minutes",
   command: "answers to requests, thrown away after a week",

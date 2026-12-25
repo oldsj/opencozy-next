@@ -14,6 +14,7 @@ calendar:
       - name: from
         in: query
         required: true
+        example: '2026-12-24'
         schema:
           type: string
           format: date
@@ -21,6 +22,7 @@ calendar:
         in: query
         required: true
         description: Exclusive
+        example: '2026-12-31'
         schema:
           type: string
           format: date
@@ -145,8 +147,9 @@ calendars:
     description: |
       The link is stored encrypted and never shown back. The first refresh runs within a minute;
       until then the calendar has no `lastSyncAt`. 409 `calendar_exists` when the household
-      already follows that link; 422 `invalid_link`, or `not_configured` when the server has no
-      secret keys (OPENCOZY_SECRET_KEYS); 422 `too_many_calendars` past 50.
+      already follows that link; 422 `invalid_link` for anything but https (webcal counts as https) at a
+      public name on its usual port; 422 `too_many_calendars` past 50; 429 `too_many_requests` when
+      many were added within an hour; 503 `not_set_up` when the server has no key to encrypt with.
     tags: [calendar]
     x-actors: [adult, phone]
     x-command: true
@@ -239,7 +242,7 @@ houseEvents:
 
       Only a calendar added with addHouseCalendar can be written: any other `calendar` is 404
       `unknown_calendar`, the same whether or not it exists. 422 `invalid_span` when `from` is before
-      yesterday, `to` isn't after `from`, or it is more than 42 days; 422 `invalid_event` for an event
+      yesterday, `to` isn't after `from` or is more than 92 days from today, or it is more than 42 days; 422 `invalid_event` for an event
       that doesn't touch the span, ends before it starts, or has the uid and start of another. Send a
       new UUID as the Idempotency-Key each time.
     tags: [calendar]
@@ -335,6 +338,7 @@ calendarSource:
       - name: expectedVersion
         in: query
         required: true
+        example: 1
         schema:
           type: integer
           minimum: 1
@@ -528,7 +532,7 @@ schemas:
         type: string
         minLength: 1
         maxLength: 2048
-        description: https, http or webcal
+        description: https or webcal
       color:
         $ref: children.yaml#/schemas/ProfileColor
       showOnDisplay:

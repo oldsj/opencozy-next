@@ -2107,7 +2107,7 @@ pub struct NewCalendarLink {
     pub name: String,
     #[serde(rename = "showOnDisplay")]
     pub show_on_display: bool,
-    /// https, http or webcal
+    /// https or webcal
     pub url: String,
 }
 
