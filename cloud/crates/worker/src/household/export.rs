@@ -10,7 +10,7 @@ use crate::{
 use serde_json::json;
 
 const ABOUT: &str = "Everything that OpenCozy has about your family. Times are in UTC. Days are your \
-    household's own. Something with `archived` or `removed` was taken off your lists at that time.";
+    household's own. Something with `archived` or `removed` was taken off your lists, at that time if it says one.";
 
 /// A list in the file: its name, and a SELECT that gives each of its rows. The patch leaves out what is
 /// empty.
@@ -58,6 +58,53 @@ const FAMILY: &[List] = &[
         "SELECT json_patch('{}', json_object('key', tile.key, 'label', tile.label, 'kind', tile.kind, 'value', tile.value,
             'at', strftime('%FT%TZ', tile.at, 'unixepoch'))) AS json
          FROM tile ORDER BY tile.rowid",
+    ),
+    (
+        "tvs",
+        "SELECT json_patch('{}', json_object('name', tv.name, 'room', tv.room, 'openHours', json(tv.open_hours),
+            'added', strftime('%FT%TZ', tv.created, 'unixepoch'),
+            'removed', strftime('%FT%TZ', tv.removed, 'unixepoch'))) AS json
+         FROM tv ORDER BY tv.created, tv.rowid",
+    ),
+    (
+        "tvsOpenedByParents",
+        "SELECT json_patch('{}', json_object('at', strftime('%FT%TZ', tv_opening.at, 'unixepoch'), 'action', tv_opening.action,
+            'tvName', tv.name, 'until', strftime('%FT%TZ', tv_opening.until, 'unixepoch'), 'by', adult.name,
+            'viaAssistant', json(iif(tv_opening.assistant, 'true', 'false')))) AS json
+         FROM tv_opening JOIN tv ON tv.id = tv_opening.tv LEFT JOIN adult ON adult.id = tv_opening.adult
+         ORDER BY tv_opening.at, tv_opening.rowid",
+    ),
+    (
+        "tvWatchedByParents",
+        "SELECT json_patch('{}', json_object('tvName', tv.name, 'startedAt', strftime('%FT%TZ', tv_session.started, 'unixepoch'),
+            'endedAt', strftime('%FT%TZ', tv_session.ended, 'unixepoch'), 'endReason', tv_session.why)) AS json
+         FROM tv_session JOIN tv ON tv.id = tv_session.tv
+         WHERE tv_session.child IS NULL ORDER BY tv_session.started, tv_session.rowid",
+    ),
+    (
+        "recipes",
+        "SELECT json_patch('{}', json_object('title', recipe.title, 'servings', recipe.servings,
+            'ingredients', json(recipe.ingredients), 'steps', json(recipe.steps),
+            'archived', json(iif(recipe.archived, 'true', 'null')))) AS json
+         FROM recipe ORDER BY recipe.title COLLATE NOCASE, recipe.rowid",
+    ),
+    (
+        "meals",
+        "SELECT json_patch('{}', json_object('date', meal.date, 'slot', meal.slot, 'title', coalesce(recipe.title, meal.title),
+            'fromRecipe', json(iif(meal.recipe IS NULL, 'null', 'true')), 'note', meal.note)) AS json
+         FROM meal LEFT JOIN recipe ON recipe.id = meal.recipe
+         ORDER BY meal.date, CASE meal.slot WHEN 'breakfast' THEN 1 WHEN 'lunch' THEN 2 ELSE 3 END",
+    ),
+    (
+        "awardRules",
+        "SELECT json_patch('{}', json_object('activityKey', award_rule.activity, 'points', award_rule.points,
+            'dailyLimit', award_rule.daily_limit, 'archived', json(iif(award_rule.archived, 'true', 'null')))) AS json
+         FROM award_rule ORDER BY award_rule.activity, award_rule.rowid",
+    ),
+    (
+        "blockedWebsites",
+        "SELECT json_object('name', blocked_site.name, 'list', iif(blocked_site.portal, 'gamePortals', 'games')) AS json
+         FROM blocked_site ORDER BY blocked_site.portal, blocked_site.name",
     ),
 ];
 
@@ -114,6 +161,47 @@ const CHILD: &[List] = &[
             'secondsLeft', iif(credit.closed, 0, credit.seconds - credit.used))) AS json
          FROM credit LEFT JOIN adult ON adult.id = credit.adult LEFT JOIN redemption ON redemption.id = credit.redemption
          WHERE credit.child = ?1->>'child' ORDER BY credit.created, credit.rowid",
+    ),
+    (
+        "ipadTime",
+        "SELECT json_patch('{}', json_object('startsAt', strftime('%FT%TZ', unlock.starts, 'unixepoch'),
+            'endsAt', strftime('%FT%TZ', unlock.ends, 'unixepoch'))) AS json
+         FROM unlock WHERE unlock.child = ?1->>'child' ORDER BY unlock.starts, unlock.rowid",
+    ),
+    (
+        "timeRequests",
+        "SELECT json_patch('{}', json_object('askedAt', strftime('%FT%TZ', time_request.asked, 'unixepoch'),
+            'state', CASE WHEN time_request.choice IS NULL THEN 'pending' WHEN time_request.choice = 'no' THEN 'declined' ELSE 'approved' END,
+            'choice', time_request.choice, 'decidedAt', strftime('%FT%TZ', time_request.answered, 'unixepoch'),
+            'grantedUntil', strftime('%FT%TZ', time_request.until, 'unixepoch'), 'by', adult.name)) AS json
+         FROM time_request LEFT JOIN adult ON adult.id = time_request.adult
+         WHERE time_request.child = ?1->>'child' ORDER BY time_request.asked, time_request.rowid",
+    ),
+    (
+        "onTheLockedDevice",
+        "SELECT json_patch('{}', json_object('at', strftime('%FT%TZ', lock_event.at, 'unixepoch'), 'kind', lock_event.kind,
+            'device', lock_event.device)) AS json
+         FROM lock_event WHERE lock_event.child = ?1->>'child' ORDER BY lock_event.at, lock_event.rowid",
+    ),
+    (
+        "tvTime",
+        "SELECT json_patch('{}', json_object('tvName', tv.name, 'startedAt', strftime('%FT%TZ', tv_session.started, 'unixepoch'),
+            'endedAt', strftime('%FT%TZ', tv_session.ended, 'unixepoch'), 'endReason', tv_session.why,
+            'secondsUsed', tv_session.charged)) AS json
+         FROM tv_session JOIN tv ON tv.id = tv_session.tv
+         WHERE tv_session.child = ?1->>'child' ORDER BY tv_session.started, tv_session.rowid",
+    ),
+    (
+        "learningAccounts",
+        "SELECT json_patch('{}', json_object('provider', learning_link.provider, 'externalId', learning_link.account,
+            'linkedAt', strftime('%FT%TZ', learning_link.at, 'unixepoch'))) AS json
+         FROM learning_link WHERE learning_link.child = ?1->>'child' ORDER BY learning_link.at, learning_link.rowid",
+    ),
+    (
+        "learningAwards",
+        "SELECT json_patch('{}', json_object('day', learning_award.day, 'activityKey', learning_award.activity,
+            'points', learning_award.points, 'provider', learning_award.provider, 'externalId', learning_award.account)) AS json
+         FROM learning_award WHERE learning_award.child = ?1->>'child' ORDER BY learning_award.day, learning_award.rowid",
     ),
 ];
 
