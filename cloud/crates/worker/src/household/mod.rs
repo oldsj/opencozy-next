@@ -12,6 +12,7 @@ mod keys;
 mod live;
 #[cfg(feature = "local")]
 mod local;
+mod meals;
 mod people;
 mod points;
 mod push;
@@ -59,6 +60,7 @@ const AREAS: &[Area] = &[
     ("jobs", jobs::STEPS),
     #[cfg(feature = "local")]
     ("local", local::STEPS),
+    ("meals", meals::STEPS),
     ("people", people::STEPS),
     ("points", points::STEPS),
     ("push", push::STEPS),
@@ -79,6 +81,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
         Wanted::HouseholdRead(wanted) => people::read_household(look, caller, wanted),
         Wanted::InboxRead(wanted) => inbox::read(look, caller, wanted),
         Wanted::LiveRead(_) => refuse(426, "upgrade_required", "Open this as a WebSocket."),
+        Wanted::MealsRead(wanted) => meals::read(look, caller, wanted),
         Wanted::PhonesRead(wanted) => sessions::read(look, caller, wanted),
         Wanted::PointsRead(wanted) => points::read(look, caller, wanted),
         Wanted::RewardsRead(wanted) => rewards::read(look, caller, wanted),
@@ -104,6 +107,7 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
         Wanted::DisplaysChange(wanted) => displays::change(change, caller, wanted),
         Wanted::HouseholdChange(wanted) => people::change_household(change, caller, wanted),
         Wanted::InboxChange(wanted) => inbox::change(change, caller, wanted),
+        Wanted::MealsChange(wanted) => meals::change(change, caller, wanted),
         Wanted::PhonesChange(wanted) => sessions::change(change, caller, wanted),
         Wanted::PointsChange(wanted) => points::change(change, caller, wanted),
         Wanted::RewardsChange(wanted) => rewards::change(change, caller, wanted),
@@ -153,14 +157,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::AwardLearning,
     // mcp
     Operation::CallMcp,
-    // meals
-    Operation::GetMealWeek,
-    Operation::SetMeal,
-    Operation::ClearMeal,
-    Operation::ListRecipes,
-    Operation::CreateRecipe,
-    Operation::GetRecipe,
-    Operation::UpdateRecipe,
     // phones
     Operation::CreatePhoneWebSession,
     // screentime
