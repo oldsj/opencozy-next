@@ -1,3 +1,6 @@
 # Never pick a crate version less than a week old.
 [registry]
 global-min-publish-age = "7 days"
+
+[alias]
+xtask = "run --quiet --locked --package xtask --"

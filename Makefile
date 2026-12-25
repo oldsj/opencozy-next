@@ -54,12 +54,16 @@ db-down: ## Stop Postgres and delete its data
 	docker compose down -v
 
 .PHONY: gen
-gen: ## Bundle api/src into api/openapi.yaml, then regenerate the TS client
+gen: gen-web ## Bundle api/src into api/openapi.yaml, then regenerate the TS client and the Rust types
+	cd cloud && cargo xtask gen
+
+.PHONY: gen-web
+gen-web:
 	$(PNPM) exec redocly bundle ../api/src/openapi.yaml -o ../api/openapi.yaml
 	$(PNPM) gen
 
 .PHONY: gen-check
-gen-check: gen ## Fail if the bundled contract or the TS client is stale
+gen-check: gen-web ## Fail if the bundled contract or the TS client is stale (`make cloud` checks the Rust)
 	@git diff --exit-code -- api web/src/api || { echo 'Generated code is stale: run make gen and commit'; exit 1; }
 
 .PHONY: gen-check-go
@@ -164,11 +168,12 @@ chart: ## helm lint, kubeconform -strict on every ci/ values file, chart version
 	scripts/check-chart-version.sh $(CHART)
 
 .PHONY: cloud
-cloud: ## The Rust in cloud/ (needs rustup; not in `make ci`, its own workflow runs it): format, clippy, tests, wasm build
+cloud: ## The Rust in cloud/ (needs rustup; not in `make ci`, its own workflow runs it): generated code, format, clippy, tests, wasm build
+	cd cloud && cargo xtask gen --check
 	cd cloud && cargo fmt --all --check
 	cd cloud && cargo clippy --locked --workspace --all-targets -- -D warnings
 	cd cloud && cargo test --locked --workspace
-	cd cloud && cargo build --locked --release --target wasm32-unknown-unknown
+	cd cloud && cargo build --locked --release --workspace --exclude xtask --target wasm32-unknown-unknown
 
 .PHONY: ci
 ci: gen-check lint design test demo security ## What CI runs for the web app, design system and contract

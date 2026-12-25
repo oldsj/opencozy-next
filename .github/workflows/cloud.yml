@@ -1,15 +1,15 @@
 name: Cloud
 
-# Checks the Rust in cloud/ (`make cloud`), only when it changes. It deploys nothing.
+# Checks the Rust in cloud/ (`make cloud`), only when it or the contract changes. It deploys nothing.
 #
 # Public repository: GitHub-hosted runners only, never self-hosted.
 
 on:
   push:
     branches: [main]
-    paths: [cloud/**, .github/workflows/cloud.yml]
+    paths: [cloud/**, api/openapi.yaml, .github/workflows/cloud.yml]
   pull_request:
-    paths: [cloud/**, .github/workflows/cloud.yml]
+    paths: [cloud/**, api/openapi.yaml, .github/workflows/cloud.yml]
   workflow_dispatch:
 
 permissions:
@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   check:
-    name: Format, clippy, tests and wasm build
+    name: Generated code, format, clippy, tests and wasm build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

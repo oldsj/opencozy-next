@@ -15,7 +15,8 @@ web/design/             OpenCozy's design system (@app/design): tokens, componen
 ios/                    iOS app (XcodeGen, Swift): its own README; CI in .github/workflows/ios.yml
 android/                The wall display's WebView shell (Gradle, Java): its own README; CI in .github/workflows/android.yml
 cloud/                  Rust for the Cloudflare version. crates/rules: points and time rules, no I/O;
-                        `make cloud`; CI in .github/workflows/cloud.yml
+                        crates/api: the contract's types, limits and access rules, made by
+                        crates/xtask; `make cloud`; CI in .github/workflows/cloud.yml
 
 The Go server, frozen:
 cmd/app/                main: `app serve` (default), `migrate`, `bootstrap-owner`, `add-adult`, `rekey`, `import`
@@ -46,8 +47,8 @@ tools/go.mod            Pinned Go tools (oapi-codegen, sqlc, golangci-lint, govu
   use fictional data and `example.test`. CI runs on GitHub-hosted runners only; never add
   self-hosted runners.
 
-- **Contract first.** Change `api/src/*.yaml`, then `make gen`. Never edit `api/openapi.yaml` or
-  `web/src/api/schema.gen.ts`.
+- **Contract first.** Change `api/src/*.yaml`, then `make gen`. Never edit `api/openapi.yaml`,
+  `web/src/api/schema.gen.ts` or `cloud/crates/api/src/generated/`.
 - **Go only** (frozen; for a fix that can't wait): never edit `*.gen.go` or `internal/db/dbq/`, and the
   next three rules hold.
 - **SQL only in `internal/db/queries/*.sql`**, through sqlc. Never build SQL from strings. Every
@@ -97,14 +98,14 @@ Example: let adults rename the household.
 
 ```bash
 make setup     # pnpm install + the browser for `make design`
-make gen       # bundle api/src, regenerate the TS client
+make gen       # bundle api/src, regenerate the TS client and the Rust types (needs rustup)
 make fmt       # eslint --fix
 make lint      # tsc, eslint, redocly
 make design    # design system: build previews, check tokens, @dsCard markers, axe
 make test      # vitest
 make demo      # the click-through (web/demo): a made-up family, no server
 make security  # pnpm audit, osv-scanner on the web and Rust lockfiles
-make cloud     # the Rust: format, clippy, tests, wasm build
+make cloud     # the Rust: generated code, format, clippy, tests, wasm build
 make ci        # what CI runs for the web app, design system and contract
 
 make dev-go    # the frozen Go server: Postgres + API with hot reload (:8080) + Vite; the web app can't sign in to it
