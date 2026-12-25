@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, test } from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
 import { house } from "../local/house.mjs";
 import * as apple from "../local/outside/apple.mjs";
 import { anHour } from "../local/things/tvs.mjs";
@@ -33,6 +34,12 @@ async function family() {
   const question = async (tv) => (await parent.get("/inbox")).body.tvs.tvs.find((one) => one.id === tv.id)?.prompt;
   const answer = ({ id }, body) => parent.post(`/tv-prompts/${id}/answer`, { expectedVersion: 1, ...body });
   return { home, parent, robin, wren, den, playroom, credit, at, pass, watch, time, history, question, answer };
+}
+/** Where a parent's phone gets its notifications. */
+async function aPhone(home) {
+  const token = randomBytes(32).toString("hex");
+  await (await home.as("phone")).send("PUT", "/phone/session/push", { token, environment: "production" });
+  return token;
 }
 const refused = (answer, status, code) => assert.deepEqual([answer.status, answer.body.error?.code], [status, code], answer.text);
 /** The clock runs on while a test does something. */
@@ -146,8 +153,7 @@ test("time given or taken back while a TV runs counts what was watched first", a
 
 test("a TV that keeps trying asks the parents, and leaves them alone after a no", async () => {
   const { home, den, at, question, answer } = await family();
-  const phone = randomBytes(32).toString("hex");
-  await (await home.as("phone")).send("PUT", "/phone/session/push", { token: phone, environment: "production" });
+  const phone = await aPhone(home);
   const tries = [];
   for (const wait of [0, 60, 60, 61, 60]) {
     await home.pass(wait);
@@ -164,4 +170,24 @@ test("a TV that keeps trying asks the parents, and leaves them alone after a no"
   assert.equal((await at.power("tv-1", "playing")).asking, true, "somebody has just turned it on");
   assert.equal(await at.tries("tv-1"), "pending");
   assert.deepEqual(await at.online(), {});
+});
+
+test("parents hear once that the house is silent, and once that it is back", async () => {
+  const { home, parent, at, pass } = await family();
+  const phone = await aPhone(home);
+  await at.online();
+  await pass(600);
+  await home.pass(310);
+  const told = async (count) => (await apple.to(phone, count)).map(({ payload }) => payload.aps.alert.title);
+  assert.deepEqual(await told(1), ["Your home has lost touch with OpenCozy"]);
+  await home.pass(HOUR);
+  await pass(60);
+  assert.deepEqual(await told(2), ["Your home has lost touch with OpenCozy", "Your home is back in touch"]);
+
+  // Whoever removes the router's key knows that it is silent.
+  for (const { id } of (await parent.get("/credentials")).body.items) await parent.send("DELETE", `/credentials/${id}`);
+  await home.pass(310);
+  const waiting = () => home.rows("SELECT json_quote(kind) AS json FROM job WHERE kind IN ('watch_house', 'send_push')");
+  for (const end = Date.now() + 10_000; (await waiting()).length > 0; await wait(20)) assert.ok(Date.now() < end, "it still watches");
+  assert.equal((await told(2)).length, 2);
 });

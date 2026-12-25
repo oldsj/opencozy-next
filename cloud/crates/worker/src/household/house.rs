@@ -2,6 +2,8 @@
 //! online, and keeps the others off. It says which ones try anyway, and the smart-home system says when one
 //! is turned on or off. Both know a TV by its key and nothing else.
 use super::{
+    jobs::Kind,
+    push::{self, What},
     tvs::{self, Row, State},
     work::Change,
 };
@@ -14,7 +16,7 @@ use api::types::{
     TvPowerReport, TvPowerResult, TvPromptSource,
 };
 use rules::{
-    Moment,
+    HOUSE_SECONDS, Moment,
     tv::{Power, Tv},
 };
 use serde_json::json;
@@ -22,6 +24,8 @@ use serde_json::json;
 /// The house asks about every five seconds. It is noted this often, so that most questions write nothing.
 /// `rules::tv` counts it as silent after a minute.
 const NOTE_EVERY_S: i64 = 10;
+/// When the parents hear that it is silent. Its last answer has run out by then.
+const LOST_AFTER_S: i64 = HOUSE_SECONDS;
 
 /// How long a TV whose power nobody reports has to keep trying before it counts as turned on.
 const TRIES_S: i64 = 3 * 60;
@@ -43,6 +47,8 @@ pub fn allowances(change: &Change) -> Result<Answer, Fault> {
     let allowed = state.tvs.house_answer(change.now);
     if noted.is_some_and(|at| change.now.at - at < NOTE_EVERY_S) {
         state.tvs.house_asked = noted;
+    } else {
+        in_touch(change)?;
     }
     state.save(change, TvPromptSource::Router)?;
     let mut allowances = Vec::new();
@@ -56,6 +62,51 @@ pub fn allowances(change: &Change) -> Result<Answer, Fault> {
         server_time: change.time()?,
         allowances,
     })
+}
+
+/// The house has asked: `watch` looks after it from now on, and parents who heard that it was silent
+/// hear that it is back.
+fn in_touch(change: &Change) -> Result<(), Fault> {
+    let watched: Option<bool> = change.one(
+        "SELECT 'true' AS json FROM job WHERE kind = 'watch_house'",
+        json!({}),
+    )?;
+    if watched.is_none() {
+        change.later(Kind::WatchHouse, "", change.now.at + LOST_AFTER_S)?;
+    }
+    let told: Vec<bool> = change.returning(
+        "UPDATE house SET told = 0 WHERE told = 1 RETURNING 'true' AS json",
+        json!({}),
+    )?;
+    if told.is_empty() {
+        return Ok(());
+    }
+    push::parents(change, What::HouseBack)
+}
+
+/// A job. While the house asks, it only puts itself off. Once the house is silent it tells the parents and
+/// is done, until the house asks again.
+pub fn watch(change: &Change) -> Result<(), Fault> {
+    let asked: Option<i64> =
+        change.one("SELECT CAST(asked AS TEXT) AS json FROM house", json!({}))?;
+    let Some(asked) = asked else {
+        return Ok(());
+    };
+    let lost = Moment(asked) + LOST_AFTER_S;
+    if change.now.at < lost {
+        return change.later(Kind::WatchHouse, "", lost);
+    }
+    // Without a key it can't ask, and whoever removed that knows.
+    let told: Vec<bool> = change.returning(
+        "UPDATE house SET told = 1 WHERE told = 0 AND EXISTS (
+            SELECT 1 FROM credential, json_each(scopes) WHERE kind = 'service' AND value = 'tv:gate')
+         RETURNING 'true' AS json",
+        json!({}),
+    )?;
+    if told.is_empty() {
+        return Ok(());
+    }
+    push::parents(change, What::HouseSilent)
 }
 
 /// The smart-home system says what a TV does now.
