@@ -178,7 +178,12 @@ final class AppModel {
     func requestAuthorization() async {
         guard !isPreview else { return }
         do {
+            #if targetEnvironment(simulator)
+            // A simulator has no child's Apple Account. As an individual it can be allowed, for a live run.
+            try await AuthorizationCenter.shared.requestAuthorization(for: .individual)
+            #else
             try await AuthorizationCenter.shared.requestAuthorization(for: .child)
+            #endif
             errorMessage = nil
         } catch {
             errorMessage = "Screen Time permission wasn't granted: \(error.localizedDescription)"
