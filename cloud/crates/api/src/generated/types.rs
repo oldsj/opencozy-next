@@ -1447,9 +1447,15 @@ pub struct History {
     pub entries: Vec<HistoryEntry>,
 }
 
+/// Until it is 30 days old it has `at`, and from then on only the `day`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HistoryEntry {
-    pub at: Timestamp,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub at: Option<Timestamp>,
     /// The adult who decided it, by name
     #[serde(
         default,
@@ -1457,6 +1463,13 @@ pub struct HistoryEntry {
         skip_serializing_if = "Option::is_none"
     )]
     pub by: Option<String>,
+    /// The household's day it was on
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub day: Option<Date>,
     /// The device it happened on, by name
     #[serde(
         default,
@@ -1488,6 +1501,7 @@ pub struct HistoryEntry {
         skip_serializing_if = "Option::is_none"
     )]
     pub reverses: Option<Uuid>,
+    /// After a year only general words, and no reason
     pub title: String,
 }
 
@@ -2791,7 +2805,7 @@ pub struct RedemptionChild {
     pub name: String,
 }
 
-/// A redemption as an adult sees it. approved is waiting to be given; fulfilled has been given.
+/// A redemption as an adult sees it. approved is waiting to be given; fulfilled has been given. 30 days after it is over, only the `day` is left of its times.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct RedemptionRow {
@@ -2806,6 +2820,13 @@ pub struct RedemptionRow {
     pub cancelled_at: Option<Timestamp>,
     pub child: RedemptionChild,
     pub cost: i64,
+    /// The household's day of the last of these
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub day: Option<Date>,
     #[serde(
         rename = "fulfilledAt",
         default,
@@ -2824,8 +2845,13 @@ pub struct RedemptionRow {
     /// Points given back (a rejection or a cancellation)
     #[serde(rename = "refundedPoints")]
     pub refunded_points: i64,
-    #[serde(rename = "requestedAt")]
-    pub requested_at: Timestamp,
+    #[serde(
+        rename = "requestedAt",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub requested_at: Option<Timestamp>,
     pub status: RedemptionStatus,
     /// For screen time, which screen
     #[serde(
@@ -2834,6 +2860,7 @@ pub struct RedemptionRow {
         skip_serializing_if = "Option::is_none"
     )]
     pub target: Option<Target>,
+    /// A year after it is over only general words
     pub title: String,
     /// iPad time used so far, rounded up
     #[serde(

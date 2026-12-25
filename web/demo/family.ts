@@ -139,7 +139,7 @@ function todayOf(k: Kid): S['TodayChild'] {
   const items = chores.filter((c) => c.childId === k.id && onToday(c)).map(choreItem);
   if (items.length) groups.push({ id: k.id, kind: 'chores', title: 'Chores', done: items.every((i) => i.state === 'complete'), pending: false, items });
   const all = groups.flatMap((g) => g.items);
-  const earnedToday = ledger.filter((e) => e.childId === k.id && isToday(e.at) && (e.kind === 'earned' || e.kind === 'reversed')).reduce((n, e) => n + e.points, 0);
+  const earnedToday = ledger.filter((e) => e.childId === k.id && e.at !== undefined && isToday(e.at) && (e.kind === 'earned' || e.kind === 'reversed')).reduce((n, e) => n + e.points, 0);
   return { child: { ...face(k), points: balance(k.id), earnedToday, completed: all.filter((i) => i.state !== 'open').length, total: all.length }, groups };
 }
 

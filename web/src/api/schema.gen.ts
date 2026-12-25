@@ -2636,15 +2636,22 @@ export interface components {
             serverTime: string;
             children: components["schemas"]["TodayChild"][];
         };
+        /** @description Until it is 30 days old it has `at`, and from then on only the `day`. */
         HistoryEntry: {
             id: components["schemas"]["Id"];
             /** Format: date-time */
-            at: string;
+            at?: string;
+            /**
+             * Format: date
+             * @description The household's day it was on
+             */
+            day?: string;
             /**
              * @description corrected is a parent putting the points right; one_more_minute is the child asking for one more minute on the locked iPad (no points)
              * @enum {string}
              */
             kind: "earned" | "reversed" | "redeemed" | "refunded" | "corrected" | "one_more_minute";
+            /** @description After a year only general words, and no reason */
             title: string;
             /** @description Signed; negative takes points away */
             points: number;
@@ -2717,19 +2724,25 @@ export interface components {
             name: string;
             color: components["schemas"]["ProfileColor"];
         };
-        /** @description A redemption as an adult sees it. approved is waiting to be given; fulfilled has been given. */
+        /** @description A redemption as an adult sees it. approved is waiting to be given; fulfilled has been given. 30 days after it is over, only the `day` is left of its times. */
         RedemptionRow: {
             id: components["schemas"]["Id"];
             child: components["schemas"]["RedemptionChild"];
+            /** @description A year after it is over only general words */
             title: string;
             cost: number;
             status: components["schemas"]["RedemptionStatus"];
             /** Format: date-time */
-            requestedAt: string;
+            requestedAt?: string;
             /** Format: date-time */
             fulfilledAt?: string;
             /** Format: date-time */
             cancelledAt?: string;
+            /**
+             * Format: date
+             * @description The household's day of the last of these
+             */
+            day?: string;
             /** @description Screen time bought */
             minutes?: number;
             /** @description For screen time, which screen */
