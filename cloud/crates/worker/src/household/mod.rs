@@ -29,6 +29,7 @@ mod restore;
 mod rewards;
 mod screen_time;
 pub mod sessions;
+mod since_switch;
 mod thin;
 mod tiles;
 mod today;
@@ -86,6 +87,7 @@ const AREAS: &[Area] = &[
     ("rewards", rewards::STEPS),
     ("screen_time", screen_time::STEPS),
     ("sessions", sessions::STEPS),
+    ("since_switch", since_switch::STEPS),
     ("thin", thin::STEPS),
     ("tiles", tiles::STEPS),
     ("tvs", tvs::STEPS),

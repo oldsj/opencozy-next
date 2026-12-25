@@ -5,6 +5,7 @@ import { Button, ButtonPrimary, Input, Notice, PageHeader, Panel } from '@app/de
 
 import { $api, errorMessage, useAttempts } from '../api/client';
 import type { components } from '../api/schema.gen';
+import { RouterButtonLink } from '../link';
 import { EditError } from './edit-error';
 import { useReauth } from './reauth';
 
@@ -42,6 +43,7 @@ export function HouseholdPage() {
         </HouseholdForm>
       )}
       <Export />
+      <SinceSwitch />
     </>
   );
 }
@@ -68,6 +70,19 @@ function Export() {
         <Button disabled={file.isFetching} onClick={() => { reauth.first(() => { void download(); }); }}>Download</Button>
       </div>
       {reauth.dialog}
+    </Panel>
+  );
+}
+
+/** Only for a family that had another app before, and might go back to it. */
+function SinceSwitch() {
+  const since = $api.useQuery('get', '/household/since-switch', {}, { retry: false });
+  if (!since.data) return null;
+  return (
+    <Panel className="mt-6 max-w-xl" heading="The app you had before" description="What has changed here since you moved: points, screen time and what was done. You need it only if you go back.">
+      <div>
+        <RouterButtonLink to="/since-switch">See what changed</RouterButtonLink>
+      </div>
     </Panel>
   );
 }

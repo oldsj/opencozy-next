@@ -8,7 +8,7 @@ use super::{
     live::Topic,
     people,
     points::{self, KindName, Note},
-    restore, tvs, web_filter,
+    restore, since_switch, tvs, web_filter,
     work::Change,
 };
 use crate::{
@@ -56,6 +56,7 @@ const FILLED: &[&str] = &[
     "meal",
     "tv",
     "view",
+    "brought",
 ];
 
 #[derive(Deserialize)]
@@ -239,7 +240,7 @@ enum Source {
     LearningAward(Uuid),
 }
 
-#[derive(Deserialize, PartialEq, Eq)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Total {
     child: Uuid,
@@ -803,6 +804,14 @@ impl<'a> Import<'a> {
             wrong[0] += u32::from(there.points != here.points);
             wrong[1] += u32::from(there.ipad != here.ipad);
             wrong[2] += u32::from(there.tv != here.tv);
+            let Total {
+                points, ipad, tv, ..
+            } = *here;
+            since_switch::remember(
+                self.change,
+                here.child,
+                since_switch::Total { points, ipad, tv },
+            )?;
         }
         if twice || !there.is_empty() || unnamed > 0 {
             let words = "no match: its totals aren't for exactly the household's children. Nothing was kept.";

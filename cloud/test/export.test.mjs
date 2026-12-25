@@ -25,6 +25,7 @@ const LEFT_OUT = {
   "credential.public_key": "a device's key",
   "device.silent": "whether parents were told that it is silent",
   door_change: "what the Directory hasn't heard yet",
+  brought: "what each child had at the move: their points and time from before are listed",
   "entry.number": "the order of the list",
   "entry.source": "an ID",
   "entry.undoes": "an ID",
