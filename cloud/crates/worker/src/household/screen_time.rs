@@ -125,7 +125,7 @@ pub fn change(change: &Change, caller: &Caller, wanted: ScreentimeChange) -> Res
     let now = change.now;
     match wanted {
         ScreentimeChange::SpendScreenTime { child_id, body } => {
-            let started = changed(change, Some(caller), child_id, None, |ipad| {
+            let started = changed(change, caller, child_id, |ipad| {
                 Ok(ipad.start(body.minutes * 60, caller.by(), now, ids(change)?)?)
             })?;
             let screen_time = shown(change, child_id)?;
@@ -174,25 +174,23 @@ pub fn change(change: &Change, caller: &Caller, wanted: ScreentimeChange) -> Res
     }
 }
 
-/// Runs `work` on a child's iPad time and stores what it did. `credit` is one that it needs though it may have
-/// nothing left. `caller` is `None` when it is about something else, such as a reward.
+/// Runs `work` on a child's iPad time and stores what it did.
 fn changed<T>(
     change: &Change,
-    caller: Option<&Caller>,
+    caller: &Caller,
     child: Uuid,
-    credit: Option<Uuid>,
     work: impl FnOnce(&mut Ipad) -> Result<T, Fault>,
 ) -> Result<T, Fault> {
     people::live_child(change, child)?;
-    let mut ipad = load(change, child, credit)?;
+    let mut ipad = load(change, child, None)?;
     let done = work(&mut ipad)?;
-    save(change, caller.and_then(|caller| caller.adult), child, &ipad)?;
-    news(change, caller, child)?;
+    save(change, caller.adult, child, &ipad)?;
+    news(change, Some(caller), child)?;
     Ok(done)
 }
 
 /// The same for the bank alone: banking time, or closing this credit. That has to wait while some of its time
-/// may still come back.
+/// may still come back. `caller` is `None` when it comes from another area, such as a reward.
 pub fn with_bank<T>(
     change: &Change,
     caller: Option<&Caller>,
@@ -344,7 +342,7 @@ fn grant(
         return not_ready(); // it comes with the TVs
     }
     let (credit, seconds) = (change.new_id()?, wanted.minutes * 60);
-    let started = changed(change, Some(caller), child, None, |ipad| {
+    let started = changed(change, caller, child, |ipad| {
         if wanted.start_now {
             let started = ipad.give_and_start(credit, seconds, change.now, ids(change)?)?;
             return Ok(Some(started));
@@ -382,7 +380,7 @@ fn end(
         EndScreenTimeBodyScope::Now => (End::Now, EndResultScope::Now),
         EndScreenTimeBodyScope::Queued => (End::Queued, EndResultScope::Queued),
     };
-    let (windows, cut, back, kept) = changed(change, Some(caller), child, None, |ipad| {
+    let (windows, cut, back, kept) = changed(change, caller, child, |ipad| {
         let back = ipad.end_early(what, wanted.refund, now)?.put_back;
         let ending = ipad.windows.iter().filter(|w| w.ending.is_some());
         let unused: Vec<_> = ending.map(|w| w.ends - w.starts.max(now.at)).collect();
@@ -604,7 +602,7 @@ pub fn decide(
         }
     };
     let credit = change.new_id()?;
-    changed(change, Some(caller), child, None, |ipad| {
+    changed(change, caller, child, |ipad| {
         Ok(request.answer(chosen(choice), ipad, credit, change.now, ids(change)?)?)
     })?;
     let yes = choice != TimeChoice::No;

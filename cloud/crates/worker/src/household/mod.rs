@@ -445,6 +445,7 @@ impl Household {
             return commands::once(self, &now, &caller, asked, rule, wanted);
         }
         match (asked.method.as_str(), wanted) {
+            // What a child's device hears here is stored, because it goes by it also without us.
             ("GET", Wanted::ScreentimeRead(wanted)) if caller.kind == Kind::Device => self
                 .change(&now, |work| {
                     screen_time::read_as_device(work, &caller, wanted)
