@@ -15,6 +15,7 @@ mod keys;
 mod live;
 #[cfg(feature = "local")]
 mod local;
+mod operator;
 mod people;
 mod points;
 mod push;
@@ -216,8 +217,10 @@ pub enum Call {
     Claim(String),
     /// The session behind this door ends: `Answer`.
     SignOut(String),
-    /// What only the operator asks, or another object of this family: `Answer`.
-    Operator(restore::Call),
+    /// What only the operator asks: `Answer`.
+    Operator(operator::Call),
+    /// Another object of this family takes this one's place: `Answer`. The operator can't ask it.
+    Rest,
     #[cfg(feature = "local")]
     Local(local::Call),
 }
@@ -265,7 +268,10 @@ impl DurableObject for Household {
             Err(fault) => return objects::answer::<()>(Err(fault)),
         };
         match call {
-            Call::Operator(call) => objects::answer(Ok(restore::answer(self, call).await)),
+            Call::Operator(call) => objects::answer(Ok(operator::answer(self, call).await)),
+            Call::Rest => {
+                objects::answer(Ok(restore::rest(self).await.unwrap_or_else(Answer::from)))
+            }
             #[cfg(feature = "local")]
             Call::Local(call) => objects::answer(self.local(call).await),
             _ if matches!(restore::resting(&self.store), Ok(true)) => objects::gone(),

@@ -56,20 +56,31 @@ export const here = {
 /** Whether the process at the other end was gone. Any answer, also a bad one, is something else. */
 const cutOff = (error) => ["ECONNRESET", "ECONNREFUSED", "UND_ERR_SOCKET"].includes(error?.cause?.code);
 
-/** Starts a Worker that `npm run build` has built. `site` is where a browser finds it. */
-export async function start({ config, secrets, site = SITE } = here) {
+/** Starts a Worker that `npm run build` has built. `site` is where a browser finds it. `beside` are other Workers. */
+export async function start({ config, secrets, site = SITE, beside = [] } = here) {
   const { build: _, ...built } = config;
+  const direct = {
+    name: "direct",
+    main: "local/direct.mjs",
+    compatibility_date: config.compatibility_date,
+    durable_objects: { bindings: config.durable_objects.bindings.map((one) => ({ ...one, script_name: config.name })) },
+  };
   const server = createTestHarness({
     root,
-    workers: [{ config: { ...built, assets: { ...built.assets, directory: page() } }, secrets }],
+    workers: [{ config: { ...built, assets: { ...built.assets, directory: page() } }, secrets }, { config: direct }, ...beside],
   });
   const { url } = await server.listen();
   const world = { server, url, close: () => server.close(), log: () => server.getLogs().map((line) => line.message) };
 
   /** Asks an object itself, past the Worker. Only a program that holds the binding can. */
   world.object = async (binding, name, call) => {
-    const env = await server.getWorker().getEnv(); // a new one after a crash
-    const answer = await env[binding].getByName(name).fetch("https://object/", { method: "POST", body: JSON.stringify(call) });
+    // Not with `getEnv`: its `getByName` stops all of Node until the runtime answers, and the runtime can be
+    // waiting for Node to read its log. Then both wait forever.
+    const answer = await server.getWorker("direct").fetch(`https://direct/${binding}/${encodeURIComponent(name)}`, {
+      method: "POST",
+      body: JSON.stringify(call),
+      signal: AbortSignal.timeout(20_000),
+    });
     if (!answer.ok) throw new Error(`${binding} answered ${answer.status}`);
     return answer.json();
   };
@@ -135,13 +146,13 @@ export async function start({ config, secrets, site = SITE } = here) {
   return world;
 }
 
-/** Does this with all of them, many at a time. */
+/** Does this with all of them, some at a time. With 24 the runtime had 600 connections open, and a Mac lost some. */
 export async function each(all, work) {
   const left = [...all];
   const some = async () => {
     while (left.length > 0) await work(left.shift());
   };
-  await Promise.all(Array.from({ length: 24 }, some));
+  await Promise.all(Array.from({ length: 8 }, some));
 }
 
 const day = (offset, zone) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString("en-CA", { timeZone: zone });
@@ -201,11 +212,12 @@ async function family(world, { name, adults, children, zone = "America/New_York"
 
 const COOKIES = { adult: "__Host-session", display: "__Host-display", "device-web": "__Host-device" };
 
-/** A client that shows the same thing with each request. */
+/** A client that shows the same thing with each request, always from the same network. */
 export function caller(world, { id, kind, secret, key, clock }) {
+  const network = { "CF-Connecting-IP": address() };
   const shows = (method, path, body) => {
-    if (kind === "device") return signature(id, key, method, path, body, { timestamp: clock() });
-    return COOKIES[kind] ? { Cookie: `${COOKIES[kind]}=${secret}` } : { Authorization: `Bearer ${secret}` };
+    if (kind === "device") return { ...network, ...signature(id, key, method, path, body, { timestamp: clock() }) };
+    return { ...network, ...(COOKIES[kind] ? { Cookie: `${COOKIES[kind]}=${secret}` } : { Authorization: `Bearer ${secret}` }) };
   };
   const send = (method, path, body, { headers, ...more } = {}) => {
     const text = body === undefined || typeof body === "string" ? body : JSON.stringify(body);

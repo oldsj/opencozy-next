@@ -98,7 +98,8 @@ impl Household {
                     .once(|change| {
                         let adult =
                             |(name, email): &(String, String)| adults::add(change, name, email);
-                        let child = |name: &String| people::add_child(change, name, None);
+                        let child =
+                            |name: &String| people::add_child(change, change.new_id()?, name, None);
                         Ok(Made {
                             household: id,
                             adults: parents.iter().map(adult).collect::<Result<_, _>>()?,
