@@ -31,6 +31,7 @@ const BEFORE_THE_START: &[Operation] = &[
     Operation::PhoneSignIn,
     Operation::GetPhoneSession,
     Operation::PhoneSignOut,
+    Operation::CreatePhoneWebSession,
     Operation::StartDisplayPairing,
     Operation::ClaimDisplayPairing,
     Operation::CreateDisplay,
