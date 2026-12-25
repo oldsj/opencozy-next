@@ -16,8 +16,8 @@ The OpenCozy server is the source of truth for the unlock window, the device's c
 > answer, whichever is sooner (design §3 rule 6), and re-syncs before then while open. Blocked
 > websites come with the screen-time answer once slice 8b is served. It registers its APNs
 > token at `PUT /api/device/push` and syncs on every push (slice 11).
-> The parent's device is fully on this server's API
-> (`api/src/phones.yaml`, slice 11): it signs in with a password or passkey
+> The parent's device still uses the frozen Go server's sign-in
+> (`internal/api/openapi.yaml`; `api/src/phones.yaml` has the new one): it signs in with a password or passkey
 > (`/api/phone/sessions[/passkey]`), or from the web view's own sign-in
 > (`/api/phone/sessions/web`, so the parent signs in once), keeps an `ocp_` phone session, and
 > registers its APNs token (`PUT /api/phone/session/push`). Notification actions approve, reject

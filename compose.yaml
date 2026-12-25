@@ -1,4 +1,4 @@
-# Development and test database. `make dev` and `make test` start it; data is thrown away with
+# Development and test database. `make dev-go` and `make test-go` start it; data is thrown away with
 # `docker compose down -v`.
 services:
   postgres:

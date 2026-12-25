@@ -23,7 +23,7 @@ func Chain(h http.Handler, mw ...Middleware) http.Handler {
 	return h
 }
 
-// ErrorBody is the JSON shape of every error, matching Error in api/openapi.yaml.
+// ErrorBody is the JSON shape of every error, matching Error in internal/api/openapi.yaml.
 type ErrorBody struct {
 	Error ErrorDetail `json:"error"`
 }

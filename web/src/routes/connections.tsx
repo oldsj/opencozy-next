@@ -114,7 +114,7 @@ export function ConnectionsPage() {
         onError: (error) => {
           // No answer: it may have been created; show the list as it is now.
           if (!isAnswer(error)) void refresh();
-          reauth.ask(error, () => { issue(body); });
+          reauth.ask(error);
         },
       },
     );
@@ -140,7 +140,7 @@ export function ConnectionsPage() {
       <PageHeader
         title="Connections"
         description="Home servers, assistants and learning services. Each has its own key and sees only what you allow."
-        actions={<Button variant="primary" onClick={() => { setAdding(true); }}>Add a service</Button>}
+        actions={<Button variant="primary" onClick={() => { reauth.first(() => { setAdding(true); }); }}>Add a service</Button>}
       />
       {list.length ? (
         <Section title="Connected" count={list.length}>
@@ -254,7 +254,7 @@ export function ConnectionsPage() {
               ))}
             </List>
           )}
-          {create.error && !reauth.needsPassword(create.error) && <Notice tone="error">{errorMessage(create.error)}</Notice>}
+          {create.error && !reauth.needsSignIn(create.error) && <Notice tone="error">{errorMessage(create.error)}</Notice>}
         </form>
       </Sheet>
 

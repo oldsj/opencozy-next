@@ -1,3 +1,5 @@
+// NOT RUNNING. These specs drove the Go server with passwords; they wait here to be ported to the
+// server in cloud/ (sso, signin, reauth and imported only fit the old sign-in, and go).
 import { randomBytes } from 'node:crypto';
 
 import { defineConfig, devices } from '@playwright/test';
@@ -13,8 +15,7 @@ const secretKeys = `e2e:${randomBytes(32).toString('base64')}`;
 
 export default defineConfig({
   testDir: 'e2e',
-  // Runs only on an imported database (playwright.imported.config.ts).
-  testIgnore: 'imported.spec.ts',
+  testIgnore: '**',
   globalSetup: './e2e/global-setup.ts',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,

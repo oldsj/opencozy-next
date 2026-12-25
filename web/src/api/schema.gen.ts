@@ -4,23 +4,6 @@
  */
 
 export interface paths {
-    "/auth/login": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Sign in with email and password */
-        post: operations["login"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/auth/logout": {
         parameters: {
             query?: never;
@@ -50,222 +33,6 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Enter the password again, for operations that need a recent sign-in */
-        post: operations["confirmSignIn"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/methods": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** How adults can sign in here, for the sign-in page */
-        get: operations["getSignInMethods"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/oidc/start": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Start signing in with the single sign-on provider */
-        post: operations["startOidcSignIn"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/callback/oidc": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Where the provider sends the browser back; redirects to the app
-         * @description Registered at the provider as `<PUBLIC_ORIGIN>/api/auth/callback/oidc`, the old app's path.
-         *     Every outcome is a 303: to `/` with a new session, or to `/login?error=<code>`.
-         */
-        get: operations["oidcCallback"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/oidc/link": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Your single sign-on link, if you have one */
-        get: operations["getOidcLink"];
-        put?: never;
-        post?: never;
-        /**
-         * Unlink your single sign-on account
-         * @description Signing in with the provider stops working for you until you use it again, when it links
-         *     afresh by your verified email. Your password and passkeys keep working.
-         */
-        delete: operations["unlinkOidc"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/passkey/options": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Start signing in with a passkey */
-        post: operations["passkeySignInOptions"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/passkey": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Sign in with a passkey */
-        post: operations["passkeySignIn"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/passkey/confirm/options": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Start confirming this sign-in with one of your passkeys */
-        post: operations["passkeyConfirmOptions"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/passkey/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Confirm this sign-in with a passkey, for operations that need a recent sign-in */
-        post: operations["passkeyConfirm"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/passkeys": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Your passkeys */
-        get: operations["listPasskeys"];
-        put?: never;
-        /** Add a passkey */
-        post: operations["addPasskey"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/passkeys/options": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Start adding a passkey */
-        post: operations["passkeyRegistrationOptions"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/passkeys/{passkeyId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                passkeyId: components["schemas"]["Id"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Remove a passkey; it stops working at once */
-        delete: operations["removePasskey"];
         options?: never;
         head?: never;
         patch?: never;
@@ -660,54 +427,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Sign a parent phone in with an email and password
-         * @description The token is in this response only. Every failure is the same 401.
+         * Sign a parent phone in with the code from /signin
+         * @description The code came to the app as `opencozy://signin?code=…`. It works once, for two minutes, and
+         *     only with the `verifier` whose SHA-256 (base64url, no padding) was the `challenge` in
+         *     `/signin?for=app&challenge=…`. A wrong, used or late code, or the wrong verifier, is the same
+         *     401. The token is in this response only.
          */
         post: operations["phoneSignIn"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/phone/sessions/passkey": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Sign a parent phone in with a passkey
-         * @description Start with `POST /auth/passkey/options`, then send the authenticator's response here with
-         *     the phone's name. The token is in this response only.
-         */
-        post: operations["phoneSignInWithPasskey"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/phone/sessions/web": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Sign a parent phone in from the web sign-in in its app
-         * @description The iOS app sends its web view's session cookie natively, after the parent signs in there,
-         *     so they sign in once. Needs a recent sign-in. The token is in this response only. A request
-         *     from a web page (`Sec-Fetch-Site` other than `none`) is refused with 403 `use_the_app`, so
-         *     page script can't read a phone token.
-         */
-        post: operations["phoneSignInFromWeb"];
         delete?: never;
         options?: never;
         head?: never;
@@ -838,7 +564,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Mark today's chore done; it waits for an adult's approval */
+        /**
+         * Mark a chore done; it waits for an adult's approval
+         * @description `day` is the day it was done. Today and the two days before count; any other day, or a day the
+         *     chore wasn't on, is 409 `not_today`.
+         */
         post: operations["completeChore"];
         delete?: never;
         options?: never;
@@ -855,7 +585,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Tick a step of today's routine; the last one sends the routine for approval */
+        /**
+         * Tick a step of a routine; the last one sends the routine for approval
+         * @description `day` is the day it was done. Today and the two days before count; any other day, or a day the
+         *     routine wasn't on, is 409 `not_today`.
+         */
         post: operations["checkRoutineStep"];
         delete?: never;
         options?: never;
@@ -2187,11 +1921,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        Credentials: {
-            /** Format: email */
-            email: string;
-            password: string;
-        };
         ErrorDetail: {
             /**
              * @description Stable, machine-readable, snake_case
@@ -2225,66 +1954,12 @@ export interface components {
                 name: string;
             };
             household: components["schemas"]["Household"];
-        };
-        OidcProvider: {
-            name: string;
-        };
-        SignInMethods: {
-            /** @description Passkeys are set up on this server (WEBAUTHN_RP_ID) */
-            passkeys: boolean;
             /**
-             * @description The passkeys' relying party ID (WEBAUTHN_RP_ID), when passkeys are set up. It is public
-             *     anyway (every ceremony carries it); a deploy check compares it with the site's host,
-             *     since passkeys made for another name can't sign in here.
+             * Format: date-time
+             * @description When the adult last came through `/signin` in this session (for a phone, when it signed
+             *     in). Operations with `x-recent-auth` need it to be at most 10 minutes ago.
              */
-            passkeyRpId?: string;
-            /** @description The origins passkeys may be used from (WEBAUTHN_ORIGINS), when passkeys are set up */
-            passkeyOrigins?: string[];
-            /** @description The single sign-on provider's button name ("Sign in with <name>"), or null when it isn't set up */
-            oidc: components["schemas"]["OidcProvider"] | null;
-        };
-        OidcLink: {
-            /** @description The email the provider confirmed when the link was made */
-            email: string;
-            /** Format: date-time */
-            linkedAt: string;
-            /** Format: date-time */
-            lastUsedAt?: string;
-        };
-        PasskeyOptions: {
-            challengeId: components["schemas"]["Id"];
-            /** @description PublicKeyCredentialCreationOptionsJSON or PublicKeyCredentialRequestOptionsJSON */
-            options: {
-                [key: string]: unknown;
-            };
-        };
-        PasskeyResponse: {
-            challengeId: components["schemas"]["Id"];
-            /** @description PublicKeyCredential.toJSON() */
-            credential: {
-                [key: string]: unknown;
-            };
-        };
-        Passkey: {
-            id: components["schemas"]["Id"];
-            name: string;
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: date-time */
-            lastUsedAt?: string;
-            /** @description Synced to a password manager or cloud keychain, so it survives losing the device. */
-            backedUp: boolean;
-        };
-        Passkeys: {
-            passkeys: components["schemas"]["Passkey"][];
-        };
-        NewPasskey: {
-            challengeId: components["schemas"]["Id"];
-            name: string;
-            /** @description PublicKeyCredential.toJSON() */
-            credential: {
-                [key: string]: unknown;
-            };
+            signedInAt: string;
         };
         /** @enum {string} */
         ProfileColor: "rose" | "sage" | "sky" | "butter" | "lilac" | "peach" | "teal" | "sand";
@@ -3379,8 +3054,8 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description The request does not match the contract */
-        BadRequest: {
+        /** @description This caller may not do this, including any cross-origin unsafe request */
+        Forbidden: {
             headers: {
                 [name: string]: unknown;
             };
@@ -3397,6 +3072,15 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description The request does not match the contract */
+        BadRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description The request body is over the operation's limit */
         TooLarge: {
             headers: {
@@ -3406,26 +3090,8 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Rate limited; retry after the Retry-After header */
-        TooManyRequests: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["Error"];
-            };
-        };
-        /** @description This caller may not do this, including any cross-origin unsafe request */
-        Forbidden: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["Error"];
-            };
-        };
-        /** @description No such resource for this caller */
-        NotFound: {
+        /** @description This Idempotency-Key was already used for a different request */
+        UnprocessableEntity: {
             headers: {
                 [name: string]: unknown;
             };
@@ -3442,8 +3108,17 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description This Idempotency-Key was already used for a different request */
-        UnprocessableEntity: {
+        /** @description No such resource for this caller */
+        NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Rate limited; retry after the Retry-After header */
+        TooManyRequests: {
             headers: {
                 [name: string]: unknown;
             };
@@ -3482,7 +3157,7 @@ export interface components {
     parameters: {
         /**
          * @description Required on every state change. A retry with the same key, from the same caller with the
-         *     same body, gets the first answer (for 30 days) instead of doing it again.
+         *     same body, gets the first answer (for 7 days) instead of doing it again.
          */
         IdempotencyKey: string;
         ItemId: components["schemas"]["Id"];
@@ -3490,62 +3165,32 @@ export interface components {
         ConnectionId: components["schemas"]["Id"];
         TvId: components["schemas"]["Id"];
     };
-    requestBodies: never;
+    requestBodies: {
+        ForDay: {
+            content: {
+                /**
+                 * @example {
+                 *       "day": "2026-12-24"
+                 *     }
+                 */
+                "application/json": {
+                    /**
+                     * Format: date
+                     * @description The household's date it was done on. Optional for now; today when left out.
+                     */
+                    day?: string;
+                };
+            };
+        };
+    };
     headers: {
         /** @description Sets or clears the __Host-session cookie */
         SetSession: string;
-        /** @description Sets the __Host-oidc cookie that binds the sign-in to this browser (10 minutes; the callback clears it) */
-        SetSignIn: string;
     };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    login: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "email": "adult@example.test",
-                 *       "password": "a long enough password"
-                 *     }
-                 */
-                "application/json": components["schemas"]["Credentials"];
-            };
-        };
-        responses: {
-            /** @description Signed in */
-            200: {
-                headers: {
-                    "Set-Cookie": components["headers"]["SetSession"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Me"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            /** @description A child's device (`kid_device`, the request carries a device cookie); sign in elsewhere */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            413: components["responses"]["TooLarge"];
-            429: components["responses"]["TooManyRequests"];
-            default: components["responses"]["Error"];
-        };
-    };
     logout: {
         parameters: {
             query?: never;
@@ -3590,418 +3235,6 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    confirmSignIn: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "password": "a long enough password"
-                 *     }
-                 */
-                "application/json": {
-                    password: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Confirmed */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            429: components["responses"]["TooManyRequests"];
-            default: components["responses"]["Error"];
-        };
-    };
-    getSignInMethods: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The sign-in methods */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SignInMethods"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    startOidcSignIn: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Send the browser to `url` */
-            200: {
-                headers: {
-                    "Set-Cookie": components["headers"]["SetSignIn"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** Format: uri */
-                        url: string;
-                    };
-                };
-            };
-            404: components["responses"]["NotFound"];
-            /** @description A child's device (`kid_device`, the request carries a device cookie); sign in elsewhere */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            429: components["responses"]["TooManyRequests"];
-            /** @description The provider can't be reached (`oidc_unavailable`) */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    oidcCallback: {
-        parameters: {
-            query?: {
-                code?: string;
-                state?: string;
-                iss?: string;
-                error?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                "__Host-oidc"?: string;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Back to the app */
-            303: {
-                headers: {
-                    Location?: string;
-                    "Set-Cookie": components["headers"]["SetSession"];
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    getOidcLink: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The link, or null when there is none */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        link: components["schemas"]["OidcLink"] | null;
-                    };
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            default: components["responses"]["Error"];
-        };
-    };
-    unlinkOidc: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Unlinked */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            default: components["responses"]["Error"];
-        };
-    };
-    passkeySignInOptions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Options for navigator.credentials.get */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PasskeyOptions"];
-                };
-            };
-            404: components["responses"]["NotFound"];
-            429: components["responses"]["TooManyRequests"];
-            default: components["responses"]["Error"];
-        };
-    };
-    passkeySignIn: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "challengeId": "0195f2d4-0000-7000-8000-000000000000",
-                 *       "credential": {}
-                 *     }
-                 */
-                "application/json": components["schemas"]["PasskeyResponse"];
-            };
-        };
-        responses: {
-            /** @description Signed in */
-            200: {
-                headers: {
-                    "Set-Cookie": components["headers"]["SetSession"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Me"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            /** @description A child's device (`kid_device`, the request carries a device cookie); sign in elsewhere */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            413: components["responses"]["TooLarge"];
-            429: components["responses"]["TooManyRequests"];
-            default: components["responses"]["Error"];
-        };
-    };
-    passkeyConfirmOptions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Options for navigator.credentials.get */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PasskeyOptions"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            default: components["responses"]["Error"];
-        };
-    };
-    passkeyConfirm: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "challengeId": "0195f2d4-0000-7000-8000-000000000000",
-                 *       "credential": {}
-                 *     }
-                 */
-                "application/json": components["schemas"]["PasskeyResponse"];
-            };
-        };
-        responses: {
-            /** @description Confirmed */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            413: components["responses"]["TooLarge"];
-            429: components["responses"]["TooManyRequests"];
-            default: components["responses"]["Error"];
-        };
-    };
-    listPasskeys: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Your passkeys, oldest first */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Passkeys"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            default: components["responses"]["Error"];
-        };
-    };
-    addPasskey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "challengeId": "0195f2d4-0000-7000-8000-000000000000",
-                 *       "name": "Laptop",
-                 *       "credential": {}
-                 *     }
-                 */
-                "application/json": components["schemas"]["NewPasskey"];
-            };
-        };
-        responses: {
-            /** @description Added */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Passkey"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            409: components["responses"]["Conflict"];
-            413: components["responses"]["TooLarge"];
-            422: components["responses"]["UnprocessableEntity"];
-            default: components["responses"]["Error"];
-        };
-    };
-    passkeyRegistrationOptions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Options for navigator.credentials.create */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PasskeyOptions"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            default: components["responses"]["Error"];
-        };
-    };
-    removePasskey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                passkeyId: components["schemas"]["Id"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Removed */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            default: components["responses"]["Error"];
-        };
-    };
     getHousehold: {
         parameters: {
             query?: never;
@@ -4031,7 +3264,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4116,7 +3349,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4187,7 +3420,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4262,7 +3495,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4330,7 +3563,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4497,7 +3730,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4543,7 +3776,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4596,7 +3829,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4640,7 +3873,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4681,7 +3914,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4712,7 +3945,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4873,7 +4106,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4914,7 +4147,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -4946,15 +4179,16 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "email": "alex@example.test",
-                 *       "password": "correct horse battery staple",
+                 *       "code": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                 *       "verifier": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
                  *       "deviceName": "Alex's iPhone"
                  *     }
                  */
                 "application/json": {
-                    /** Format: email */
-                    email: string;
-                    password: string;
+                    /** @description The one-time code from the redirect */
+                    code: string;
+                    /** @description The text behind the challenge, 32 random bytes in base64url, made by the app for this sign-in */
+                    verifier: string;
                     deviceName: components["schemas"]["PhoneName"];
                 };
             };
@@ -4973,85 +4207,6 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             413: components["responses"]["TooLarge"];
             429: components["responses"]["TooManyRequests"];
-            default: components["responses"]["Error"];
-        };
-    };
-    phoneSignInWithPasskey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "challengeId": "0195f2d4-0000-7000-8000-000000000000",
-                 *       "credential": {},
-                 *       "deviceName": "Alex's iPhone"
-                 *     }
-                 */
-                "application/json": {
-                    challengeId: components["schemas"]["Id"];
-                    /** @description PublicKeyCredential.toJSON() */
-                    credential: {
-                        [key: string]: unknown;
-                    };
-                    deviceName: components["schemas"]["PhoneName"];
-                };
-            };
-        };
-        responses: {
-            /** @description Signed in */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PhoneSignedIn"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            413: components["responses"]["TooLarge"];
-            429: components["responses"]["TooManyRequests"];
-            default: components["responses"]["Error"];
-        };
-    };
-    phoneSignInFromWeb: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "deviceName": "Alex's iPhone"
-                 *     }
-                 */
-                "application/json": {
-                    deviceName: components["schemas"]["PhoneName"];
-                };
-            };
-        };
-        responses: {
-            /** @description Signed in */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PhoneSignedIn"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            413: components["responses"]["TooLarge"];
             default: components["responses"]["Error"];
         };
     };
@@ -5105,7 +4260,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5146,7 +4301,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5221,7 +4376,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5267,7 +4422,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5320,7 +4475,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5329,7 +4484,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: components["requestBodies"]["ForDay"];
         responses: {
             /** @description Done, waiting for approval */
             200: {
@@ -5340,10 +4495,12 @@ export interface operations {
                     "application/json": components["schemas"]["TodayItem"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
             422: components["responses"]["UnprocessableEntity"];
             default: components["responses"]["Error"];
         };
@@ -5354,7 +4511,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5364,7 +4521,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: components["requestBodies"]["ForDay"];
         responses: {
             /** @description Ticked */
             200: {
@@ -5375,10 +4532,12 @@ export interface operations {
                     "application/json": components["schemas"]["TodayGroup"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
             422: components["responses"]["UnprocessableEntity"];
             default: components["responses"]["Error"];
         };
@@ -5414,7 +4573,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5483,7 +4642,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5526,7 +4685,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5584,7 +4743,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5614,7 +4773,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5689,7 +4848,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5743,7 +4902,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5821,7 +4980,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5861,7 +5020,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5907,7 +5066,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -5984,7 +5143,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6030,7 +5189,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6081,7 +5240,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6134,7 +5293,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6178,7 +5337,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6233,7 +5392,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6282,7 +5441,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6360,7 +5519,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6458,7 +5617,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6508,7 +5667,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6565,7 +5724,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6617,7 +5776,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6664,7 +5823,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6730,7 +5889,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6817,7 +5976,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6867,7 +6026,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -6928,7 +6087,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7004,7 +6163,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7113,7 +6272,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7183,7 +6342,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7231,7 +6390,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7264,7 +6423,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7312,7 +6471,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7397,7 +6556,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7457,7 +6616,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7533,7 +6692,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7585,7 +6744,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7666,7 +6825,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7718,7 +6877,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7748,7 +6907,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7848,7 +7007,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7950,7 +7109,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -7994,7 +7153,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8037,7 +7196,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8073,7 +7232,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8136,7 +7295,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8167,7 +7326,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8213,7 +7372,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8246,7 +7405,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8279,7 +7438,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8320,7 +7479,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8400,7 +7559,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8444,7 +7603,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8520,7 +7679,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
@@ -8566,7 +7725,7 @@ export interface operations {
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
-                 *     same body, gets the first answer (for 30 days) instead of doing it again.
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
                  */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };

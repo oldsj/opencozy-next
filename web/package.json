@@ -15,7 +15,6 @@
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test": "vitest run",
-    "e2e": "playwright test",
     "build:demo": "tsc -b && vite build --config demo/vite.config.ts",
     "build:design": "vite build --config design/vite.config.ts",
     "check:design": "node design/scripts/check.ts"

@@ -1,7 +1,10 @@
 # opencozy-next
 
-A rewrite of OpenCozy, a self-hosted family dashboard, in Go and React. Work in progress: it does
-not replace the current app yet. Plans are in [docs/rewrite](docs/rewrite).
+A rewrite of OpenCozy, a family dashboard, in React and Rust on Cloudflare. Work in progress: it does
+not replace the current app yet. The plan is [docs/cloudflare-plan.md](docs/cloudflare-plan.md).
+
+**The Go server described below is frozen.** It never ran for anyone and stays as the reference for
+behavior until the Rust server in `cloud/` replaces it. The web app no longer signs in to it.
 
 ## Stack
 
@@ -10,7 +13,7 @@ not replace the current app yet. Plans are in [docs/rewrite](docs/rewrite).
 | API | Go 1.27, `net/http` ServeMux, `log/slog`, OpenAPI 3.1 contract with [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen) strict server and request validation |
 | Data | PostgreSQL 18, pgx v5, [sqlc](https://sqlc.dev), [goose](https://github.com/pressly/goose) migrations (embedded, run at start under an advisory lock) |
 | Web | React 19, TypeScript 6 (strict), Vite 8, TanStack Query and Router, Tailwind 4, [openapi-fetch](https://openapi-ts.dev) client generated from the same contract, pnpm |
-| Tests | Go unit + integration tests against real Postgres (`-race`), Vitest, one Playwright e2e of the whole flow against the production binary |
+| Tests | Go unit + integration tests against real Postgres (`-race`), Vitest |
 | Ship | One static binary embedding the SPA; distroless image for amd64 and arm64; Helm chart on `oci://ghcr.io/oldsj/charts` |
 | Updates | Renovate, plus `renovate.json` |
 
@@ -32,11 +35,13 @@ Needs Go, Node 26 with pnpm, Docker, and for `make chart` Helm and kubeconform.
 
 ```bash
 make setup   # once
-make dev     # Postgres in Docker, Go API with hot reload on :8080, Vite on http://localhost:5173
-make ci      # everything CI runs
+make demo    # the web app with a made-up family and no server, in web/demo/dist
+make ci      # what CI runs for the web app, design system and contract
+make dev-go  # Postgres in Docker, Go API with hot reload on :8080, Vite on http://localhost:5173
+make ci-go   # what CI runs when the Go server's files change
 ```
 
-`make dev` copies `.env.example` to `.env` (local database). Create the first adult with
+`make dev-go` copies `.env.example` to `.env` (local database). Create the first adult with
 `go run ./cmd/app bootstrap-owner -household … -time-zone … -email … -name …` (password on stdin).
 
 ## Deploy
