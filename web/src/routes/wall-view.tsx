@@ -2,9 +2,11 @@ import { Fragment, type ReactNode } from 'react';
 
 import { DashboardGrid, DashboardItem, EmptyState } from '@app/design';
 
-import type { DisplayScope } from '../api/client';
+import type { Child, DisplayScope } from '../api/client';
 import type { components } from '../api/schema.gen';
+import { DisplayCalendar } from './display-calendar';
 import { DisplayHome } from './display-home';
+import { DisplayMeals } from './display-meals';
 import { DisplayTvs } from './display-tv';
 
 export type ViewCard = components['schemas']['ViewCard'];
@@ -22,9 +24,20 @@ export const cardKinds = Object.keys(cardLabels) as CardKind[];
 
 // The wall display's Today tab: the view a parent chose for it, or the standard wall, which is the
 // people board (`children`) and then every card this display may show. `session` is undefined until the
-// first answer, so that no other card shows first, and null when there was none.
-export function WallView({ session, children }: { session: components['schemas']['DisplaySession'] | null | undefined; children: ReactNode }) {
-  const show: Record<CardKind, ReactNode> = { today: children, tvs: <DisplayTvs />, calendar: null, meals: null, home: <DisplayHome /> };
+// first answer, so that no other card shows first, and null when there was none. `at`: the household's
+// time, by the server's clock.
+export function WallView({
+  session,
+  at,
+  kids = [],
+  children,
+}: {
+  session: components['schemas']['DisplaySession'] | null | undefined;
+  at: number;
+  kids?: readonly Pick<Child, 'id' | 'name' | 'color'>[] | undefined;
+  children: ReactNode;
+}) {
+  const show: Record<CardKind, ReactNode> = { today: children, tvs: <DisplayTvs />, calendar: <DisplayCalendar at={at} kids={kids} />, meals: <DisplayMeals at={at} />, home: <DisplayHome /> };
   if (session === undefined) return null;
   if (!session?.cards) {
     return cardKinds.map((kind) => (kind === 'today' || session?.scopes.includes(cardLabels[kind].scope)) && <Fragment key={kind}>{show[kind]}</Fragment>);

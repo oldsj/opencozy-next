@@ -10,11 +10,12 @@ import { List, ListRow, PageHeader, ProfileAvatar, Button } from '@app/design';
 import { storage } from '../src/offline/saved';
 import { createAppRouter } from '../src/router';
 import { browser } from '../src/signin';
-import { demoFetch, setOffline } from './api';
+import { demoFetch, DemoSocket, setOffline } from './api';
 import './demo.css';
 import { household, kids, setDeviceChild } from './family';
 
 globalThis.fetch = demoFetch;
+globalThis.WebSocket = DemoSocket as unknown as typeof WebSocket;
 // Signing in always works, and comes straight back.
 browser.go = (url) => { history.push(new URL(url, window.location.origin).searchParams.get('next') ?? '/'); };
 

@@ -7,7 +7,7 @@ import { Button, ChoiceGroup, Notice, PageHeader, PointsBadge, pointsLabel, Rewa
 import { client, errorMessage, useAttempts, type Today } from '../api/client';
 import { screenTimeChanged } from '../api/native';
 import type { components } from '../api/schema.gen';
-import { useOffline } from '../offline/on-device';
+import { useOffline, usePoll } from '../offline/on-device';
 import { keep } from '../offline/saved';
 
 type Reward = components['schemas']['Reward'];
@@ -38,7 +38,7 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
       if (!data) throw new Error('Rewards could not be loaded.');
       return data.rewards;
     },
-    refetchInterval: 60_000,
+    refetchInterval: usePoll(60_000),
     ...keep,
   });
 

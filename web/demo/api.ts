@@ -77,3 +77,19 @@ export async function demoFetch(input: RequestInfo | URL, init?: RequestInit): P
   const { status, body } = answer(req.method, new URL(req.url), text ? JSON.parse(text) : undefined);
   return body === undefined ? new Response(null, { status }) : Response.json(body, { status });
 }
+
+/** Takes the place of the wall's live updates: with every pong, "something may have changed". */
+export class DemoSocket {
+  onopen: (() => void) | null = null;
+  onmessage: ((message: { data: string }) => void) | null = null;
+  constructor() {
+    setTimeout(() => this.onopen?.());
+  }
+  send() {
+    if (offline) return;
+    for (const data of ['pong', '{"topic":"resync"}']) setTimeout(() => this.onmessage?.({ data }));
+  }
+  close() {
+    this.onopen = this.onmessage = null;
+  }
+}
