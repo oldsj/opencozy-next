@@ -5,7 +5,8 @@ use super::{
     credentials::{self, Caller, New},
     jobs,
     live::Topic,
-    people, push,
+    people,
+    push::{self, What},
     work::{Change, Look, timestamp},
 };
 use crate::{
@@ -25,6 +26,7 @@ use api::{
 };
 use base64ct::{Base64, Base64UrlUnpadded, Encoding};
 use qrcodegen::{QrCode, QrCodeEcc};
+use rules::Moment;
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -36,7 +38,10 @@ const LINK_S: i64 = 60;
 /// How many links a device gets in that time.
 const LINKS: i64 = 10;
 /// How long the page then works. The app gets a new link when it ends.
-pub const PAGE_S: i64 = 24 * 60 * 60;
+pub const PAGE_S: i64 = DAY_S;
+/// A device asks every few minutes while it is on and online. After this long, parents hear that it doesn't.
+const SILENT_S: i64 = 3 * DAY_S;
+const DAY_S: i64 = 24 * 60 * 60;
 /// What a locked device shows until a parent writes something else.
 const LOCKED: &str = "Earn time on the chore board, then spend your points in OpenCozy.";
 
@@ -66,6 +71,9 @@ pub const STEPS: &[&str] = &["
     CREATE INDEX link_device ON link (device);
 
     CREATE TABLE lock_message (one INTEGER PRIMARY KEY CHECK (one = 1), words TEXT NOT NULL) STRICT;
+", "
+    -- Parents were told that it is silent, and it isn't back.
+    ALTER TABLE device ADD COLUMN silent INTEGER NOT NULL DEFAULT 0 CHECK (silent IN (0, 1));
 "];
 
 pub fn read(look: &Look, caller: &Caller, wanted: DevicesRead) -> Result<Answer, Fault> {
@@ -241,7 +249,46 @@ pub fn add(change: &Change, id: Uuid, platform: Platform) -> Result<(), Fault> {
     change.run(
         "INSERT INTO device (id, platform) VALUES (?1->>'id', ?1->>'platform')",
         json!({"id": id, "platform": platform}),
-    )
+    )?;
+    listen_for(change, id, change.now.at + SILENT_S)
+}
+
+fn listen_for(change: &Change, id: Uuid, next: Moment) -> Result<(), Fault> {
+    change.later(jobs::Kind::DeviceSilent, &id.to_string(), next)
+}
+
+/// The job: parents are told once that a device is silent, and again only after it came back.
+pub fn silent(change: &Change, id: &str) -> Result<(), Fault> {
+    #[derive(Deserialize)]
+    struct Heard {
+        id: Uuid,
+        last: i64,
+        told: bool,
+        /// Without a child it is refused, so its silence says nothing.
+        has_child: bool,
+    }
+    let heard: Option<Heard> = change.one(
+        "SELECT json_object('id', device.id, 'last', coalesce(credential.used, credential.created),
+            'told', json(iif(silent, 'true', 'false')), 'has_child', json(iif(child.id IS NULL, 'false', 'true'))) AS json
+         FROM device JOIN credential ON credential.id = device.id
+            LEFT JOIN child ON child.id = children ->> '$[0]' AND archived IS NULL
+         WHERE device.id = ?1->>'id'",
+        json!({"id": id}),
+    )?;
+    let Some(heard) = heard else {
+        return Ok(()); // it was removed
+    };
+    let due = Moment(heard.last) + SILENT_S;
+    let silent = due <= change.now.at;
+    if silent && heard.has_child && !heard.told {
+        push::parents(change, What::DeviceSilent(heard.id))?;
+    }
+    change.run(
+        "UPDATE device SET silent = ?1->>'silent' WHERE id = ?1->>'id'",
+        json!({"id": heard.id, "silent": i64::from(silent && (heard.has_child || heard.told))}),
+    )?;
+    let next = if silent { change.now.at + DAY_S } else { due };
+    listen_for(change, heard.id, next)
 }
 
 /// Renames a device, or gives it to another child. The page that shows the child before ends.
