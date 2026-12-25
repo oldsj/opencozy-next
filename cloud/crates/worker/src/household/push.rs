@@ -234,10 +234,10 @@ impl Message {
             None => json!({"content-available": 1}),
         };
         if let Some(What::Asked(item) | What::Answered(item)) = self.what {
-            let waiting = inbox::waiting(&look)?;
+            let waiting = inbox::asked(&look)?;
             // It may have been tried before, and answered since. Then it must not come back.
             if words.is_some() {
-                if waiting.iter().all(|one| one.id != item) {
+                if !waiting.contains(&item) {
                     return Ok(None);
                 }
                 let aps = must(aps.as_object_mut())?;

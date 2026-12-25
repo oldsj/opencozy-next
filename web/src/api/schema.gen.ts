@@ -1938,7 +1938,7 @@ export interface paths {
         };
         /**
          * Every TV with its state, and each child's TV time
-         * @description Each TV with its MACs, Home Assistant entity, power, open hours, whether it is open, its running session and its "Who's watching?" prompt; and each live child's TV time, as offered in "Turn on for…" and the prompt.
+         * @description Each TV with its key, power, open hours, whether it is open, its running session and its "Who's watching?" prompt; and each live child's TV time, as offered in "Turn on for…" and the prompt.
          */
         get: operations["listTvs"];
         put?: never;
@@ -1959,7 +1959,7 @@ export interface paths {
         };
         /**
          * The TVs as a wall display shows them
-         * @description Names and state only, never MACs or entities. Parents sessions show no countdown.
+         * @description Names and state only, never keys. Parents sessions show no countdown.
          */
         get: operations["displayTvs"];
         put?: never;
@@ -2057,13 +2057,13 @@ export interface paths {
         get?: never;
         /**
          * Edit a TV
-         * @description Replaces the name, room, MACs, Home Assistant entity and open hours. A new or cleared entity forgets the TV's power. Open hours that are open now end its session at once.
+         * @description Replaces the name, room and open hours. Open hours that are open now end its session at once.
          */
         put: operations["updateTv"];
         post?: never;
         /**
          * Remove a TV
-         * @description Ends its session, withdraws its prompt and forgets its MACs, so the router stops listing it at once.
+         * @description Ends its session and withdraws its prompt, and the house isn't told to let it online any more.
          */
         delete: operations["removeTv"];
         options?: never;
@@ -2082,7 +2082,7 @@ export interface paths {
         put?: never;
         /**
          * Turn a TV on for parents or a child
-         * @description Replaces the TV's running session and answers its prompt. A child's session spends their TV time, needs time left and their allowed hours, and ends when either runs out.
+         * @description Replaces the TV's running session and answers its prompt. A child's session spends their TV time, needs time left and their allowed hours, and ends when either runs out. It can't start while the house is out of touch (409 `house_silent`: no question for a minute), because then nothing would turn the TV on. If the house goes silent later, the session ends when its last answer has run out, and the rest of the time stays banked.
          */
         post: operations["startTvSession"];
         delete?: never;
@@ -2239,8 +2239,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Which TV MACs may be online, and for how long (the router)
-         * @description Every MAC of a TV with a running session or that is open, with the seconds it may stay online: at most 300, so a router that loses the server closes TVs within five minutes. A session's MACs drop out a minute before it ends (streaming apps keep playing from their buffer). Poll every few seconds.
+         * Which TVs may be online, and for how long (the house)
+         * @description Every TV with a running session or that is open, by its key, with the seconds it may stay online: at most 300. A TV that isn't in the answer may not be online. A session's TV drops out a minute before it ends (streaming apps keep playing from their buffer). Ask every few seconds: after a minute without a question a child's TV time can't start.
          */
         get: operations["tvAllowances"];
         put?: never;
@@ -2261,8 +2261,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Blocked TVs trying to go online (the router)
-         * @description The router reports MACs it blocked, at most once a minute each. OpenCozy decides whether that is a TV turning on worth asking about: a TV whose Home Assistant entity has reported asks only while it says on; one without asks once it has kept trying for three minutes. After "Not now" or a session ending it stays quiet for 30 minutes unless Home Assistant sees it turn on again. Each MAC's result: requested (a prompt was raised), pending (already asking), open (on or open), suppressed, or unknown (no TV lists it). Send a new UUID as the Idempotency-Key each time.
+         * Blocked TVs trying to go online (the house)
+         * @description The TVs that the house kept offline while they tried, at most once a minute each. OpenCozy decides whether that is a TV turning on worth asking about: a TV whose power is reported asks only while it is on; any other asks once it has kept trying for three minutes. After "Not now" or a session ending it stays quiet for 30 minutes unless it is reported turning on again. Each TV's result: requested (a prompt was raised), pending (already asking), open (on or open), suppressed, or unknown (no TV has that key). Send a new UUID as the Idempotency-Key each time.
          */
         post: operations["reportTvAttempts"];
         delete?: never;
@@ -2281,8 +2281,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * A TV's power, from Home Assistant
-         * @description Send the media_player's state and, when known, its last_changed. Turning on with nobody watching asks "Who's watching?"; off ends its session and withdraws its prompt; an open TV stays open either way. idle or paused unchanged for 15 minutes is unknown, not off. unavailable and unknown change nothing. Repeating a state changes nothing, so retries are safe; send a new UUID as the Idempotency-Key each time.
+         * A TV's power, from the smart-home system
+         * @description Send the state of Home Assistant's media_player and, when known, its last_changed. Turning on with nobody watching asks "Who's watching?"; off ends its session and withdraws its prompt; an open TV stays open either way. idle or paused unchanged for 15 minutes is unknown, not off. unavailable and unknown change nothing. Repeating a state changes nothing, so retries are safe; send a new UUID as the Idempotency-Key each time.
          */
         post: operations["reportTvPower"];
         delete?: never;
@@ -2753,6 +2753,8 @@ export interface components {
             submittedAt: string;
             minutesRequested?: number;
         };
+        /** @description The name that the house uses for it too */
+        HouseKey: string;
         /** @enum {string} */
         TvPower: "on" | "off" | "unknown";
         /** @description HH:MM, household time */
@@ -2769,8 +2771,8 @@ export interface components {
             id: components["schemas"]["Id"];
             name: string;
             room: string | null;
-            macs: string[];
-            haEntityId: string | null;
+            /** @description Made with the TV, never changed, and never used again for another one. The house calls the TV by it */
+            key: components["schemas"]["HouseKey"];
             power: components["schemas"]["TvPower"];
             /** Format: date-time */
             powerChangedAt: string | null;
@@ -2798,7 +2800,7 @@ export interface components {
             /** Format: date-time */
             endedAt: string | null;
             /** @enum {string|null} */
-            endReason: "tv_off" | "time_up" | "parent_ended" | "done" | "open_hours" | "parent_override" | null;
+            endReason: "tv_off" | "time_up" | "parent_ended" | "done" | "open_hours" | "parent_override" | "house_silent" | null;
             /**
              * Format: date-time
              * @description A running session's end at the latest (parents, the 4-hour safety cap)
@@ -2841,7 +2843,7 @@ export interface components {
         TvChild: {
             childId: components["schemas"]["Id"];
             name: string;
-            color: string;
+            color: components["schemas"]["ProfileColor"];
             tvSecondsRemaining: number;
             watchingTvId: components["schemas"]["Id"] | null;
             /** @description The child's allowed hours now; null with no rule */
@@ -3247,8 +3249,6 @@ export interface components {
          * @enum {string}
          */
         CalendarErrorCode: "timeout" | "not_found" | "access_denied" | "too_large" | "invalid_calendar" | "too_many_events" | "rate_limited" | "token_expired" | "house_silent";
-        /** @description The name that a parent and whatever sends it from the house agreed on */
-        HouseKey: string;
         CalendarSource: {
             id: components["schemas"]["Id"];
             name: string;
@@ -3475,15 +3475,9 @@ export interface components {
         };
         TvName: string;
         Room: string | null;
-        /** @description Lower case, colons (any case and dashes are accepted and normalized) */
-        Mac: string;
-        Macs: components["schemas"]["Mac"][];
-        EntityId: string;
         NewTv: {
             name: components["schemas"]["TvName"];
             room?: components["schemas"]["Room"];
-            macs: components["schemas"]["Macs"];
-            haEntityId?: components["schemas"]["EntityId"] | null;
             openHours?: components["schemas"]["OpenHours"] | null;
         };
         /** @description Who is watching; a parents session has no countdown */
@@ -3560,8 +3554,6 @@ export interface components {
         TvEdit: {
             name: components["schemas"]["TvName"];
             room: components["schemas"]["Room"];
-            macs: components["schemas"]["Macs"];
-            haEntityId: components["schemas"]["EntityId"] | null;
             openHours: components["schemas"]["OpenHours"] | null;
             expectedVersion: components["schemas"]["Version"];
         };
@@ -3597,7 +3589,7 @@ export interface components {
             tvId: components["schemas"]["Id"];
         };
         TvAllowance: {
-            mac: string;
+            key: components["schemas"]["HouseKey"];
             secondsRemaining: number;
         };
         TvAllowances: {
@@ -3606,7 +3598,7 @@ export interface components {
             allowances: components["schemas"]["TvAllowance"][];
         };
         TvAttempt: {
-            mac: components["schemas"]["Mac"];
+            key: components["schemas"]["HouseKey"];
             /** Format: date-time */
             lastSeenAt: string;
         };
@@ -3614,7 +3606,7 @@ export interface components {
             attempts: components["schemas"]["TvAttempt"][];
         };
         TvAttemptResult: {
-            mac: string;
+            key: components["schemas"]["HouseKey"];
             /** @enum {string} */
             state: "requested" | "pending" | "open" | "suppressed" | "unknown";
         };
@@ -3624,7 +3616,7 @@ export interface components {
             results: components["schemas"]["TvAttemptResult"][];
         };
         TvPowerReport: {
-            entityId: components["schemas"]["EntityId"];
+            key: components["schemas"]["HouseKey"];
             /** @description The media_player state (on, playing, buffering, idle, paused, off, standby, unavailable, …) */
             state: string;
             /** Format: date-time */
@@ -3737,7 +3729,7 @@ export interface components {
                 "application/json": components["schemas"]["OpenedTvs"];
             };
         };
-        /** @description tv_open (it's open, nobody needs to turn it on), child_unavailable, already_watching (another TV), no_tv_time, or outside_hours */
+        /** @description tv_open (it's open, nobody needs to turn it on), already_watching (another TV), no_tv_time, outside_hours, or house_silent (the TVs can't be reached right now) */
         StartConflict: {
             headers: {
                 [name: string]: unknown;
@@ -8510,10 +8502,6 @@ export interface operations {
                  * @example {
                  *       "name": "Den TV",
                  *       "room": "Den",
-                 *       "macs": [
-                 *         "02:00:5e:10:00:01"
-                 *       ],
-                 *       "haEntityId": "media_player.den_tv",
                  *       "openHours": null
                  *     }
                  */
@@ -8533,7 +8521,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description mac_taken, entity_taken or too_many_tvs (50 at most) */
+            /** @description too_many_tvs (50 at most) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8741,10 +8729,6 @@ export interface operations {
                  * @example {
                  *       "name": "Den TV",
                  *       "room": "Den",
-                 *       "macs": [
-                 *         "02:00:5e:10:00:01"
-                 *       ],
-                 *       "haEntityId": null,
                  *       "openHours": {
                  *         "start": "21:00",
                  *         "end": "07:00"
@@ -8769,7 +8753,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description version_conflict, mac_taken or entity_taken */
+            /** @description version_conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9013,7 +8997,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description already_answered, prompt_withdrawn (the TV turned off or opened), version_conflict, tv_removed, or a reason the session can't start (as for startTvSession) */
+            /** @description already_answered (or the TV was turned off, opened or removed), version_conflict, or a reason the session can't start (as for startTvSession) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9161,7 +9145,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The allowances, by MAC */
+            /** @description The allowances, by key */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9195,7 +9179,7 @@ export interface operations {
                  * @example {
                  *       "attempts": [
                  *         {
-                 *           "mac": "02:00:5e:10:00:01",
+                 *           "key": "tv-1",
                  *           "lastSeenAt": "2026-11-21T16:12:00Z"
                  *         }
                  *       ]
@@ -9205,7 +9189,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description What OpenCozy made of each MAC */
+            /** @description What OpenCozy made of each */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9240,7 +9224,7 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "entityId": "media_player.den_tv",
+                 *       "key": "tv-1",
                  *       "state": "playing"
                  *     }
                  */
@@ -9260,7 +9244,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description unknown_entity (no TV has that entity) */
+            /** @description unknown_tv (no TV has that key) */
             404: {
                 headers: {
                     [name: string]: unknown;
