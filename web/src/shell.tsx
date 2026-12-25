@@ -25,6 +25,7 @@ import {
 import { Button, ManageNav, ManageShell, Notice, type ManageNavGroup, type ManageNavItem } from '@app/design';
 
 import { $api, errorMessage, meQuery, type Me } from './api/client';
+import { FamilyZone } from './offline/clock';
 import { TV_REFRESH_MS } from './routes/tv';
 
 type Item = Omit<ManageNavItem, 'current'> & {
@@ -110,7 +111,9 @@ export function AdultShell({ me }: { me: Me }) {
         />
       }
     >
-      <Outlet />
+      <FamilyZone value={me.household.timeZone}>
+        <Outlet />
+      </FamilyZone>
     </ManageShell>
   );
 }

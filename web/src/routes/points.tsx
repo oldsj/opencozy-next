@@ -5,6 +5,7 @@ import { Button, ConfirmDialog, List, ListRow, Notice, PageHeader, PointsBadge, 
 import type { TagTone } from '@app/design';
 
 import { $api, errorMessage, idempotencyKey, type HistoryEntry } from '../api/client';
+import { useFamilyTime } from '../offline/clock';
 
 const kindTags: Record<HistoryEntry['kind'], { label: string; tone: TagTone }> = {
   earned: { label: 'Earned', tone: 'positive' },
@@ -15,7 +16,7 @@ const kindTags: Record<HistoryEntry['kind'], { label: string; tone: TagTone }> =
   one_more_minute: { label: 'iPad', tone: 'neutral' },
 };
 
-const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const when = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' } as const;
 
 function signed(points: number): string {
   return points > 0 ? `+${String(points)}` : `−${String(Math.abs(points))}`;
@@ -24,6 +25,7 @@ function signed(points: number): string {
 // Manage: one child's points, newest first. Earned points can be taken back; the reversal is
 // its own entry and the original stays, marked reversed.
 export function PointsPage({ childId }: { childId: string }) {
+  const time = useFamilyTime(when);
   const queryClient = useQueryClient();
   const path = { params: { path: { childId } } };
   const child = $api.useQuery('get', '/children/{childId}', path);
@@ -53,7 +55,7 @@ export function PointsPage({ childId }: { childId: string }) {
             {history.data.entries.map((entry) => {
               const undone = entry.reversedBy !== undefined;
               const tag = kindTags[entry.kind];
-              const at = when.format(new Date(entry.at));
+              const at = time(entry.at);
               // A shield event moves no points; it says where it happened instead.
               const points = entry.kind === 'one_more_minute' ? null : pointsLabel(entry.points, signed(entry.points));
               const meta = [points, at, entry.by === undefined ? null : `by ${entry.by}`, entry.device === undefined ? null : `on ${entry.device}`, entry.reason ?? null]
