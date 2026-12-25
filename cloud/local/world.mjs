@@ -182,7 +182,7 @@ async function family(world, { name, adults, children, zone = "America/New_York"
   home.everything = async () => {
     const all = {};
     const names = await home.rows("SELECT json_quote(name) AS json FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\'");
-    for (const name of names.filter((name) => !["sqlite_sequence", "nonce", "command", "job"].includes(name))) {
+    for (const name of names.filter((name) => !["sqlite_sequence", "nonce", "command", "job", "wall_network"].includes(name))) {
       const columns = await home.rows(`SELECT json_quote(name) AS json FROM pragma_table_info('${name}')`);
       all[name] = await home.rows(`SELECT json_array(${columns.filter((column) => column !== "used").join(", ")}) AS json FROM ${name}`);
     }
