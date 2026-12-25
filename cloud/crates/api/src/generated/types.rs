@@ -402,6 +402,21 @@ pub struct ChildTv {
 pub struct Chore {
     #[serde(rename = "childId")]
     pub child_id: Uuid,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub date: Option<Date>,
+    /// There when it has a date
+    #[serde(
+        rename = "dateState",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub date_state: Option<DateState>,
+    /// Empty when it has a date; every day is all seven
     pub days: Vec<i64>,
     pub id: Uuid,
     pub points: i64,
@@ -427,6 +442,12 @@ impl Limits for Chore {
 pub struct ChoreEdit {
     #[serde(rename = "childId")]
     pub child_id: Uuid,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub date: Option<Date>,
     pub days: Vec<i64>,
     #[serde(rename = "expectedVersion")]
     pub expected_version: i64,
@@ -688,6 +709,20 @@ pub enum CreditSource {
     Grant,
     #[serde(rename = "time_request")]
     TimeRequest,
+}
+
+/// How a chore with a date is going. `missed` is an open one after its date. It stays missed, though a
+/// tick for that day still counts for two days (completeChore).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DateState {
+    #[serde(rename = "open")]
+    Open,
+    #[serde(rename = "pending")]
+    Pending,
+    #[serde(rename = "complete")]
+    Complete,
+    #[serde(rename = "missed")]
+    Missed,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1707,6 +1742,12 @@ impl Limits for NewCalendarLink {
 pub struct NewChore {
     #[serde(rename = "childId")]
     pub child_id: Uuid,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub date: Option<Date>,
     #[serde(
         default,
         deserialize_with = "there",

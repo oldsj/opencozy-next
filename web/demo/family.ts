@@ -22,6 +22,7 @@ const minute = 60_000;
 const day = 24 * 60 * minute;
 const iso = (at = Date.now()) => new Date(at).toISOString();
 const parent = 'Sam';
+const localDate = (d: Date) => `${String(d.getFullYear())}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export const household: S['Household'] = {
   id: id(),
@@ -72,6 +73,8 @@ let chores = [
   feedCat, chore('abby', 'Water the plants', 5), chore('abby', 'Empty the dishwasher', 8),
   shoes, chore('ezra', 'Take out the recycling', 6), chore('ezra', 'Vacuum the living room', 10),
   table, chore('noor', 'Put the toys away', 3),
+  { ...chore('ezra', 'Rake the leaves', 12), days: [], date: localDate(new Date()) },
+  { ...chore('abby', 'Return the library books', 5), days: [], date: localDate(new Date(Date.now() - day)) },
 ];
 
 const occurrences = new Map<string, Occurrence>([
@@ -111,7 +114,7 @@ wait(noor, 'routine', 'Morning', { points: 2, definition: noorMorning.id, submit
 wait(abby, 'completion', 'Feed the cat', { points: 4, definition: feedCat.id, submittedAt: iso(Date.now() - 12 * minute) });
 
 const isToday = (at: string) => new Date(at).toDateString() === new Date().toDateString();
-const onToday = (d: { days: number[] }) => d.days.includes(new Date().getDay());
+const onToday = (d: { days: number[]; date?: string }) => (d.date ? d.date === localDate(new Date()) : d.days.includes(new Date().getDay()));
 
 function choreItem(c: S['Chore']): S['TodayItem'] {
   const o = occurrences.get(c.id);
@@ -300,7 +303,6 @@ const recipes: S['Recipe'][] = [
   { id: id(), title: 'Pancakes', servings: 3, archived: false, version: 1, ingredients: ['2 cups flour', '2 eggs', '1½ cups milk'], steps: ['Whisk everything.', 'Fry in a little butter.'] },
 ];
 const dinners = ['Tomato soup', 'Tacos', 'Pasta with peas', 'Chicken and rice', 'Pizza', 'Leftovers', 'Pancakes'];
-const localDate = (d: Date) => `${String(d.getFullYear())}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function mealWeek(week: string | undefined): S['MealWeek'] {
   const start = week ? new Date(`${week}T00:00`) : new Date();
   start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
@@ -370,18 +372,24 @@ on('patch', '/children/{childId}', ({ path, body }) => {
   return ok(publicKid(k));
 });
 
-on('get', '/chores', () => ok(chores));
+const seen = (c: S['Chore']): S['Chore'] => {
+  if (!c.date) return c;
+  const state = occurrences.get(c.id)?.state ?? 'open';
+  return { ...c, dateState: state === 'open' && c.date < localDate(new Date()) ? 'missed' : state };
+};
+on('get', '/chores', () => ok(chores.map(seen)));
 on('post', '/chores', ({ body }) => {
-  const c = { ...chore(kidOf(body.childId).id, body.title.trim(), body.points), days: daysOf(body.days) };
+  const c = { ...chore(kidOf(body.childId).id, body.title.trim(), body.points), days: body.date ? [] : daysOf(body.days), ...(body.date ? { date: body.date } : {}) };
   chores = [...chores, c];
-  return created(c);
+  return created(seen(c));
 });
 on('put', '/chores/{choreId}', ({ path, body: { expectedVersion, ...body } }) => {
   const c = must(chores.find((x) => x.id === path.choreId));
   if (c.version !== expectedVersion) return stale('chore');
-  const next = { ...c, ...body, days: daysOf(body.days), version: c.version + 1 };
+  if (body.date !== c.date) occurrences.delete(c.id); // another date asks for it again
+  const next: S['Chore'] = { id: c.id, ...body, days: body.date ? [] : daysOf(body.days), version: c.version + 1 };
   chores = chores.map((x) => (x.id === c.id ? next : x));
-  return ok(next);
+  return ok(seen(next));
 });
 on('delete', '/chores/{choreId}', ({ path }) => {
   chores = chores.filter((c) => c.id !== path.choreId);

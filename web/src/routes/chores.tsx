@@ -2,11 +2,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ClipboardCheck, Users } from 'lucide-react';
 import { useState, type ReactNode, type SyntheticEvent } from 'react';
 
-import { Button, ButtonPrimary, ConfirmDialog, DayPicker, EmptyState, Field, Input, List, ListRow, Notice, PageHeader, pointsLabel, ProfileAvatar, Section, SegmentedControl, Sheet } from '@app/design';
+import { Button, ButtonPrimary, ConfirmDialog, DayPicker, EmptyState, Field, Input, List, ListRow, Notice, PageHeader, pointsLabel, ProfileAvatar, Section, SegmentedControl, Sheet, Tag } from '@app/design';
 
 import { $api, errorMessage, idempotencyKey, useAttempts } from '../api/client';
 import type { components } from '../api/schema.gen';
 import { RouterButtonLink } from '../link';
+import { addDays, dayLabel, todayIn } from './calendar';
 import { EditError } from './edit-error';
 
 type Chore = components['schemas']['Chore'];
@@ -18,7 +19,15 @@ export function schedule(days: number[]): string {
   return days.length === 7 ? 'Every day' : days.map((d) => weekdays[d]).join(' · ');
 }
 
-// Manage: the chores each child has. A chore done on the wall display waits for
+const dateStates: Record<NonNullable<Chore['dateState']>, string | null> = { open: null, pending: 'Waiting for your OK', complete: 'Done', missed: null };
+
+/** "Sat, Jan 2 · Done", or its days of the week. */
+function when(c: Chore): string {
+  if (!c.date) return schedule(c.days);
+  return [dayLabel(c.date, { weekday: 'short', month: 'short', day: 'numeric' }), c.dateState && dateStates[c.dateState]].filter(Boolean).join(' · ');
+}
+
+// Manage: the chores each child has, on days of the week or for one date. A chore done on the wall display waits for
 // an adult's approval before its points land.
 export function ChoresPage() {
   const queryClient = useQueryClient();
@@ -35,14 +44,10 @@ export function ChoresPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const [adding, setAdding] = useState(false);
-  const [childId, setChildId] = useState('');
-  const [title, setTitle] = useState('');
-  const [points, setPoints] = useState('1');
   const [removing, setRemoving] = useState<{ id: string; title: string } | null>(null);
   const attempts = useAttempts();
 
   const live = children.data?.items.filter((c) => !c.archived) ?? [];
-  const chosen = childId || live[0]?.id || '';
   const nameOf = (id: string) => children.data?.items.find((c) => c.id === id)?.name ?? '';
   const editing = chores.data?.find((c) => c.id === editingId);
   const closeEdit = () => { setEditingId(null); edit.reset(); };
@@ -56,11 +61,9 @@ export function ChoresPage() {
     );
   };
 
-  const submitChore = (e: SyntheticEvent) => {
-    e.preventDefault();
-    const body = { childId: chosen, title, points: Number(points) };
+  const add = (body: ChoreBody) => {
     const attempt = `chore:${JSON.stringify(body)}`;
-    addChore.mutate({ params: attempts.params(attempt), body }, { onSettled: attempts.settleIfAnswered(attempt), onSuccess: () => { setTitle(''); setAdding(false); } });
+    addChore.mutate({ params: attempts.params(attempt), body }, { onSettled: attempts.settleIfAnswered(attempt), onSuccess: () => { setAdding(false); } });
   };
   const openAdd = () => { addChore.reset(); setAdding(true); };
   const list = chores.data ?? [];
@@ -98,9 +101,10 @@ export function ChoresPage() {
                     stackOnNarrow
                     leading={<ProfileAvatar name={kid.name} color={kid.color} size="small" aria-hidden="true" />}
                     title={c.title}
-                    meta={`${pointsLabel(c.points)} · ${schedule(c.days)}`}
+                    meta={`${pointsLabel(c.points)} · ${when(c)}`}
                     trailing={
                       <>
+                        {c.dateState === 'missed' && <Tag tone="attention">Missed</Tag>}
                         <Button variant="quiet" aria-label={`Edit ${c.title}`} onClick={() => { edit.reset(); setEditingId(c.id); }}>
                           Edit
                         </Button>
@@ -120,20 +124,19 @@ export function ChoresPage() {
         open={adding}
         onClose={() => { setAdding(false); }}
         title="Add a chore"
-        description="It shows on the child’s list every day; choose the days after adding it."
+        description="It shows on the child’s list on its days."
         footer={
           <>
             <Button onClick={() => { setAdding(false); }}>Cancel</Button>
-            <ButtonPrimary type="submit" form="chore-add" disabled={addChore.isPending}>Add chore</ButtonPrimary>
+            <ButtonPrimary type="submit" form="chore" disabled={addChore.isPending}>Add chore</ButtonPrimary>
           </>
         }
       >
-        <form id="chore-add" onSubmit={submitChore} className="grid gap-5" aria-label="Add a chore">
-          {addChore.error && <Notice tone="error">{errorMessage(addChore.error)}</Notice>}
-          <WhoseControl label="For" value={chosen} kids={live} onChange={setChildId} />
-          <Input label="Chore" value={title} onChange={(e) => { setTitle(e.target.value); }} placeholder="Feed the cat" maxLength={80} required />
-          <Input label="Points" type="number" inputMode="numeric" min={0} max={1000} value={points} onChange={(e) => { setPoints(e.target.value); }} required />
-        </form>
+        {adding && (
+          <ChoreForm kids={live} nameOf={nameOf} onSave={add}>
+            {addChore.error && <Notice tone="error">{errorMessage(addChore.error)}</Notice>}
+          </ChoreForm>
+        )}
       </Sheet>
       <Sheet
         open={editing !== undefined}
@@ -143,7 +146,7 @@ export function ChoresPage() {
         footer={
           <>
             <Button onClick={closeEdit}>Cancel</Button>
-            <ButtonPrimary type="submit" form="chore-edit" disabled={edit.isPending}>Save</ButtonPrimary>
+            <ButtonPrimary type="submit" form="chore" disabled={edit.isPending}>Save</ButtonPrimary>
           </>
         }
       >
@@ -171,28 +174,55 @@ export function ChoresPage() {
   );
 }
 
-type ChoreBody = { childId: string; title: string; points: number; days: number[] };
+type ChoreBody = { childId: string; title: string; points: number; days: number[]; date?: string };
 
-/** The edit form, started from one version of the chore (keyed by it, so a newer one starts again). */
-function ChoreForm({ chore, children, kids, nameOf, onSave }: { chore: Chore; children: ReactNode; kids: Child[]; nameOf: (id: string) => string; onSave: (body: ChoreBody) => void }) {
-  const [title, setTitle] = useState(chore.title);
-  const [childId, setChildId] = useState(chore.childId);
-  const [points, setPoints] = useState(String(chore.points));
-  const [days, setDays] = useState<number[]>(chore.days);
+/** Add or edit: started from one version of the chore (keyed by it, so a newer one starts again). */
+function ChoreForm({ chore, children, kids, nameOf, onSave }: { chore?: Chore; children: ReactNode; kids: Child[]; nameOf: (id: string) => string; onSave: (body: ChoreBody) => void }) {
+  const zone = $api.useQuery('get', '/household').data?.timeZone;
+  const today = todayIn(zone ?? 'UTC');
+  const [title, setTitle] = useState(chore?.title ?? '');
+  const [childId, setChildId] = useState(chore?.childId ?? kids[0]?.id ?? '');
+  const [points, setPoints] = useState(String(chore?.points ?? 1));
+  const [once, setOnce] = useState(chore?.date !== undefined);
+  const [days, setDays] = useState<number[]>(chore?.days ?? []);
+  const [date, setDate] = useState(chore?.date ?? '');
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
-    onSave({ childId, title, points: Number(points), days });
+    onSave({ childId, title, points: Number(points), ...(once ? { days: [], date } : { days }) });
   };
   return (
-    <form id="chore-edit" onSubmit={submit} className="grid gap-5">
+    <form id="chore" onSubmit={submit} className="grid gap-5" aria-label={chore ? 'Edit chore' : 'Add a chore'}>
       {children}
-      <Input label="Chore" value={title} onChange={(e) => { setTitle(e.target.value); }} maxLength={80} required />
-      <WhoseControl label="Whose chore" value={childId} kids={kids} onChange={setChildId} />
-      {childId !== chore.childId && (
+      <WhoseControl label={chore ? 'Whose chore' : 'For'} value={childId} kids={kids} onChange={setChildId} />
+      {chore && childId !== chore.childId && (
         <p className="m-0 text-muted-foreground">{`Moving it to ${nameOf(childId)}: it leaves ${nameOf(chore.childId)}’s list today and shows on ${nameOf(childId)}’s.`}</p>
       )}
+      <Input label="Chore" value={title} onChange={(e) => { setTitle(e.target.value); }} placeholder="Feed the cat" maxLength={80} required />
       <Input label="Points" type="number" inputMode="numeric" min={0} max={1000} value={points} onChange={(e) => { setPoints(e.target.value); }} required />
-      <DayPicker label={`Days for ${chore.title}`} value={days} onChange={setDays} />
+      <SegmentedControl
+        label="When"
+        value={once ? 'once' : 'weekly'}
+        onChange={(v) => { setOnce(v === 'once'); }}
+        options={[
+          { value: 'weekly', label: 'Every week' },
+          { value: 'once', label: 'One date' },
+        ]}
+      />
+      {once ? (
+        <Input
+          label="Date"
+          type="date"
+          // Its own date may stay when it is over, or nothing else about it could be saved.
+          min={chore?.date && chore.date < today ? chore.date : today}
+          max={addDays(today, 366)}
+          value={date}
+          onChange={(e) => { setDate(e.target.value); }}
+          hint={chore?.dateState === 'missed' ? 'It was missed. Pick another date to ask for it again.' : 'It shows on that day only.'}
+          required
+        />
+      ) : (
+        <DayPicker label="Days" value={days} onChange={setDays} />
+      )}
     </form>
   );
 }
