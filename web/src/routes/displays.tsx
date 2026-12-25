@@ -16,7 +16,7 @@ const scopeLabels: Record<DisplayScope, string> = {
   tv: 'TV',
   calendar: 'Calendar',
   meals: 'Meals',
-  dashboard: 'Dashboard',
+  home: 'Home tiles',
 };
 
 // Manage: pair a wall display by its code, see the paired ones, unpair one.

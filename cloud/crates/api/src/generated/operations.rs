@@ -23,6 +23,7 @@ pub enum Operation {
     FollowGoogleCalendar,
     ListCalendars,
     AddCalendarLink,
+    AddHouseCalendar,
     UpdateCalendar,
     RemoveCalendar,
     ListChildren,
@@ -70,6 +71,12 @@ pub enum Operation {
     RevokeDisplay,
     ChooseDisplayView,
     GetGamesAllowances,
+    ListHomeTiles,
+    AllowHomeTile,
+    UpdateHomeTile,
+    RemoveHomeTile,
+    ReplaceHouseEvents,
+    ReportHomeTiles,
     GetHousehold,
     UpdateHousehold,
     GetWebFilter,
@@ -157,6 +164,7 @@ impl Operation {
         Self::FollowGoogleCalendar,
         Self::ListCalendars,
         Self::AddCalendarLink,
+        Self::AddHouseCalendar,
         Self::UpdateCalendar,
         Self::RemoveCalendar,
         Self::ListChildren,
@@ -204,6 +212,12 @@ impl Operation {
         Self::RevokeDisplay,
         Self::ChooseDisplayView,
         Self::GetGamesAllowances,
+        Self::ListHomeTiles,
+        Self::AllowHomeTile,
+        Self::UpdateHomeTile,
+        Self::RemoveHomeTile,
+        Self::ReplaceHouseEvents,
+        Self::ReportHomeTiles,
         Self::GetHousehold,
         Self::UpdateHousehold,
         Self::GetWebFilter,
@@ -447,6 +461,19 @@ impl Operation {
                 command: true,
                 recorded: true,
                 body_limit: 4096,
+            },
+            Self::AddHouseCalendar => &Rule {
+                id: "addHouseCalendar",
+                method: "POST",
+                path: "/calendars/house",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
+                body_limit: 1024,
             },
             Self::UpdateCalendar => &Rule {
                 id: "updateCalendar",
@@ -1077,6 +1104,84 @@ impl Operation {
                 command: false,
                 recorded: false,
                 body_limit: 65536,
+            },
+            Self::ListHomeTiles => &Rule {
+                id: "listHomeTiles",
+                method: "GET",
+                path: "/home/tiles",
+                actors: &[Kind::Adult, Kind::Display],
+                scopes: &[],
+                display_scopes: &["home"],
+                child: None,
+                recent_sign_in: false,
+                command: false,
+                recorded: false,
+                body_limit: 65536,
+            },
+            Self::AllowHomeTile => &Rule {
+                id: "allowHomeTile",
+                method: "POST",
+                path: "/home/tiles",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
+                body_limit: 1024,
+            },
+            Self::UpdateHomeTile => &Rule {
+                id: "updateHomeTile",
+                method: "PUT",
+                path: "/home/tiles/{tileId}",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
+                body_limit: 1024,
+            },
+            Self::RemoveHomeTile => &Rule {
+                id: "removeHomeTile",
+                method: "DELETE",
+                path: "/home/tiles/{tileId}",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
+                body_limit: 65536,
+            },
+            Self::ReplaceHouseEvents => &Rule {
+                id: "replaceHouseEvents",
+                method: "POST",
+                path: "/house/calendar",
+                actors: &[Kind::Service],
+                scopes: &["calendar:report"],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
+                body_limit: 262144,
+            },
+            Self::ReportHomeTiles => &Rule {
+                id: "reportHomeTiles",
+                method: "POST",
+                path: "/house/tiles",
+                actors: &[Kind::Service],
+                scopes: &["home:report"],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
+                body_limit: 4096,
             },
             Self::GetHousehold => &Rule {
                 id: "getHousehold",
@@ -2071,6 +2176,8 @@ pub enum Request {
     RewardsChange(RewardsChange),
     ScreentimeRead(ScreentimeRead),
     ScreentimeChange(ScreentimeChange),
+    TilesRead(TilesRead),
+    TilesChange(TilesChange),
     TodayRead(TodayRead),
     TodayChange(TodayChange),
     TvsRead(TvsRead),
@@ -2121,6 +2228,9 @@ pub enum CalendarChange {
     AddCalendarLink {
         body: NewCalendarLink,
     },
+    AddHouseCalendar {
+        body: NewHouseCalendar,
+    },
     UpdateCalendar {
         calendar_id: Uuid,
         body: CalendarEdit,
@@ -2128,6 +2238,9 @@ pub enum CalendarChange {
     RemoveCalendar {
         calendar_id: Uuid,
         query: RemoveCalendarQuery,
+    },
+    ReplaceHouseEvents {
+        body: HouseEvents,
     },
 }
 
@@ -2442,6 +2555,21 @@ pub enum ScreentimeChange {
     },
 }
 
+/// `tiles`, GET.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TilesRead {
+    ListHomeTiles,
+}
+
+/// `tiles`, every other method.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TilesChange {
+    AllowHomeTile { body: NewHomeTile },
+    UpdateHomeTile { tile_id: Uuid, body: HomeTileEdit },
+    RemoveHomeTile { tile_id: Uuid },
+    ReportHomeTiles { body: HomeTileReport },
+}
+
 /// `today`, GET.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TodayRead {
@@ -2596,6 +2724,9 @@ pub fn read(
         }
         Operation::ListCalendars => Request::CalendarRead(CalendarRead::ListCalendars),
         Operation::AddCalendarLink => Request::CalendarChange(CalendarChange::AddCalendarLink {
+            body: from_body(body)?,
+        }),
+        Operation::AddHouseCalendar => Request::CalendarChange(CalendarChange::AddHouseCalendar {
             body: from_body(body)?,
         }),
         Operation::UpdateCalendar => Request::CalendarChange(CalendarChange::UpdateCalendar {
@@ -2760,6 +2891,25 @@ pub fn read(
         Operation::GetGamesAllowances => {
             Request::ScreentimeRead(ScreentimeRead::GetGamesAllowances)
         }
+        Operation::ListHomeTiles => Request::TilesRead(TilesRead::ListHomeTiles),
+        Operation::AllowHomeTile => Request::TilesChange(TilesChange::AllowHomeTile {
+            body: from_body(body)?,
+        }),
+        Operation::UpdateHomeTile => Request::TilesChange(TilesChange::UpdateHomeTile {
+            tile_id: parameters.read("tileId")?,
+            body: from_body(body)?,
+        }),
+        Operation::RemoveHomeTile => Request::TilesChange(TilesChange::RemoveHomeTile {
+            tile_id: parameters.read("tileId")?,
+        }),
+        Operation::ReplaceHouseEvents => {
+            Request::CalendarChange(CalendarChange::ReplaceHouseEvents {
+                body: from_body(body)?,
+            })
+        }
+        Operation::ReportHomeTiles => Request::TilesChange(TilesChange::ReportHomeTiles {
+            body: from_body(body)?,
+        }),
         Operation::GetHousehold => Request::HouseholdRead(HouseholdRead::GetHousehold),
         Operation::UpdateHousehold => Request::HouseholdChange(HouseholdChange::UpdateHousehold {
             body: from_body(body)?,

@@ -126,6 +126,7 @@ impl Limits for CalendarEdit {
     }
 }
 
+/// `house_silent`: the house sent nothing for 3 hours (its calendars only)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CalendarErrorCode {
     #[serde(rename = "timeout")]
@@ -144,6 +145,8 @@ pub enum CalendarErrorCode {
     RateLimited,
     #[serde(rename = "token_expired")]
     TokenExpired,
+    #[serde(rename = "house_silent")]
+    HouseSilent,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -247,11 +250,23 @@ pub struct CalendarRef {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct CalendarResponse {
     pub events: Vec<CalendarEvent>,
+    /// Calendars whose events may be old, to say so beside them. No update for 3 hours.
+    pub outdated: Vec<OutdatedCalendar>,
+}
+
+limited!(CalendarResponse);
+impl Limits for CalendarResponse {
+    fn check(&self) -> Result<(), Invalid> {
+        count("outdated", &self.outdated, 0, 50)?;
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct CalendarSource {
     pub color: ProfileColor,
     #[serde(
@@ -268,6 +283,14 @@ pub struct CalendarSource {
         skip_serializing_if = "Option::is_none"
     )]
     pub google_connection_id: Option<Uuid>,
+    /// For a calendar the house sends, the name it sends it under
+    #[serde(
+        rename = "houseKey",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub house_key: Option<String>,
     pub id: Uuid,
     #[serde(
         rename = "lastSyncAt",
@@ -277,6 +300,7 @@ pub struct CalendarSource {
     )]
     pub last_sync_at: Option<Timestamp>,
     pub name: String,
+    /// `house`: sent by something in the house (replaceHouseEvents)
     pub provider: CalendarSourceProvider,
     #[serde(rename = "showOnDisplay")]
     pub show_on_display: bool,
@@ -284,14 +308,26 @@ pub struct CalendarSource {
     pub version: i64,
 }
 
+limited!(CalendarSource);
+impl Limits for CalendarSource {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.house_key {
+            length("houseKey", one, 1, 64)?;
+            pattern("houseKey", one, "^[a-z0-9][a-z0-9_.-]*$")?;
+        }
+        Ok(())
+    }
+}
+
+/// `house`: sent by something in the house (replaceHouseEvents)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CalendarSourceProvider {
     #[serde(rename = "ics")]
     Ics,
     #[serde(rename = "google")]
     Google,
-    #[serde(rename = "icloud")]
-    Icloud,
+    #[serde(rename = "house")]
+    House,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -372,6 +408,8 @@ pub enum CardKind {
     Calendar,
     #[serde(rename = "meals")]
     Meals,
+    #[serde(rename = "home")]
+    Home,
 }
 
 /// The whole width or half of it. Two halves in a row sit side by side. `today` is always shown full.
@@ -964,8 +1002,8 @@ pub enum DisplayScope {
     Calendar,
     #[serde(rename = "meals")]
     Meals,
-    #[serde(rename = "dashboard")]
-    Dashboard,
+    #[serde(rename = "home")]
+    Home,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1419,6 +1457,165 @@ pub enum HistoryEntryKind {
     OneMoreMinute,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct HomeTile {
+    /// When it came
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub at: Option<Timestamp>,
+    pub id: Uuid,
+    pub key: String,
+    pub kind: HomeTileKind,
+    pub label: String,
+    /// From then on, show it as old, with the time it came
+    #[serde(
+        rename = "oldAt",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub old_at: Option<Timestamp>,
+    /// The last one the house sent; missing until it has, together with `at` and `oldAt`
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub value: Option<String>,
+    pub version: i64,
+}
+
+limited!(HomeTile);
+impl Limits for HomeTile {
+    fn check(&self) -> Result<(), Invalid> {
+        length("key", &self.key, 1, 64)?;
+        pattern("key", &self.key, "^[a-z0-9][a-z0-9_.-]*$")?;
+        if let Some(one) = &self.value {
+            length("value", one, 0, 6)?;
+            pattern(
+                "value",
+                one,
+                "^(-?[0-9]{1,3}([.][0-9])?|open|closed|on|off)$",
+            )?;
+        }
+        whole("version", &self.version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct HomeTileEdit {
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+    pub key: String,
+    pub kind: HomeTileKind,
+    pub label: String,
+}
+
+limited!(HomeTileEdit);
+impl Limits for HomeTileEdit {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
+        length("key", &self.key, 1, 64)?;
+        pattern("key", &self.key, "^[a-z0-9][a-z0-9_.-]*$")?;
+        length("label", &self.label, 1, 40)?;
+        pattern("label", &self.label, "\\S")?;
+        Ok(())
+    }
+}
+
+/// What a tile shows, and the only values it takes: `celsius` and `fahrenheit` a number with at most
+/// one decimal, `humidity` 0 to 100 (percent), `door` (or a window) `open` or `closed`, `appliance`
+/// `on` or `off`. There is no kind for a camera, a lock or who is home, on purpose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HomeTileKind {
+    #[serde(rename = "celsius")]
+    Celsius,
+    #[serde(rename = "fahrenheit")]
+    Fahrenheit,
+    #[serde(rename = "humidity")]
+    Humidity,
+    #[serde(rename = "door")]
+    Door,
+    #[serde(rename = "appliance")]
+    Appliance,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct HomeTileReport {
+    pub values: Vec<HomeTileReportValuesItem>,
+}
+
+limited!(HomeTileReport);
+impl Limits for HomeTileReport {
+    fn check(&self) -> Result<(), Invalid> {
+        count("values", &self.values, 1, 24)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct HomeTileReportResult {
+    pub ignored: Vec<String>,
+}
+
+limited!(HomeTileReportResult);
+impl Limits for HomeTileReportResult {
+    fn check(&self) -> Result<(), Invalid> {
+        count("ignored", &self.ignored, 0, 24)?;
+        for one in &self.ignored {
+            length("ignored", one, 1, 64)?;
+            pattern("ignored", one, "^[a-z0-9][a-z0-9_.-]*$")?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct HomeTileReportValuesItem {
+    pub key: String,
+    pub value: String,
+}
+
+limited!(HomeTileReportValuesItem);
+impl Limits for HomeTileReportValuesItem {
+    fn check(&self) -> Result<(), Invalid> {
+        length("key", &self.key, 1, 64)?;
+        pattern("key", &self.key, "^[a-z0-9][a-z0-9_.-]*$")?;
+        length("value", &self.value, 0, 6)?;
+        pattern(
+            "value",
+            &self.value,
+            "^(-?[0-9]{1,3}([.][0-9])?|open|closed|on|off)$",
+        )?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct HomeTiles {
+    #[serde(rename = "serverTime")]
+    pub server_time: Timestamp,
+    pub tiles: Vec<HomeTile>,
+}
+
+limited!(HomeTiles);
+impl Limits for HomeTiles {
+    fn check(&self) -> Result<(), Invalid> {
+        count("tiles", &self.tiles, 0, 24)?;
+        Ok(())
+    }
+}
+
 /// Open now until `closesAt`, or closed until `opensAt`
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HoursNow {
@@ -1451,6 +1648,82 @@ impl Limits for HoursWindow {
     fn check(&self) -> Result<(), Invalid> {
         pattern("end", &self.end, "^([01][0-9]|2[0-3]):[0-5][0-9]$")?;
         pattern("start", &self.start, "^([01][0-9]|2[0-3]):[0-5][0-9]$")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct HouseEvents {
+    #[serde(rename = "allDay")]
+    pub all_day: Vec<HouseEventsAllDayItem>,
+    pub calendar: String,
+    pub from: Date,
+    pub timed: Vec<HouseEventsTimedItem>,
+    /// Exclusive
+    pub to: Date,
+}
+
+limited!(HouseEvents);
+impl Limits for HouseEvents {
+    fn check(&self) -> Result<(), Invalid> {
+        count("allDay", &self.all_day, 0, 100)?;
+        length("calendar", &self.calendar, 1, 64)?;
+        pattern("calendar", &self.calendar, "^[a-z0-9][a-z0-9_.-]*$")?;
+        count("timed", &self.timed, 0, 300)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct HouseEventsAllDayItem {
+    /// Exclusive
+    pub end: Date,
+    pub start: Date,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub title: Option<String>,
+    pub uid: String,
+}
+
+limited!(HouseEventsAllDayItem);
+impl Limits for HouseEventsAllDayItem {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.title {
+            length("title", one, 1, 200)?;
+        }
+        length("uid", &self.uid, 1, 64)?;
+        pattern("uid", &self.uid, "^[A-Za-z0-9_-]+$")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct HouseEventsTimedItem {
+    pub end: Timestamp,
+    pub start: Timestamp,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub title: Option<String>,
+    pub uid: String,
+}
+
+limited!(HouseEventsTimedItem);
+impl Limits for HouseEventsTimedItem {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.title {
+            length("title", one, 1, 200)?;
+        }
+        length("uid", &self.uid, 1, 64)?;
+        pattern("uid", &self.uid, "^[A-Za-z0-9_-]+$")?;
         Ok(())
     }
 }
@@ -1871,6 +2144,45 @@ impl Limits for NewGoogleCalendar {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
+pub struct NewHomeTile {
+    pub key: String,
+    pub kind: HomeTileKind,
+    pub label: String,
+}
+
+limited!(NewHomeTile);
+impl Limits for NewHomeTile {
+    fn check(&self) -> Result<(), Invalid> {
+        length("key", &self.key, 1, 64)?;
+        pattern("key", &self.key, "^[a-z0-9][a-z0-9_.-]*$")?;
+        length("label", &self.label, 1, 40)?;
+        pattern("label", &self.label, "\\S")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct NewHouseCalendar {
+    pub color: ProfileColor,
+    pub key: String,
+    pub name: String,
+    #[serde(rename = "showOnDisplay")]
+    pub show_on_display: bool,
+}
+
+limited!(NewHouseCalendar);
+impl Limits for NewHouseCalendar {
+    fn check(&self) -> Result<(), Invalid> {
+        length("key", &self.key, 1, 64)?;
+        pattern("key", &self.key, "^[a-z0-9][a-z0-9_.-]*$")?;
+        length("name", &self.name, 1, 80)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct NewLearningLink {
     #[serde(rename = "childId")]
     pub child_id: Uuid,
@@ -2150,6 +2462,19 @@ pub struct OpenedTvs {
     #[serde(rename = "serverTime")]
     pub server_time: Timestamp,
     pub tvs: Vec<OpenedTv>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OutdatedCalendar {
+    pub calendar: CalendarRef,
+    /// When its events were last brought up to date; missing when never
+    #[serde(
+        rename = "lastSyncAt",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub last_sync_at: Option<Timestamp>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
