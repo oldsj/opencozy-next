@@ -15,6 +15,7 @@ mod points;
 mod push;
 pub mod sessions;
 mod today;
+mod views;
 mod work;
 
 use crate::{
@@ -52,6 +53,7 @@ const AREAS: &[Area] = &[
     ("people", people::STEPS),
     ("points", points::STEPS),
     ("sessions", sessions::STEPS),
+    ("views", views::STEPS),
 ];
 
 /// Answers a GET. One line per tag of the contract.
@@ -68,6 +70,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
         Wanted::PhonesRead(wanted) => sessions::read(look, caller, wanted),
         Wanted::PointsRead(wanted) => points::read(look, caller, wanted),
         Wanted::TodayRead(wanted) => today::read(look, caller, wanted),
+        Wanted::ViewsRead(wanted) => views::read(look, caller, wanted),
         _ => not_ready(),
     }
 }
@@ -84,6 +87,7 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
         Wanted::PhonesChange(wanted) => sessions::change(change, caller, wanted),
         Wanted::PointsChange(wanted) => points::change(change, caller, wanted),
         Wanted::TodayChange(wanted) => today::change(change, caller, wanted),
+        Wanted::ViewsChange(wanted) => views::change(change, caller, wanted),
         _ => not_ready(),
     }
 }
@@ -192,12 +196,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::TvAllowances,
     Operation::ReportTvAttempts,
     Operation::ReportTvPower,
-    // views
-    Operation::ListViews,
-    Operation::CreateView,
-    Operation::UpdateView,
-    Operation::RemoveView,
-    Operation::ChooseDisplayView,
 ];
 
 /// Everything that the Worker asks of a household.
