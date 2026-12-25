@@ -81,7 +81,7 @@ tags:
   - name: phones
     description: Parent phones (the iOS parent app) and their pushes
   - name: tvs
-    description: The TV gate - TVs, sessions, "Who's watching?", open hours, the router and Home Assistant
+    description: The TV gate - TVs, sessions, "Who's watching?", open hours, and what the house asks and reports
   - name: tiles
     description: Home tiles - values the house sends, such as a temperature, only to show
   - name: views

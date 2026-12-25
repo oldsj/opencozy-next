@@ -7,7 +7,7 @@ schemas:
     description: Counts saves; send it back as expectedVersion to save over exactly this one
   HouseKey:
     type: string
-    description: The name that a parent and whatever sends it from the house agreed on
+    description: The name that the house uses for it too
     minLength: 1
     maxLength: 64
     pattern: '^[a-z0-9][a-z0-9_.-]*$'

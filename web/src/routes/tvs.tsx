@@ -20,7 +20,6 @@ import {
   SegmentedControl,
   Sheet,
   Tag,
-  Textarea,
 } from '@app/design';
 
 import { $api, errorMessage, useAttempts } from '../api/client';
@@ -33,7 +32,6 @@ import {
   minutesLabel,
   openHours,
   openHoursLabel,
-  parseMacs,
   promptSource,
   secondsUntil,
   tvTitle,
@@ -133,22 +131,20 @@ interface TvForm {
   version?: number;
   name: string;
   room: string;
-  macs: string;
-  entity: string;
+  key?: string;
   hours: boolean;
   start: string;
   end: string;
   days: number[];
 }
 
-const emptyTv: TvForm = { name: '', room: '', macs: '', entity: '', hours: false, start: '21:00', end: '07:00', days: [] };
+const emptyTv: TvForm = { name: '', room: '', hours: false, start: '21:00', end: '07:00', days: [] };
 const formOf = (t: TvState): TvForm => ({
   id: t.id,
   version: t.version,
   name: t.name,
   room: t.room ?? '',
-  macs: t.macs.join('\n'),
-  entity: t.haEntityId ?? '',
+  key: t.key,
   hours: t.openHours !== null,
   start: t.openHours?.start ?? '21:00',
   end: t.openHours?.end ?? '07:00',
@@ -162,7 +158,7 @@ const durations: { value: OpenDuration; label: string }[] = [
 ];
 
 // Manage: the household's TVs. Each row says what the TV is doing now and offers the one thing to
-// do about it; set-up (MACs, Home Assistant, open hours) is behind Edit.
+// do about it; set-up (open hours, the key for the house) is behind Edit.
 export function TvsPage() {
   const queryClient = useQueryClient();
   const { tvs, skew } = useTvs();
@@ -204,8 +200,6 @@ export function TvsPage() {
     const fields = {
       name: editing.name.trim(),
       room: editing.room.trim() || null,
-      macs: parseMacs(editing.macs),
-      haEntityId: editing.entity.trim() || null,
       openHours: editing.hours ? openHours(editing.start, editing.end, editing.days) : null,
     };
     const done = { onSuccess: () => { setEditing(null); } };
@@ -312,7 +306,7 @@ export function TvsPage() {
             })}
           </List>
         ) : (
-          tvs.isSuccess && <EmptyState variant="surface" icon={Tv} title="No TVs yet" description="Add a TV with its network addresses (MACs) so the router can keep it offline until someone is watching." />
+          tvs.isSuccess && <EmptyState variant="surface" icon={Tv} title="No TVs yet" description="Add a TV, then give its key to your router, so that it stays offline until someone is watching." />
         )}
       </Section>
 
@@ -410,23 +404,16 @@ export function TvsPage() {
               <Input label="Name" value={editing.name} maxLength={80} required onChange={(e) => { setEditing({ ...editing, name: e.target.value }); }} />
               <Input label="Room" value={editing.room} maxLength={80} hint="Optional." onChange={(e) => { setEditing({ ...editing, room: e.target.value }); }} />
             </div>
-            <Textarea
-              label="Network addresses (MACs)"
-              hint="One per line: the TV’s, and any streaming box on it. Your router lists them."
-              rows={3}
-              className="font-mono"
-              value={editing.macs}
-              required
-              onChange={(e) => { setEditing({ ...editing, macs: e.target.value }); }}
-            />
-            <Input
-              label="Home Assistant entity"
-              hint="Optional, such as media_player.living_room_tv. With it, turning the TV on asks who’s watching, and turning it off ends the session."
-              className="font-mono"
-              maxLength={255}
-              value={editing.entity}
-              onChange={(e) => { setEditing({ ...editing, entity: e.target.value }); }}
-            />
+            {editing.key && (
+              <Input
+                label="Key"
+                hint="Your router and smart-home hub call the TV by this. Which devices belong to it stays with them."
+                readOnly
+                className="font-mono"
+                value={editing.key}
+                onFocus={(e) => { e.currentTarget.select(); }}
+              />
+            )}
             <Checkbox
               label="Open hours"
               hint="Every day in this window the TV is simply online, for anyone."
@@ -450,7 +437,7 @@ export function TvsPage() {
       <ConfirmDialog
         open={removing !== null}
         title={removing ? `Remove ${removing.name}?` : ''}
-        description="Its network addresses are no longer let online. A session on it ends now; its history stays."
+        description="It isn’t let online any more. A session on it ends now; its history stays."
         confirmLabel={removing ? `Remove ${removing.name}` : 'Remove'}
         tone="danger"
         pending={remove.isPending}

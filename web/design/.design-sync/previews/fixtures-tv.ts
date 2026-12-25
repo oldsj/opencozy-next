@@ -46,9 +46,8 @@ export interface Tv {
   id: string;
   name: string;
   room: string | null;
-  /** 1 to 8, each once per household (adults only; never on the display). */
-  macs: string[];
-  haEntityId: string | null;
+  /** The name that the house uses for it too (adults only; never on the display). */
+  key: string;
   power: TvPower;
   /** One daily window, "HH:MM"; an end before the start is the next morning. */
   openHours: { start: string; end: string } | null;
@@ -72,8 +71,7 @@ export const tvs: Tv[] = [
     id: 't1',
     name: 'Den TV',
     room: 'Den',
-    macs: ['02:00:5e:10:00:01', '02:00:5e:10:00:02'],
-    haEntityId: 'media_player.den_tv',
+    key: 'tv-1',
     power: 'on',
     openHours: null,
     openUntil: null,
@@ -85,8 +83,7 @@ export const tvs: Tv[] = [
     id: 't2',
     name: 'Living room TV',
     room: 'Living room',
-    macs: ['02:00:5e:10:00:03'],
-    haEntityId: 'media_player.living_room_tv',
+    key: 'tv-2',
     power: 'on',
     openHours: null,
     openUntil: null,
@@ -98,8 +95,7 @@ export const tvs: Tv[] = [
     id: 't3',
     name: 'Basement TV',
     room: 'Basement',
-    macs: ['02:00:5e:10:00:04'],
-    haEntityId: null,
+    key: 'tv-3',
     power: 'unknown',
     openHours: null,
     openUntil: null,
@@ -111,8 +107,7 @@ export const tvs: Tv[] = [
     id: 't4',
     name: 'Bedroom TV',
     room: 'Bedroom',
-    macs: ['02:00:5e:10:00:05'],
-    haEntityId: 'media_player.bedroom_tv',
+    key: 'tv-4',
     power: 'off',
     openHours: { start: '21:00', end: '07:00' },
     openUntil: null,
