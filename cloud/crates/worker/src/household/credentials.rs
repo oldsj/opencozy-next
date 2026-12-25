@@ -73,6 +73,9 @@ pub const STEPS: &[&str] = &["
         open INTEGER NOT NULL,
         until INTEGER
     ) STRICT;
+", "
+    -- The parent who paired or made it, whoever it acts for. Older ones don't say.
+    ALTER TABLE credential ADD COLUMN maker TEXT REFERENCES adult (id);
 "];
 
 /// Whoever is asking. The household has checked it for this very request.
@@ -252,6 +255,8 @@ pub async fn verify(key: &[u8], signature: &[u8], text: &str) -> Result<bool, Js
 pub struct New<'a> {
     pub kind: Kind,
     pub adult: Option<Uuid>,
+    /// The parent who pairs or makes it.
+    pub maker: Option<Uuid>,
     /// The device or phone that opened this page. It ends together with it.
     pub device: Option<Uuid>,
     pub scopes: &'a [String],
@@ -281,12 +286,12 @@ pub fn add(change: &Change, id: Uuid, new: &New, door: &str) -> Result<(), Fault
     let until = new.lasts.map(|lasts| (now + lasts).0);
     let signed_in = matches!(new.kind, Kind::Adult | Kind::Phone).then_some(now.0);
     change.run(
-        "INSERT INTO credential (id, kind, door, public_key, adult, device, scopes, children, name, created, signed_in, until)
-         VALUES (?1->>'id', ?1->>'kind', ?1->>'door', ?1->>'public_key', ?1->>'adult', ?1->>'device',
+        "INSERT INTO credential (id, kind, door, public_key, adult, maker, device, scopes, children, name, created, signed_in, until)
+         VALUES (?1->>'id', ?1->>'kind', ?1->>'door', ?1->>'public_key', ?1->>'adult', ?1->>'maker', ?1->>'device',
             ?1->>'scopes', ?1->>'children', ?1->>'name', ?1->>'now', ?1->>'signed_in', ?1->>'until')",
         json!({
             "id": id, "kind": new.kind, "door": door, "public_key": new.public_key, "adult": new.adult,
-            "device": new.device, "scopes": new.scopes, "children": new.children, "name": new.name, "now": now.0,
+            "maker": new.maker, "device": new.device, "scopes": new.scopes, "children": new.children, "name": new.name, "now": now.0,
             "signed_in": signed_in, "until": until,
         }),
     )?;
@@ -323,6 +328,15 @@ pub fn remove_all_of(change: &Change, adult: Uuid) -> Result<bool, Fault> {
         json!({"adult": adult}),
     )?;
     end(change, &theirs)
+}
+
+/// Ends the walls, children's devices and keys that this parent paired or made.
+pub fn remove_made_by(change: &Change, adult: Uuid) -> Result<bool, Fault> {
+    let made = change.rows(
+        "SELECT json_quote(id) AS json FROM credential WHERE maker = ?1->>'adult'",
+        json!({"adult": adult}),
+    )?;
+    end(change, &made)
 }
 
 /// Ends the pages that this device or phone has opened, and not itself.

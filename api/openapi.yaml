@@ -410,8 +410,9 @@ paths:
       operationId: removeAdult
       summary: Remove a parent
       description: |
-        Ends all their sessions, phones and assistants at once. What they did stays in the history. Nobody
-        removes themselves, so the last one always stays: 409 `own_account`.
+        Ends all their sessions, phones and assistants at once, and what they have offered to a new device.
+        What they did stays in the history. Nobody removes themselves, so the last one always stays: 409
+        `own_account`.
       tags:
         - adults
       x-actors:
@@ -419,6 +420,12 @@ paths:
       x-recent-auth: true
       x-command: true
       parameters:
+        - name: withMade
+          in: query
+          description: Also remove the wall displays, children's devices and keys that they paired or made (`madeBy`)
+          schema:
+            type: boolean
+            default: false
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '204':
@@ -6245,6 +6252,17 @@ components:
       minLength: 1
       maxLength: 40
       pattern: \S
+    Maker:
+      type: object
+      description: The parent who paired or made it, also one who was removed. Missing when nobody noted it.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
     Credential:
       type: object
       required:
@@ -6280,6 +6298,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Id'
+        madeBy:
+          $ref: '#/components/schemas/Maker'
         createdAt:
           type: string
           format: date-time
@@ -6328,6 +6348,8 @@ components:
         viewId:
           $ref: '#/components/schemas/Id'
           description: The view it shows; missing for the standard wall
+        madeBy:
+          $ref: '#/components/schemas/Maker'
         createdAt:
           type: string
           format: date-time
@@ -6527,6 +6549,8 @@ components:
           oneOf:
             - $ref: '#/components/schemas/DeviceChild'
             - type: 'null'
+        madeBy:
+          $ref: '#/components/schemas/Maker'
         pairedAt:
           type: string
           format: date-time

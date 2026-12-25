@@ -89,6 +89,7 @@ fn session(
     let new = New {
         kind,
         adult: Some(adult),
+        maker: None,
         device: None,
         scopes: &[],
         children: None,
@@ -153,6 +154,7 @@ fn open_web_view(change: &Change, phone: &Caller) -> Result<Answer, Fault> {
     let new = New {
         kind: Kind::Adult,
         adult: phone.adult,
+        maker: None,
         device: Some(phone.id),
         scopes: &[],
         children: None,

@@ -760,6 +760,13 @@ pub struct Credential {
     pub expires_at: Option<Timestamp>,
     pub id: Uuid,
     pub kind: CredentialKind,
+    #[serde(
+        rename = "madeBy",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub made_by: Option<Maker>,
     pub name: String,
     pub scopes: Vec<String>,
 }
@@ -862,6 +869,13 @@ pub struct Device {
         skip_serializing_if = "Option::is_none"
     )]
     pub last_seen_at: Option<Timestamp>,
+    #[serde(
+        rename = "madeBy",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub made_by: Option<Maker>,
     pub name: String,
     #[serde(rename = "pairedAt")]
     pub paired_at: Timestamp,
@@ -1028,6 +1042,13 @@ pub struct Display {
     #[serde(rename = "expiresAt")]
     pub expires_at: Timestamp,
     pub id: Uuid,
+    #[serde(
+        rename = "madeBy",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub made_by: Option<Maker>,
     pub name: String,
     pub scopes: Vec<DisplayScope>,
     /// The view it shows; missing for the standard wall
@@ -1999,6 +2020,13 @@ pub struct ListRedemptionsQuery {
     pub status: Option<RedemptionStatus>,
 }
 
+/// The parent who paired or made it, also one who was removed. Missing when nobody noted it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Maker {
+    pub id: Uuid,
+    pub name: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Me {
     pub adult: MeAdult,
@@ -2887,6 +2915,13 @@ impl Limits for RejectInboxItemBody {
         }
         Ok(())
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RemoveAdultQuery {
+    /// Also remove the wall displays, children's devices and keys that they paired or made (`madeBy`)
+    #[serde(rename = "withMade", default)]
+    pub with_made: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

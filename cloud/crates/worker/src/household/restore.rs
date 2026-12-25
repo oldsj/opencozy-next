@@ -356,7 +356,7 @@ fn still_open(change: &Change, open: &[String], parents: &[Uuid]) -> Result<Vec<
         } else if parents.contains(&id) {
             again.push(door);
         } else {
-            adults::remove(change, id)?;
+            adults::remove(change, id, false)?;
         }
     }
     if adults::addresses(change)?.is_empty() {
