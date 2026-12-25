@@ -170,6 +170,24 @@ impl Weekdays {
     }
 }
 
+/// The days a chore is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Days {
+    Weekly(Weekdays),
+    /// One date: "do this on Saturday". It isn't on any other day, so a missed one stays missed. A
+    /// parent who moves it to another date asks for it again: it pays once for each date.
+    Once(Date),
+}
+
+impl Days {
+    pub fn has(self, date: Date) -> bool {
+        match self {
+            Self::Weekly(days) => days.has(date),
+            Self::Once(day) => day == date,
+        }
+    }
+}
+
 /// A daily span of local time. The start is inside it and the end isn't. An end before the start is
 /// on the next day.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

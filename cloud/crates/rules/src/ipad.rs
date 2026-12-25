@@ -4,6 +4,13 @@
 //! Time that has started runs to the end the iPad was told, also when it is offline since. Only a
 //! parent can end it early, and an offline iPad hears that once it is back.
 //!
+//! So ending early takes two steps. The parent ends it (`end_early`): the windows are "ending", and
+//! nothing is banked. Once the iPad won't be open for them any more it says so (`locked`), and what
+//! is left at that moment can go back to the bank. If it never does, the time runs out as planned and
+//! nothing comes back, because the iPad may have been open all along. Queued windows wait too: an
+//! offline iPad stays open through them. No new time starts meanwhile, so everything behind a window
+//! that is ending is ending as well.
+//!
 //! A child starts time only within their allowed hours, and only up to their end. A parent isn't
 //! limited by them. Used time never comes back, except when a parent ends it early and says so.
 
@@ -31,8 +38,18 @@ pub struct Unlock {
     pub id: Uuid,
     pub credit: Uuid,
     pub starts: Moment,
-    /// Moves only when a parent ends it early. The same as `starts` when it never ran.
+    /// Moves only when a parent ended it early and the iPad has locked. The same as `starts` when it
+    /// never ran.
     pub ends: Moment,
+    /// A parent ended it early, and what they want with the rest. It stays set once that is done.
+    pub ending: Option<Rest>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rest {
+    /// Back to the bank.
+    PutBack,
+    Gone,
 }
 
 /// What starting time did.
@@ -53,7 +70,18 @@ pub enum End {
     Queued,
 }
 
-/// What ending time early did, in seconds.
+/// Time a parent ended early while the iPad hasn't said yet that it locked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    /// The first window that is ending. The iPad is told this ID, and names it once it has locked.
+    pub window: Uuid,
+    /// When the last of that time runs out. If the iPad says nothing until then, nothing is put back.
+    pub until: Moment,
+    /// The seconds that would be put back if the iPad answered now.
+    pub put_back: i64,
+}
+
+/// What ending time early did once the iPad had locked, in seconds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Ended {
     pub cut: i64,
@@ -113,7 +141,7 @@ impl Ipad {
         if wanted == 0 {
             return Err(Refusal::NothingBanked);
         }
-        let starts = self.queue_end(now);
+        let starts = self.queue_end(now)?;
         let room = limit.map_or(wanted, |limit| limit - starts);
         if room <= 0 {
             return Err(Refusal::HoursFull {
@@ -129,6 +157,7 @@ impl Ipad {
                 credit: taken.credit,
                 starts: from,
                 ends,
+                ending: None,
             });
         }
         Ok(Started {
@@ -138,36 +167,74 @@ impl Ipad {
         })
     }
 
-    /// A parent ends time early. With `put_back` the unused seconds go back to the bank, except to a
-    /// reward that was canceled or a gift that was taken back.
-    pub fn end_early(&mut self, what: End, put_back: bool, now: &Now) -> Result<Ended, Refusal> {
+    /// A parent ends time early. Nothing is banked until the iPad has locked. A window that is ending
+    /// already keeps its first `put_back`, so it makes no difference whether the iPad answered in
+    /// between. A child without an iPad has none to wait for: call `locked` right after.
+    pub fn end_early(&mut self, what: End, put_back: bool, now: &Now) -> Result<Waiting, Refusal> {
+        let rest = if put_back { Rest::PutBack } else { Rest::Gone };
+        for window in self.windows.iter_mut().filter(|w| w.is_to_run(now)) {
+            if what == End::Now || window.starts > now.at {
+                window.ending.get_or_insert(rest);
+            }
+        }
+        self.waiting(now).ok_or(Refusal::NothingToEnd)
+    }
+
+    /// The iPad says that it won't be open any more for a window that is ending, nor for those behind
+    /// it. They end now, by the server's clock, and unused seconds that a parent wanted back go to
+    /// the bank, except to a reward that was canceled or a gift that was taken back.
+    ///
+    /// It is a report, not a wish: about a window that is over, unknown or not ending, it changes
+    /// nothing. `waiting` names the next one, if any. When the child has more than one iPad, call it
+    /// once the last of them has said so.
+    pub fn locked(&mut self, window: Uuid, now: &Now) -> Result<Ended, Refusal> {
         let mut done = Ended::default();
-        let ends_too = |w: &Unlock| what == End::Now || w.starts > now.at;
-        for window in self
-            .windows
-            .iter_mut()
-            .filter(|w| w.is_to_run(now) && ends_too(w))
-        {
-            let end = now.at.max(window.starts);
-            let unused = window.ends - end;
-            window.ends = end;
+        let to_run = self.windows.iter_mut().filter(|w| w.is_to_run(now));
+        for window in to_run.skip_while(|w| w.id != window) {
+            let Some(rest) = window.ending else { break };
+            let unused = window.unused(now);
+            window.ends = window.ends + -unused;
             done.cut += unused;
-            if put_back {
+            if rest == Rest::PutBack {
                 done.put_back += self.bank.put_back(window.credit, unused)?;
             }
         }
-        if done.cut == 0 {
-            Err(Refusal::NothingToEnd)
-        } else {
-            Ok(done)
+        Ok(done)
+    }
+
+    /// What a parent ended early while the iPad hasn't locked. A parent sees "Waiting for the iPad to
+    /// lock", the iPad gets the window, and the child sees what will come back.
+    pub fn waiting(&self, now: &Now) -> Option<Waiting> {
+        let to_run = self.windows.iter().filter(|w| w.is_to_run(now));
+        let ending: Vec<_> = to_run.filter(|w| w.ending.is_some()).collect();
+        let open = |id| self.bank.credits.iter().any(|c| c.id == id && !c.closed);
+        let back = ending
+            .iter()
+            .filter(|w| w.ending == Some(Rest::PutBack) && open(w.credit));
+        Some(Waiting {
+            window: ending.first()?.id,
+            until: ending.last()?.ends,
+            put_back: back.map(|w| w.unused(now)).sum(),
+        })
+    }
+
+    /// The bank, to cancel the reward a credit was bought with or to take a gift back. Refused while
+    /// time from that credit may still come back: only the iPad can tell how much of it was used.
+    pub fn bank_to_close(&mut self, credit: Uuid, now: &Now) -> Result<&mut Bank, Refusal> {
+        let comes_back = |w: &Unlock| w.credit == credit && w.ending == Some(Rest::PutBack);
+        let mut to_run = self.windows.iter().filter(|w| w.is_to_run(now));
+        if to_run.any(comes_back) {
+            self.not_waiting(now)?;
         }
+        Ok(&mut self.bank)
     }
 
     /// When the iPad locks: the end of the windows that run back to back from now. None while it is
-    /// locked. This is what the iPad is told, with no shorter limit.
+    /// locked, or should be because a parent ended the time. This is what the iPad is told, with no
+    /// shorter limit.
     pub fn unlocked_until(&self, now: &Now) -> Option<Moment> {
         let mut until = None;
-        for window in &self.windows {
+        for window in self.windows.iter().filter(|w| w.ending.is_none()) {
             let from = until.unwrap_or(now.at);
             if window.starts <= from && window.ends > from {
                 until = Some(window.ends);
@@ -176,22 +243,39 @@ impl Ipad {
         until
     }
 
-    /// For how many seconds the house may let this child's game sites through. 0 is no.
+    /// For how many seconds the house may let this child's game sites through. 0 is no, also as soon
+    /// as a parent ends the time: the house hears that by itself.
     pub fn games_seconds(&self, now: &Now) -> i64 {
         self.unlocked_until(now)
             .map_or(0, |until| (until - now.at).min(HOUSE_SECONDS))
     }
 
-    /// When new time would start: after everything that is still to run.
-    fn queue_end(&self, now: &Now) -> Moment {
+    /// When new time would start: after everything that is still to run. Refused while time is ending:
+    /// an iPad that hasn't heard of that is still open, and wouldn't hear of the new time either.
+    fn queue_end(&self, now: &Now) -> Result<Moment, Refusal> {
+        self.not_waiting(now)?;
         let to_run = self.windows.iter().filter(|w| w.is_to_run(now));
-        to_run.map(|w| w.ends).fold(now.at, Moment::max)
+        Ok(to_run.map(|w| w.ends).fold(now.at, Moment::max))
+    }
+
+    fn not_waiting(&self, now: &Now) -> Result<(), Refusal> {
+        match self.waiting(now) {
+            Some(waiting) => Err(Refusal::WaitingForIpad {
+                until: now.when(waiting.until),
+            }),
+            None => Ok(()),
+        }
     }
 }
 
 impl Unlock {
     fn is_to_run(&self, now: &Now) -> bool {
         self.ends > self.starts && self.ends > now.at
+    }
+
+    /// The seconds still to run.
+    fn unused(&self, now: &Now) -> i64 {
+        self.ends - now.at.max(self.starts)
     }
 }
 
@@ -262,7 +346,7 @@ impl TimeRequest {
             Choice::HalfHour => 30 * 60,
             Choice::Hour => 60 * 60,
             Choice::AllDay => {
-                let starts = ipad.queue_end(now);
+                let starts = ipad.queue_end(now)?;
                 let seconds = all_day_end(ipad.hours.as_ref(), now) - starts;
                 if seconds <= 0 {
                     return Err(Refusal::AlreadyUntil {
