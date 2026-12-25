@@ -5,10 +5,11 @@ use crate::{
     directory::{Call, Reply},
     door,
     fault::{Fault, must, refuse, refused},
-    front::Done,
+    front::{self, Done},
     household::{self, displays},
     limit, objects,
     runtime::{now_ms, random},
+    signin::session_cookie,
 };
 use api::{
     access::Kind,
@@ -37,7 +38,8 @@ pub async fn start(request: &Request, env: &Env, done: &mut Done) -> Result<Answ
         let words = "Too many displays are pairing. Try again in a few minutes.";
         return refuse(503, "pairing_busy", words);
     }
-    done.cookie = Some(door::waiting_cookie(&token, CODE_S + LONGER_S));
+    done.cookies
+        .push(door::waiting_cookie(&token, CODE_S + LONGER_S));
     created(&Pairing {
         code,
         expires_at: must(jiff::Timestamp::from_second(until).ok())?,
@@ -64,7 +66,13 @@ pub async fn claim(request: &Request, env: &Env, done: &mut Done) -> Result<Answ
     let call = household::Call::Claim(door);
     let answer: Option<Answer> = objects::household(env, &leads.store, &call).await?;
     let answer = answer.ok_or_else(gone)?;
-    done.cookie = Some(door::set_cookie(door::DISPLAY, &token, displays::LASTS_S));
+    done.cookies
+        .push(door::set_cookie(door::DISPLAY, &token, displays::LASTS_S));
+    // From now on this is a shared screen: no parent is signed in here.
+    if door::has_cookie(request, door::SESSION)? {
+        let _ = front::sign_out(request, env, door::SESSION).await; // the wall's cookie counts before it anyway
+        done.cookies.push(session_cookie("", 0));
+    }
     Ok(answer)
 }
 

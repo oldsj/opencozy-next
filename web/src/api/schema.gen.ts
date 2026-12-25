@@ -294,8 +294,8 @@ export interface paths {
         };
         /**
          * What this wall display may show
-         * @description Its scopes, so the board offers only what it can load, and the cards of the view a parent chose
-         *     for it. Cards outside its scopes are left out. Ask again on the live topic `views`.
+         * @description Whose wall it is, its scopes, so the board offers only what it can load, and the cards of the
+         *     view a parent chose for it. Cards outside its scopes are left out. Ask again on the live topic `views`.
          */
         get: operations["getDisplaySession"];
         put?: never;
@@ -2437,6 +2437,7 @@ export interface components {
             size: components["schemas"]["CardSize"];
         };
         DisplaySession: {
+            household: components["schemas"]["Household"];
             scopes: components["schemas"]["DisplayScope"][];
             /** @description The cards of its view, from top to bottom. Missing for the standard wall. */
             cards?: components["schemas"]["ViewCard"][];
@@ -4480,7 +4481,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description This display's scopes and view */
+            /** @description This display's household, scopes and view */
             200: {
                 headers: {
                     [name: string]: unknown;

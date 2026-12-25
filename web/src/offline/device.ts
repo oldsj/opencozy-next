@@ -1,5 +1,5 @@
 // The wall and a child's page as one device: who it belongs to, whether OpenCozy can be reached, and
-// the ticks still to send. It all hangs on one question, "who am I?" (`ask`): only OpenCozy's own 401
+// the ticks still to send. It all hangs on one question, "who am I?" (`ask`): only OpenCozy's own no
 // to it ends a pairing, and only its answer lets a held tick go out.
 import { onlineManager, type QueryClient } from '@tanstack/react-query';
 
@@ -41,12 +41,14 @@ async function answered(response: Response): Promise<boolean> {
   return isAnswer(await response.clone().json().catch(() => undefined));
 }
 
+// Only a wall may ask the one and only a child's page the other. A 403 is someone else's browser, like a
+// parent's: it has to be paired.
 async function ask(place: Place): Promise<Who | 'ended' | 'away'> {
   const init = { signal: AbortSignal.timeout(ANSWER_MS) };
   try {
-    const { data, error, response } = place === 'kid' ? await client.GET('/device/session', init) : await client.GET('/household', init);
-    if (data) return 'child' in data ? { household: data.household, child: data.child } : { household: data };
-    return response.status === 401 && isAnswer(error) ? 'ended' : 'away';
+    const { data, error, response } = place === 'kid' ? await client.GET('/device/session', init) : await client.GET('/display/session', init);
+    if (data) return 'child' in data ? { household: data.household, child: data.child } : { household: data.household };
+    return [401, 403].includes(response.status) && isAnswer(error) ? 'ended' : 'away';
   } catch {
     return 'away';
   }

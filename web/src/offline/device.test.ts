@@ -12,6 +12,7 @@ const harbor = { ...maple, id: 'harbor', name: 'Harbor House' };
 const tapped = { day: '2026-12-24', itemId: 'cat', title: 'Feed the cat', childName: 'Abby' };
 
 const json = (status: number, body: unknown) => Response.json(body, { status });
+const wall = (household: typeof maple) => json(200, { household, scopes: ['today'] });
 const refuse = (status: number, code: string) => json(status, { error: { code, message: `No: ${code}.` } });
 const errorPage = (status: number) => new Response('<h1>Error 1033</h1>', { status, headers: { 'Content-Type': 'text/html' } });
 
@@ -20,7 +21,7 @@ let server: { who: () => Response; tick: () => Response };
 let sent: { key: string | null; day: string }[];
 const none = () => { throw new TypeError('Failed to fetch'); };
 const noNetwork = { who: none, tick: none };
-const counts = { who: () => json(200, maple), tick: () => json(200, { id: 'cat', title: 'Feed the cat', state: 'pending' }) };
+const counts = { who: () => wall(maple), tick: () => json(200, { id: 'cat', title: 'Feed the cat', state: 'pending' }) };
 
 const stops: (() => void)[] = [];
 /** Opens the page: a new one each time, with only what the browser kept. */
@@ -139,7 +140,8 @@ describe('one pairing', () => {
 
   it.each([
     ['unpaired', { ...counts, who: () => refuse(401, 'unauthorized') }, 'ended'],
-    ['another household’s', { ...counts, who: () => json(200, harbor) }, 'online'],
+    ['a parent’s browser now', { ...counts, who: () => refuse(403, 'forbidden') }, 'ended'],
+    ['another household’s', { ...counts, who: () => wall(harbor) }, 'online'],
   ])('deletes everything once the display is %s, and sends nothing', async (_, then, status) => {
     const { device, queryClient } = await restartedWall(then);
     await is(device, status);
