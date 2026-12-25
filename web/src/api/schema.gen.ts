@@ -129,7 +129,7 @@ export interface paths {
         put?: never;
         /**
          * Issue a service or assistant credential
-         * @description Needs a sign-in within the last 10 minutes. The secret is in this response only.
+         * @description Needs a sign-in within the last 10 minutes. The secret is in this response only. A service has one permission, so that each caller in the house has a key of its own: 400 `one_permission` for more. An assistant acts for every child, as its adult does.
          */
         post: operations["createCredential"];
         delete?: never;
@@ -4052,6 +4052,7 @@ export interface operations {
                     /** @enum {string} */
                     kind: "service" | "assistant";
                     name: string;
+                    /** @description One for a service, any number for an assistant */
                     scopes: string[];
                     /** @default false */
                     allChildren?: boolean;

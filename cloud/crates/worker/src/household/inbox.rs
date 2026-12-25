@@ -1,6 +1,7 @@
 //! What waits for a parent. Each area keeps its own questions; here they come together.
 use super::{
     credentials::Caller,
+    push::{self, What},
     today,
     work::{Change, Look},
 };
@@ -68,6 +69,7 @@ pub fn change(change: &Change, caller: &Caller, wanted: InboxChange) -> Result<A
     };
     for (_, decide) in AREAS {
         if let Some(answer) = decide(change, caller, item, &decision)? {
+            push::parents(change, What::Answered(item))?;
             return Ok(answer);
         }
     }

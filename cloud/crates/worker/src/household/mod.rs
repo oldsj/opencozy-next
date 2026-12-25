@@ -6,11 +6,13 @@ mod credentials;
 pub mod displays;
 mod inbox;
 mod jobs;
+mod keys;
 mod live;
 #[cfg(feature = "local")]
 mod local;
 mod people;
 mod points;
+mod push;
 pub mod sessions;
 mod today;
 mod work;
@@ -21,6 +23,7 @@ use crate::{
     fault::{Fault, not_found, refuse, refused},
     objects,
     runtime::now_ms,
+    seal::Seal,
     store::{Area, Store},
 };
 use api::{
@@ -56,6 +59,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
         Wanted::AuthRead(wanted) => people::read_me(look, caller, wanted),
         Wanted::ChildrenRead(wanted) => people::read_children(look, caller, wanted),
         Wanted::ChoresRead(wanted) => chores::read(look, caller, wanted),
+        Wanted::CredentialsRead(wanted) => keys::read(look, caller, wanted),
         Wanted::DisplaysRead(wanted) => displays::read(look, caller, wanted),
         Wanted::HouseholdRead(wanted) => people::read_household(look, caller, wanted),
         Wanted::InboxRead(wanted) => inbox::read(look, caller, wanted),
@@ -71,6 +75,7 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
     match wanted {
         Wanted::ChildrenChange(wanted) => people::change_children(change, caller, wanted),
         Wanted::ChoresChange(wanted) => chores::change(change, caller, wanted),
+        Wanted::CredentialsChange(wanted) => keys::change(change, caller, wanted),
         Wanted::DisplaysChange(wanted) => displays::change(change, caller, wanted),
         Wanted::HouseholdChange(wanted) => people::change_household(change, caller, wanted),
         Wanted::InboxChange(wanted) => inbox::change(change, caller, wanted),
@@ -100,11 +105,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::FollowGoogleCalendar,
     Operation::AddHouseCalendar,
     Operation::ReplaceHouseEvents,
-    // credentials
-    Operation::ListCredentials,
-    Operation::CreateCredential,
-    Operation::RevokeCredential,
-    Operation::GetOwnCredential,
     // devices
     Operation::ListDevices,
     Operation::CreateDevicePairing,
@@ -320,6 +320,12 @@ impl Household {
     #[cfg(feature = "local")]
     fn shifted(&self) -> Result<i64, Fault> {
         local::shifted(&self.store)
+    }
+
+    /// Seals and opens this family's secrets for one purpose.
+    #[allow(dead_code, reason = "the areas with something to seal come one by one")]
+    fn seal(&self, purpose: &'static str) -> Result<Seal, Fault> {
+        Seal::new(&self.env, people::id(&self.store)?, purpose)
     }
 
     fn storage(&self) -> Storage {

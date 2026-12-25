@@ -6,6 +6,7 @@ use super::{
     live::Topic,
     people,
     points::{self, Note},
+    push::{self, What},
     work::{Change, Look},
 };
 use crate::{
@@ -192,6 +193,9 @@ fn tick(
                 "points": on_day.points, "now": change.now.at.0, "approved": approved, "adult": caller.adult,
             }),
         )?;
+        if !approved {
+            push::parents(change, What::Asked(tick.id))?;
+        }
     }
     Ok(on_day)
 }

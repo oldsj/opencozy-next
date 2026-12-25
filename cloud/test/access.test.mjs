@@ -4,17 +4,15 @@
 // can be asked with.
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
-import { readdirSync } from "node:fs";
 import { after, test } from "node:test";
+import { areas } from "../local/areas.mjs";
 import { SITE, each, signature, start } from "../local/world.mjs";
 import { KINDS, SCOPES, notReady, operations, resolve } from "../local/contract.mjs";
 
 const world = await start();
 after(() => world.close());
 
-/** What each area has to say about its operations: one file per area. */
-const folder = new URL("../local/things/", import.meta.url);
-const areas = await Promise.all(readdirSync(folder).map((file) => import(new URL(file, folder))));
+/** What each area has to say about its operations. */
 const bodies = Object.assign({}, ...areas.map((area) => area.bodies));
 const refused = Object.assign({}, ...areas.map((area) => area.refused));
 

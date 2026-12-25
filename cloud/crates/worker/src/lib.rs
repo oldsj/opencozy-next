@@ -13,6 +13,7 @@ mod objects;
 mod page;
 mod pairing;
 mod runtime;
+mod seal;
 mod settings;
 mod signin;
 mod store;

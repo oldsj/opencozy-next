@@ -193,7 +193,7 @@ export function ConnectionsPage() {
           <SegmentedControl
             label="Kind"
             value={kind}
-            onChange={(k) => { setKind(k); setScopes((s) => s.filter((x) => kindScopes[k].includes(x))); }}
+            onChange={(k) => { setKind(k); setScopes([]); }}
             options={[
               { value: 'service', label: kindLabels.service.label },
               { value: 'assistant', label: kindLabels.assistant.label },
@@ -201,14 +201,14 @@ export function ConnectionsPage() {
           />
           <p className="m-0 text-muted-foreground">{kindLabels[kind].detail}</p>
           <Input label="Name" hint="So you recognise it later, such as Router." maxLength={80} value={name} onChange={(e) => { setName(e.target.value); }} required />
-          <Section title="It can">
+          <Section title="It can" description={kind === 'service' ? 'One thing for each key. Add another connection for the rest.' : undefined}>
             <List>
               {kindScopes[kind].map((scope) => (
                 <ListRow
                   key={scope}
                   title={scopeLabels[scope] ?? scope}
                   meta={scope}
-                  trailing={<CheckCircle checked={scopes.includes(scope)} label={scopeLabels[scope] ?? scope} onClick={() => { setScopes((s) => toggle(s, scope)); }} />}
+                  trailing={<CheckCircle checked={scopes.includes(scope)} label={scopeLabels[scope] ?? scope} onClick={() => { setScopes((s) => (kind === 'service' ? [scope] : toggle(s, scope))); }} />}
                 />
               ))}
             </List>
