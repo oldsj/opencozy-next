@@ -1,6 +1,8 @@
 // Wall screens: how one is let in, and that it is out at once.
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { after, test } from "node:test";
+import * as apple from "../local/outside/apple.mjs";
 import { start } from "../local/world.mjs";
 import { address } from "../local/things/displays.mjs";
 
@@ -65,6 +67,34 @@ test("a view shows no wall more than it may see, and is gone from the walls when
   assert.equal((await adult.send("DELETE", `/views/${viewId}`)).status, 204);
   assert.equal(await shows(), undefined);
   assert.equal((await adult.get("/displays")).body[0].viewId, undefined);
+});
+
+test("parents hear once when a wall turns up on another network, and the network is stored nowhere", async () => {
+  const home = await family("Maple House");
+  const token = randomBytes(32).toString("hex");
+  await (await home.as("phone")).send("PUT", "/phone/session/push", { token, environment: "production" });
+  const wall = await home.as("display", { scopes: ["today"] });
+  const [first, second, third] = [address(), "2001:db8:1:2::3", address()];
+  const from = async (ip) => assert.equal((await wall.send("GET", "/today", undefined, { headers: { "CF-Connecting-IP": ip } })).status, 200);
+  const jobs = async () => (await home.rows("SELECT json_quote(key) AS json FROM job WHERE kind = 'send_push'")).length;
+  // A home has two kinds of address, and the wall uses both in its first hour.
+  await from(first);
+  await from(second);
+  await home.pass(2 * 24 * 60 * 60);
+  await from(first);
+  await from("2001:db8:1:2::4");
+  assert.equal((await jobs()) + apple.sent.length, 0);
+
+  await from(third);
+  const [{ payload, replaces }] = await apple.to(token);
+  assert.equal(payload.aps.alert.title, "A wall screen is on another network");
+  assert.equal(replaces, `wall/${wall.id}`);
+  await from(third);
+  await from(first);
+  for (const end = Date.now() + 5000; (await jobs()) > 0; ) assert.ok(Date.now() < end, "a notification is stuck");
+  assert.equal(apple.sent.length, 1);
+  const all = JSON.stringify([await home.everything(), await home.rows("SELECT json_array(wall, network, used) AS json FROM wall_network")]);
+  assert.ok(![first, "2001:db8", "8193:3512", third].some((ip) => all.includes(ip)));
 });
 
 test("a code entered by two families at once lets the wall into one of them", async () => {

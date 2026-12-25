@@ -8,6 +8,7 @@ crates/rules     Points and time: plain functions, no Cloudflare
 crates/api       The contract in Rust: types, limits, who may call what. src/generated is made by `cargo xtask gen`
 crates/worker    The Worker (src/*.rs) and the household (src/household/*.rs)
 crates/xtask     The generator
+operator/        The way in for whoever runs the installation
 local/           The world around it, for tests and `make dev`: made-up families, and stand-ins for services outside
 test/            Tests against the built Worker
 ```
@@ -62,10 +63,12 @@ example. The shared files get one line each, in alphabetical order.
 7. **Notifications.** `push::parents(change, What::…)` tells the parents, `push::device(change, id)` wakes a child's
    device. Both only write a job. An `Asked` is sent only while its item is in the inbox. When one leaves it other than
    by a parent's answer, say `Answered`. `local/outside/apple.mjs` stands in for Apple in tests and keeps what was sent.
-8. **Tests.** A file in `local/things/` that makes one of each of your things and says what a good request looks like.
+8. **Export.** A parent can download everything: a list in `export.rs` with your columns, or a line in
+   `test/export.test.mjs` with the reason why one stays out.
+9. **Tests.** A file in `local/things/` that makes one of each of your things and says what a good request looks like.
    With it `test/access.test.mjs` asks each of your operations as everybody, from both families. Then
    `test/<area>.test.mjs` for what must hold: money, points, safety, time. `home.pass(seconds)` moves a family's clock.
-8. **`make dev`.** What each made-up family should have to look at goes into `dev` in the same file in `local/things/`. A
+10. **`make dev`.** What each made-up family should have to look at goes into `dev` in the same file in `local/things/`. A
    service that the Worker asks outside is played by a file in `local/outside/`, with its `address` and `answer(request)`;
    nothing else is reached, from the tests either. Both folders are read whole, so there is no list to add to.
 
@@ -88,6 +91,43 @@ delete what they have saved), and a command sent again later, also with a child'
   read again, such as a calendar link, is stored as `change.seal("calendar")?.close_text(&row_id, &link)?` gives it.
 - Put anything behind the feature `local` that a real household could need, or reach it from a request.
 
+## The operator
+
+Whoever runs the installation makes families, starts them, and brings back backups. No request from outside leads to any
+of that (`household/operator.rs`), and the app has no key for it. The way in is there only while it is used:
+
+```text
+$ cd cloud && node operator/ask.mjs
+Ready.
+new @/somewhere/private/family.json
+The new object is 6f…
+200 {"household":"…","parents":["…"],"children":["…"]}
+```
+
+`ask.mjs` deploys `operator/worker.js`, a second Worker that binds to the app's objects, asks it one question per line,
+and deletes it at the end, also after an error or Ctrl-C. It answers only to a key made for that run, which the script
+keeps in its memory, and refuses everybody 30 minutes after it was deployed. If one is left from an earlier time, the
+next run deletes it first.
+
+It needs `npx wrangler login`, or `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`: a token for this one account with
+"Workers Scripts: Edit" and "Workers R2 Storage: Read". The account also needs a workers.dev subdomain.
+
+| Line | |
+| --- | --- |
+| `families`, `backups` | What there is, and in which object. No names |
+| `new {"Make": …}` | A new family, not started. It has a `name`, a `zone` (`America/New_York`), `parents` (each a `name` and an `email`) and `children` (each a `name`, and if they had one in the app from before, that `id`; also a `color`) |
+| `<object> {"Started": true}` | Its apps use this server from now on. With `false` they go back to the one from before; the Worker takes up to a minute to notice, so start that one after it |
+| `<object> "Who"` | Which family is in it, and from which backup |
+| `<object> "BackUp"`, `new {"Restore": …}`, `<object> {"TakeOver": …}`, `<object> "OpenDoors"` | [Backups](#backups) |
+
+- `@` and a path instead of the question reads it from a file. Real names belong there, and the file outside of every Git
+  repository; the script refuses it otherwise.
+- `Restore`, `TakeOver` and `{"Started": false}` say which family and which backup they are about, and want the family's
+  ID on the next line.
+- When the lines come from a file or a program, the first refusal ends it.
+- Later parents are added in the app (`household/adults.rs`). Access has a list of addresses of its own, so theirs goes in
+  there too.
+
 ## Backups
 
 `household/backup.rs` writes one each night at 3 AM, on the family's clock: every table, as it finds them in the
@@ -95,17 +135,19 @@ database, so yours is in it without a word from you. It holds only `TEXT` and `I
 it fails. It is sealed with `SEAL_KEY` and lies in R2 as `<household>/<time>`. After 30 days it goes. When none has worked
 for six hours, the parents are told.
 
-`household/restore.rs` brings one back. The operator asks the objects, as `{"Operator": …}`:
+`household/restore.rs` brings one back. [The operator](#the-operator) asks:
 
-1. `"BackUp"`, at the object that has the family, if it still answers: what came after the last backup is lost otherwise.
-2. `{"Restore": "<household>/<time>"}`, at an object with a new name. It takes all of the file or nothing, reads it again
+1. `<object> "BackUp"`, at the one that has the family, if it still answers: what came after the last backup is lost
+   otherwise.
+2. `new {"Restore": "<household>/<time>"}`. The new object takes all of the file or nothing, reads it again
    from its tables, and answers how many rows it has. Nobody can ask it yet.
-3. `{"TakeOver": {"lost": false, "parents": []}}`, at the same one. The old object stops, and then the Directory sends
-   everybody to the new one. If it fails, ask again; if it refuses, the family stays where it is. With `lost` it goes on
+3. `<object> {"TakeOver": {"lost": false, "parents": []}}`, at the new one. The old object stops, and then the Directory
+   sends everybody to the new one. If it fails, ask again; if it refuses, the family stays where it is. With `lost` it goes on
    although the old one doesn't answer.
 
 - An object that has stopped closes its sockets and refuses everything (503 `moved`), and the Worker asks the Directory
-  again. It keeps its data, and `TakeOver` at that one is the way back, also when step 3 stopped halfway.
+  again. The operator's `BackUp`, `OpenDoors` and `Started` are refused there too: they would tell of the old copy. It
+  keeps its data, and `TakeOver` at that one is the way back, also when step 3 stopped halfway.
 - Before an object does its jobs, it asks the Directory whether the family is still there, and stops if not. So one that
   was lost and wakes up later doesn't back up its old copy, or send anything.
 - Codes that open something once don't come back. If your area has any, add a line in `still_open`.
@@ -124,8 +166,8 @@ Nobody finds their family without it, and it isn't in the backups. All it knows 
   the household checks for itself who comes in.
 - **It is gone:** `{"TakeOver": {"lost": true, "parents": []}}` at each object that has a family. If that is gone too,
   restore a backup into a new one first. The Directory then learns the family and all of its doors; nobody can tell who was
-  removed since that backup. It counts as started, so not before the move, please. Which object a family was in is in its
-  newest backup in R2, as the metadata `object`.
+  removed since that backup. It counts as started; before the move, say `{"Started": false}` at once. `backups` says which
+  object a family was in when each was made.
 - **Rewinding it:** Cloudflare can take an object's database back to any moment of the last 30 days, but only from its own
   code (`getBookmarkForTime`, `onNextSessionRestoreBookmark`), and we have none for that. Because of the two above we don't
   need it. If it is ever done: the doors opened since are missing, and a family that moved since is sent to the object it
@@ -133,10 +175,5 @@ Nobody finds their family without it, and it isn't in the backups. All it knows 
 
 ## What isn't here yet
 
-- Limits on how often somebody may try to sign in, needed before the first deploy. Pairing has one
-  (`limit::tries`).
-- Adding a household, and parents to it. Only tests do it now (`household/local.rs`, `people::add_adult`).
-- The operator's way in. Making a household, `Operator` (above) and the import are asked straight at an object, which
-  only a program that holds the binding can do. Tests do it with `world.object`.
 - The import. A household that hasn't started answers 409 `not_started` to all but `/started` and what is in
   `BEFORE_THE_START` (`front.rs`), so the import has to go in there.
