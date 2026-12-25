@@ -26,6 +26,7 @@ pub mod sessions;
 mod tiles;
 mod today;
 mod views;
+mod wakes;
 mod work;
 
 use crate::{
