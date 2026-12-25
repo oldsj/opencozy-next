@@ -180,8 +180,8 @@ an ID, and the IDs that were paid come along. So one that is sent again isn't pa
 The app from before stays ready for a while. To go back to it: `<object> {"Started": false}`, wait a minute, and start that
 one. It knows nothing of what happened here, so a parent enters it there by hand, from "Changed since the switch"
 (`/since-switch`, `household/since_switch.rs`): what each child brought along and has now, what was done and is paid
-already, and which rewards are still owed. The page works also while this server says "not started". It can't work while
-this server doesn't answer at all, so whoever sees trouble coming opens it first.
+already, and everything that still waits, however old it is. The page works also while this server says "not started". It
+can't work while this server doesn't answer at all, so whoever sees trouble coming opens it first.
 
 ### The backup from before
 

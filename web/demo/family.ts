@@ -340,7 +340,7 @@ on('patch', '/household', ({ body }) => {
 on('get', '/household/export', () => ok({ about: 'A made-up family', household, children: live() }));
 on('get', '/household/since-switch', () =>
   ok({
-    firstDay: localDate(new Date(Date.now() - 2 * day)),
+    firstDay: localDate(new Date(Date.now() - 15 * day)),
     children: live().map((k, at) => ({
       id: k.id, name: k.name, isNew: false, running: k.windows.some((w) => w.end > Date.now()),
       points: { then: 20, now: balance(k.id) },
@@ -349,8 +349,10 @@ on('get', '/household/since-switch', () =>
       done: at > 0 ? [] : [
         { day: localDate(new Date()), title: 'Set the table', kind: 'chore' as const, points: 3, paid: false },
         { day: localDate(new Date(Date.now() - day)), title: 'Feed the cat', kind: 'chore' as const, points: 5, paid: true },
+        { day: localDate(new Date(Date.now() - 12 * day)), title: 'Water the plants', kind: 'chore' as const, points: 2, paid: false },
       ],
       rewards: at > 0 ? [] : [{ title: 'Ice cream', cost: 10 }],
+      asksForTime: at === 0,
     })),
   }),
 );

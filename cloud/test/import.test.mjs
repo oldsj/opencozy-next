@@ -190,6 +190,7 @@ test("a family arrives with every point and second, and nothing from before can 
   const [ice] = (await later.get("/rewards")).body.rewards.filter(({ title }) => title === "Ice cream");
   await later.made(`/children/${robin}/redemptions`, { rewardId: ice.id });
   for (const startNow of [false, true]) assert.equal((await later.post(`/children/${robin}/screen-time/grant`, { minutes: 10, startNow })).status, 200);
+  assert.equal((await (await home.as("device")).post(`/children/${robin}/time-requests`)).status, 201);
   const ash = await later.made("/children", { name: "Ash" });
   await world.object("DIRECTORY", "directory", { Started: { household: home.household, started: false } });
   const back = await home.as("adult");
@@ -207,8 +208,9 @@ test("a family arrives with every point and second, and nothing from before can 
           { day: home.today(1), title: "Feed the cat", kind: "chore", points: 5, paid: false },
         ],
         rewards: [{ title: "Ice cream", cost: 4 }],
+        asksForTime: true,
       },
-      { id: ash.id, name: "Ash", isNew: true, running: false, points: same, ipadSeconds: same, tvSeconds: same, done: [], rewards: [] },
+      { id: ash.id, name: "Ash", isNew: true, running: false, points: same, ipadSeconds: same, tvSeconds: same, done: [], rewards: [], asksForTime: false },
     ],
   });
 
@@ -216,13 +218,20 @@ test("a family arrives with every point and second, and nothing from before can 
   const all = await home.everything();
   assert.deepEqual(tables.filter((table) => !NOT_MOVED[table] && !(all[table]?.length > 0)), [], "a table that nobody thought of");
 
-  // A month later the parents' answers are thrown away. The chore with a date is still open in the app from before.
+  // A month later the parents' answers are thrown away. The chore with a date is still open in the app from before,
+  // and what waits for a parent is in neither total.
   await home.rows("DELETE FROM finish WHERE decided IS NOT NULL");
   const [first] = (await back.get("/household/since-switch")).body.children;
   assert.deepEqual(first.done.map(({ title, points, paid }) => [title, points, paid]), [["Return the books", 2, true], ["Feed the cat", 5, true], ["Feed the cat", 5, false]]);
   await home.pass(31 * 86_400);
   const [month] = (await (await home.as("adult")).get("/household/since-switch")).body.children;
-  assert.deepEqual(month.done, [{ day: home.today(2), title: "Return the books", kind: "chore", points: 2, paid: true }]);
+  assert.deepEqual([month.done, month.rewards, month.asksForTime], [
+    [
+      { day: home.today(2), title: "Return the books", kind: "chore", points: 2, paid: true },
+      { day: home.today(1), title: "Feed the cat", kind: "chore", points: 5, paid: false },
+    ],
+    [{ title: "Ice cream", cost: 4 }], true,
+  ]);
 });
 
 test("what doesn't add up leaves nothing", async () => {
