@@ -99,6 +99,10 @@ paths:
     $ref: started.yaml#/started
   /household:
     $ref: household.yaml#/household
+  /adults:
+    $ref: adults.yaml#/adults
+  /adults/{adultId}:
+    $ref: adults.yaml#/adult
   /children:
     $ref: children.yaml#/children
   /children/{childId}:

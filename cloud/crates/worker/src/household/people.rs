@@ -1,6 +1,6 @@
-//! The family: the household itself, its parents and its children.
+//! The family: the household itself and its children. `adults.rs` has what is done with the parents.
 use super::{
-    credentials::{self, Caller},
+    credentials::Caller,
     inbox,
     live::Topic,
     push::{self, What},
@@ -8,7 +8,6 @@ use super::{
 };
 use crate::{
     answer::{Answer, created, ok},
-    door,
     fault::{Fault, must, not_found, refuse, stale},
     store::Store,
 };
@@ -252,48 +251,4 @@ fn room_for_one(change: &Change) -> Result<usize, Fault> {
         return refuse(409, "too_many_children", words);
     }
     Ok(there.len())
-}
-
-/// Every parent who hasn't been removed: their ID and address.
-pub fn adults(look: &Look) -> Result<Vec<(Uuid, String)>, Fault> {
-    look.rows(
-        "SELECT json_array(id, email) AS json FROM adult WHERE removed IS NULL",
-        json!({}),
-    )
-}
-
-/// From now on whoever has this address can sign in, unless another household has them.
-#[cfg(feature = "local")]
-pub fn add_adult(change: &Change, name: &str, address: &str) -> Result<Uuid, Fault> {
-    let id = change.new_id()?;
-    change.run(
-        "INSERT INTO adult (id, name, email, created)
-         VALUES (?1->>'id', ?1->>'name', ?1->>'email', ?1->>'now')",
-        json!({
-            "id": id, "name": name, "email": door::plain_address(address), "now": change.now.at.0,
-        }),
-    )?;
-    let door = must(door::of_address(change.env, address))?;
-    credentials::open_door(change, &door, None)?;
-    Ok(id)
-}
-
-/// Ends all of their sessions, on phones and in assistants too.
-pub fn remove_adult(change: &Change, adult: Uuid) -> Result<(), Fault> {
-    let address: Option<String> = change
-        .returning(
-            "UPDATE adult SET removed = ?1->>'now' WHERE id = ?1->>'id' AND removed IS NULL
-             RETURNING json_quote(email) AS json",
-            json!({"id": adult, "now": change.now.at.0}),
-        )?
-        .pop();
-    let address = address.ok_or_else(not_found)?;
-    let door = must(door::of_address(change.env, &address))?;
-    credentials::close_door(change, &door)?;
-    change.run(
-        "DELETE FROM code WHERE adult = ?1->>'id'",
-        json!({"id": adult}),
-    )?;
-    credentials::remove_all_of(change, adult)?;
-    Ok(())
 }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { after, test } from "node:test";
 import { operations } from "../local/contract.mjs";
+import { address } from "../local/things/displays.mjs";
 import { SITE, caller, challenge, each, here, start, token } from "../local/world.mjs";
 
 const world = await start();
@@ -151,7 +152,7 @@ test("a removed parent is out everywhere, at once", async () => {
   const verifier = randomBytes(32).toString("base64url");
   const waiting = await code(verifier, "ash@example.test");
   for (const one of theirs) assert.equal((await one.get("/today")).status, 200);
-  await maple.removeAdult(ash);
+  assert.equal((await (await maple.as("adult")).send("DELETE", `/adults/${ash}`)).status, 204);
   for (const one of theirs) assert.equal((await one.get("/today")).status, 401, one.kind);
   assert.equal((await swap(waiting, verifier)).status, 401);
   refused(await world.signIn(token("ash@example.test")), "/login?error=no_adult");
@@ -169,6 +170,21 @@ test("while a household hasn't moved here, a parent can sign in and nothing else
   for (const answer of [await fern.get("/today"), await fern.post("/children", { name: "Finch" }), await (await later.as("phone")).get("/inbox")]) {
     assert.deepEqual([answer.status, answer.body.error.code], [409, "not_started"]);
   }
+});
+
+test("one network can't try to sign in without end", async () => {
+  const network = address();
+  // More than twice what is allowed: the count starts again with each minute, which can fall in between.
+  const tokens = Array.from({ length: 200 }, () => token(OLIVE));
+  const answers = await Promise.all(tokens.map((one) => world.signIn(one, { network })));
+  const kept = answers.findIndex((answer) => !answer.headers.get("Set-Cookie"));
+  assert.notEqual(kept, -1);
+  refused(answers[kept], "/login?error=sign_in_failed");
+  session(await world.signIn(tokens[kept])); // from elsewhere the same token is good
+
+  const body = { code: "x".repeat(43), verifier: "x".repeat(43), deviceName: "x" };
+  const swaps = await Promise.all(tokens.map(() => world.send("POST", "/api/phone/sessions", { body, headers: { "CF-Connecting-IP": network } })));
+  assert.ok(swaps.some((answer) => answer.status === 429));
 });
 
 test("under another name, or without its settings, it is closed", async () => {

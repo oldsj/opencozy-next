@@ -115,9 +115,9 @@ export async function start({ config, secrets, site = SITE } = here) {
     return socket;
   };
 
-  /** Goes to `/signin` with this token from Access. */
-  world.signIn = (signed, { path = "/signin", cookie } = {}) =>
-    world.send("GET", path, { headers: { ...(signed && { "Cf-Access-Jwt-Assertion": signed }), ...(cookie && { Cookie: cookie }) } });
+  /** Goes to `/signin` with this token from Access, from a network of its own: one can't try this often. */
+  world.signIn = (signed, { path = "/signin", cookie, network = address() } = {}) =>
+    world.send("GET", path, { headers: { "CF-Connecting-IP": network, ...(signed && { "Cf-Access-Jwt-Assertion": signed }), ...(cookie && { Cookie: cookie }) } });
 
   /** Waits for the runtime, which starts again by itself after a crash. What was asked just then may never be answered. */
   world.back = async () => {
