@@ -1,0 +1,246 @@
+//! Points. The rules decide (`rules::points`), and the tables hold them to it: an entry never
+//! changes, a source is paid once, and no balance goes below zero.
+//!
+//! `moved` is the only way to points, for every area.
+use super::{
+    credentials::Caller,
+    live::Topic,
+    people, today,
+    work::{Change, Look},
+};
+use crate::{
+    answer::{Answer, created, ok},
+    fault::{Fault, must, not_found, refuse},
+};
+use api::{
+    requests::{PointsChange, PointsRead},
+    types::{History, HistoryEntry},
+};
+use rules::points::{Entry, Kind, Points};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use uuid::Uuid;
+
+/// The newest entries that a history shows.
+const SHOWN: usize = 200;
+
+pub const STEPS: &[&str] = &["
+    CREATE TABLE balance (
+        child TEXT PRIMARY KEY REFERENCES child (id),
+        points INTEGER NOT NULL CHECK (points >= 0)
+    ) STRICT;
+
+    CREATE TABLE entry (
+        number INTEGER PRIMARY KEY, -- their order
+        id TEXT NOT NULL UNIQUE,
+        child TEXT NOT NULL REFERENCES child (id),
+        kind TEXT NOT NULL CHECK (kind IN ('award', 'reversal', 'spend', 'refund', 'correction')),
+        points INTEGER NOT NULL CHECK (points <> 0),
+        source TEXT NOT NULL, -- what it is for, such as a chore on one day
+        undoes TEXT REFERENCES entry (id),
+        title TEXT NOT NULL,
+        reason TEXT,
+        adult TEXT REFERENCES adult (id), -- who decided it
+        at INTEGER NOT NULL,
+        CHECK (kind = 'correction' OR (points > 0) = (kind IN ('award', 'refund'))),
+        CHECK ((undoes IS NOT NULL) = (kind IN ('reversal', 'refund')))
+    ) STRICT;
+    CREATE INDEX entry_child ON entry (child, number);
+    CREATE INDEX entry_source ON entry (source);
+    CREATE UNIQUE INDEX entry_reversed_once ON entry (undoes) WHERE kind = 'reversal';
+
+    CREATE TRIGGER entry_paid_once BEFORE INSERT ON entry WHEN NEW.kind = 'award' AND EXISTS (
+        SELECT 1 FROM entry AS paid WHERE paid.source = NEW.source AND paid.kind = 'award'
+            AND NOT EXISTS (SELECT 1 FROM entry AS back WHERE back.undoes = paid.id AND back.kind = 'reversal')
+    ) BEGIN SELECT RAISE(ABORT, 'paid already'); END;
+    CREATE TRIGGER entry_never_changes BEFORE UPDATE ON entry
+        BEGIN SELECT RAISE(ABORT, 'entries never change'); END;
+    CREATE TRIGGER entry_never_goes BEFORE DELETE ON entry
+        BEGIN SELECT RAISE(ABORT, 'entries never go'); END;
+    CREATE TRIGGER entry_counts AFTER INSERT ON entry BEGIN
+        INSERT OR IGNORE INTO balance (child, points) VALUES (NEW.child, 0);
+        UPDATE balance SET points = points + NEW.points WHERE child = NEW.child;
+    END;
+"];
+
+/// An entry as it is stored: the rules' part, and the words for the history.
+#[derive(Serialize, Deserialize)]
+struct Row {
+    id: Uuid,
+    child: Uuid,
+    #[serde(with = "KindName")]
+    kind: Kind,
+    points: i64,
+    source: Uuid,
+    undoes: Option<Uuid>,
+    title: String,
+    reason: Option<String>,
+    adult: Option<Uuid>,
+    at: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "Kind", rename_all = "lowercase")]
+enum KindName {
+    Award,
+    Reversal,
+    Spend,
+    Refund,
+    Correction,
+}
+
+/// The entries with this ID or for this source, in their order.
+fn rows(look: &Look, of: Uuid) -> Result<Vec<Row>, Fault> {
+    look.rows(
+        "SELECT json_object('id', id, 'child', child, 'kind', kind, 'points', points, 'source', source,
+            'undoes', undoes, 'title', title, 'reason', reason, 'adult', adult, 'at', at) AS json
+         FROM entry WHERE source = ?1->>'of' OR id = ?1->>'of' ORDER BY number",
+        json!({"of": of}),
+    )
+}
+
+/// What the history says about an entry.
+#[derive(Clone, Copy)]
+pub struct Note<'a> {
+    pub title: &'a str,
+    pub reason: Option<&'a str>,
+    /// The parent who decided it.
+    pub by: Option<Uuid>,
+}
+
+/// Runs `work` on this child's points for one source, and stores what it adds.
+pub fn moved<T>(
+    change: &Change,
+    child: Uuid,
+    source: Uuid,
+    note: Note,
+    work: impl FnOnce(&mut Points) -> Result<T, Fault>,
+) -> Result<T, Fault> {
+    let entry = |row: Row| Entry {
+        id: row.id,
+        child: row.child,
+        kind: row.kind,
+        points: row.points,
+        source: row.source,
+        undoes: row.undoes,
+    };
+    let mut points = Points {
+        child,
+        balance: balance(change, child)?,
+        entries: rows(change, source)?.into_iter().map(entry).collect(),
+    };
+    let before = points.entries.len();
+    let done = work(&mut points)?;
+    for new in points.entries.drain(before..) {
+        let row = Row {
+            id: new.id,
+            child: new.child,
+            kind: new.kind,
+            points: new.points,
+            source: new.source,
+            undoes: new.undoes,
+            title: note.title.into(),
+            reason: note.reason.map(|reason| reason.trim().into()),
+            adult: note.by,
+            at: change.now.at.0,
+        };
+        change.run(
+            "INSERT INTO entry (id, child, kind, points, source, undoes, title, reason, adult, at)
+             VALUES (?1->>'id', ?1->>'child', ?1->>'kind', ?1->>'points', ?1->>'source', ?1->>'undoes',
+                ?1->>'title', ?1->>'reason', ?1->>'adult', ?1->>'at')",
+            serde_json::to_value(row)?,
+        )?;
+        change.tell(Topic::Today, Some(child));
+    }
+    Ok(done)
+}
+
+pub fn balance(look: &Look, child: Uuid) -> Result<i64, Fault> {
+    let points: Option<i64> = look.one(
+        "SELECT CAST(points AS TEXT) AS json FROM balance WHERE child = ?1->>'child'",
+        json!({"child": child}),
+    )?;
+    Ok(points.unwrap_or(0))
+}
+
+/// What the child has earned since then, without what was taken back.
+pub fn earned_since(look: &Look, child: Uuid, since: i64) -> Result<i64, Fault> {
+    let points: Option<i64> = look.one(
+        "SELECT CAST(coalesce(sum(points), 0) AS TEXT) AS json FROM entry
+         WHERE child = ?1->>'child' AND kind = 'award' AND at >= ?1->>'since'
+            AND NOT EXISTS (SELECT 1 FROM entry AS back WHERE back.undoes = entry.id)",
+        json!({"child": child, "since": since}),
+    )?;
+    Ok(points.unwrap_or(0))
+}
+
+pub fn read(look: &Look, _: &Caller, wanted: PointsRead) -> Result<Answer, Fault> {
+    let PointsRead::GetPointsHistory { child_id } = wanted;
+    ok(&History {
+        balance: balance(look, child_id)?,
+        entries: history(look, child_id, None)?,
+    })
+}
+
+pub fn change(change: &Change, caller: &Caller, wanted: PointsChange) -> Result<Answer, Fault> {
+    let id = change.new_id()?;
+    match wanted {
+        PointsChange::ReversePoints { entry_id, body } => {
+            let entry = rows(change, entry_id)?
+                .into_iter()
+                .find(|row| row.id == entry_id);
+            let entry = entry.ok_or_else(not_found)?;
+            if entry.kind != Kind::Award {
+                let words = "Only points a child earned can be taken back.";
+                return refuse(409, "not_an_award", words);
+            }
+            people::live_child(change, entry.child)?;
+            let note = Note {
+                title: &entry.title,
+                reason: body.reason.as_deref(),
+                by: caller.adult,
+            };
+            moved(change, entry.child, entry.source, note, |points| {
+                // A chore is open again. Anything else only loses its points.
+                match today::occurrence(change, entry.source)? {
+                    Some(mut chore) => {
+                        chore.undo(entry.id, id, points)?;
+                        today::save(change, &chore)
+                    }
+                    None => Ok(points.reverse(id, entry.source)?),
+                }
+            })?;
+            ok(&must(history(change, entry.child, Some(id))?.pop())?)
+        }
+        PointsChange::CorrectPoints { child_id, body } => {
+            people::live_child(change, child_id)?;
+            let note = Note {
+                title: "Correction",
+                reason: Some(&body.reason),
+                by: caller.adult,
+            };
+            moved(change, child_id, id, note, |points| {
+                Ok(points.correct(id, body.points)?)
+            })?;
+            created(&must(history(change, child_id, Some(id))?.pop())?)
+        }
+    }
+}
+
+/// One entry or the newest of them, newest first.
+fn history(look: &Look, child: Uuid, only: Option<Uuid>) -> Result<Vec<HistoryEntry>, Fault> {
+    look.rows(
+        // The patch leaves out what is null, as the contract does.
+        "SELECT json_patch('{}', json_object('id', entry.id,
+            'at', strftime('%FT%TZ', entry.at, 'unixepoch'),
+            'kind', CASE entry.kind WHEN 'award' THEN 'earned' WHEN 'reversal' THEN 'reversed'
+                WHEN 'spend' THEN 'redeemed' WHEN 'refund' THEN 'refunded' ELSE 'corrected' END,
+            'title', entry.title, 'points', entry.points, 'reason', entry.reason, 'by', adult.name,
+            'reverses', iif(entry.kind = 'reversal', entry.undoes, NULL), 'reversedBy', back.id)) AS json
+         FROM entry LEFT JOIN adult ON adult.id = entry.adult
+            LEFT JOIN entry AS back ON back.undoes = entry.id AND back.kind = 'reversal'
+         WHERE entry.child = ?1->>'child' AND entry.id = coalesce(?1->>'only', entry.id)
+         ORDER BY entry.number DESC LIMIT ?1->>'limit'",
+        json!({"child": child, "only": only, "limit": SHOWN}),
+    )
+}

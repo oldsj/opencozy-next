@@ -1,0 +1,144 @@
+//! What tests and `make dev` need and no installation has: made-up families, a clock that can be
+//! moved, and a look into the tables. None of it is in the build that ships; a test makes sure.
+use super::{Household, credentials, credentials::New, jobs, people, sessions, work::Change};
+use crate::{directory, fault::Fault, objects, store::Store};
+use api::access::Kind;
+use jiff::civil::Date;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+pub const STEPS: &[&str] = &["
+    CREATE TABLE clock (one INTEGER PRIMARY KEY CHECK (one = 1), seconds INTEGER NOT NULL) STRICT;
+    INSERT INTO clock (one, seconds) VALUES (1, 0);
+"];
+
+/// Asked by `local/world.mjs`, straight at the object. No request from outside gets here.
+#[derive(Serialize, Deserialize)]
+pub enum Call {
+    /// Makes this the household with this name: its adults' and its children's IDs.
+    Make {
+        store: String,
+        name: String,
+        zone: String,
+        first_day: Date,
+        started: bool,
+        /// Name and address.
+        adults: Vec<(String, String)>,
+        children: Vec<String>,
+    },
+    /// A credential of any kind: its ID and token.
+    Issue {
+        kind: Kind,
+        adult: Option<Uuid>,
+        scopes: Vec<String>,
+        children: Option<Vec<Uuid>>,
+        name: String,
+        public_key: Option<String>,
+    },
+    RemoveAdult(Uuid),
+    /// So many seconds go by.
+    Pass(i64),
+    /// Panics in the middle of a change, with a person's words in the message: the worst that a
+    /// mistake of ours could do.
+    Crash,
+    /// The rows of a SELECT that names its column `json`.
+    Rows(String),
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Made {
+    household: Uuid,
+    adults: Vec<Uuid>,
+    children: Vec<Uuid>,
+}
+
+pub fn shifted(store: &Store) -> Result<i64, Fault> {
+    let seconds = store.one("SELECT CAST(seconds AS TEXT) AS json FROM clock", json!({}))?;
+    Ok(seconds.unwrap_or(0))
+}
+
+impl Household {
+    pub async fn local(&self, call: Call) -> Result<Value, Fault> {
+        match call {
+            Call::Make {
+                store,
+                name,
+                zone,
+                first_day,
+                started,
+                adults,
+                children,
+            } => {
+                let id = uuid::Builder::from_random_bytes(crate::runtime::random()?).into_uuid();
+                let make = directory::Call::Make {
+                    household: id,
+                    store,
+                    started,
+                };
+                let _: directory::Reply = objects::directory(&self.env, &make).await?;
+                self.store.run(
+                    "INSERT INTO household (one, id, name, zone, first_day)
+                     VALUES (1, ?1->>'id', ?1->>'name', ?1->>'zone', ?1->>'first_day')",
+                    json!({"id": id, "name": name, "zone": zone, "first_day": first_day}),
+                )?;
+                let made = self
+                    .once(|change| {
+                        let adult = |(name, email): &(String, String)| {
+                            people::add_adult(change, name, email)
+                        };
+                        let child = |name: &String| people::add_child(change, name, None);
+                        Ok(Made {
+                            household: id,
+                            adults: adults.iter().map(adult).collect::<Result<_, _>>()?,
+                            children: children.iter().map(child).collect::<Result<_, _>>()?,
+                        })
+                    })
+                    .await?;
+                Ok(serde_json::to_value(made)?)
+            }
+            Call::Issue {
+                kind,
+                adult,
+                scopes,
+                children,
+                name,
+                public_key,
+            } => {
+                let new = New {
+                    kind,
+                    adult,
+                    scopes: &scopes,
+                    children: children.as_deref(),
+                    name: &name,
+                    lasts: matches!(kind, Kind::Adult | Kind::Phone).then_some(sessions::WEB_S),
+                    public_key: public_key.as_deref(),
+                };
+                let issued = self.once(|change| credentials::issue(change, &new)).await?;
+                Ok(serde_json::to_value(issued)?)
+            }
+            Call::RemoveAdult(adult) => {
+                self.once(|change: &Change| people::remove_adult(change, adult))
+                    .await?;
+                Ok(Value::Null)
+            }
+            Call::Pass(seconds) => {
+                self.store.run(
+                    "UPDATE clock SET seconds = seconds + ?1->>'seconds'",
+                    json!({"seconds": seconds}),
+                )?;
+                jobs::set_alarm(self).await?;
+                Ok(Value::Null)
+            }
+            Call::Crash => self.once(crash).await,
+            Call::Rows(sql) => Ok(self.store.rows::<Value>(&sql, json!({}))?.into()),
+        }
+    }
+}
+
+#[expect(clippy::panic, reason = "a test needs a crash")]
+fn crash(change: &Change) -> Result<Value, Fault> {
+    let set = "UPDATE household SET name = 'Half done' RETURNING json_quote(id) AS json";
+    let household: Vec<Uuid> = change.returning(set, json!({}))?;
+    panic!("{household:?}")
+}

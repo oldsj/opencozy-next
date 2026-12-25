@@ -24,8 +24,9 @@ completeChore:
     operationId: completeChore
     summary: Mark a chore done; it waits for an adult's approval
     description: |
-      `day` is the day it was done. Today and the two days before count; any other day, or a day the
-      chore wasn't on, is 409 `not_today`.
+      `day` is the day it was done. Today and the two days before count. Otherwise it is 409: `not_yet`
+      for a day to come, `too_late` for one longer ago, `before_first_day` for one before the family
+      moved here, and `not_on_list` for a day the chore wasn't on.
     tags: [today]
     x-actors: [adult, phone, display, device-web, assistant]
     x-scopes: [today:complete]
@@ -69,8 +70,9 @@ checkStep:
     operationId: checkRoutineStep
     summary: Tick a step of a routine; the last one sends the routine for approval
     description: |
-      `day` is the day it was done. Today and the two days before count; any other day, or a day the
-      routine wasn't on, is 409 `not_today`.
+      `day` is the day it was done. Today and the two days before count. Otherwise it is 409: `not_yet`
+      for a day to come, `too_late` for one longer ago, `before_first_day` for one before the family
+      moved here, and `not_on_list` for a day the routine wasn't on.
     tags: [today]
     x-actors: [adult, phone, display, device-web, assistant]
     x-scopes: [today:complete]

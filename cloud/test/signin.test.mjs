@@ -1,0 +1,180 @@
+// Signing in, in the browser and in the iPhone app: who gets in, and who must not.
+import assert from "node:assert/strict";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { after, test } from "node:test";
+import { SITE, caller, challenge, each, here, start, token } from "../local/world.mjs";
+
+const world = await start();
+after(() => world.close());
+
+const OLIVE = "olive@example.test";
+const maple = await world.family({ name: "Maple House", adults: [["Olive", OLIVE], ["Ash", "ash@example.test"]], children: ["Robin"] });
+await world.family({ name: "Harbor House", adults: [["Cora", "cora@example.test"]], children: ["Wren"] });
+
+/** The session that a redirect from `/signin` sets, as a caller. */
+const session = (answer) => {
+  const secret = /^__Host-session=([\w-]{43}); Path=\/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax$/.exec(answer.headers.get("Set-Cookie"))?.[1];
+  assert.ok(secret, `no session: ${answer.headers.get("Location")}`);
+  return caller(world, { kind: "adult", secret });
+};
+const refused = (answer, where, why) => {
+  assert.deepEqual([answer.status, answer.headers.get("Location"), answer.headers.get("Set-Cookie")], [303, where, null], why);
+};
+
+test("only a token from Access, for this app, made just now, gets in, and only once", async () => {
+  const good = token(OLIVE);
+  const [header, , signature] = good.split(".");
+  const now = Math.floor(Date.now() / 1000);
+  const other = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+  const bad = {
+    "no token": undefined,
+    "not a token": "x.y.z",
+    "signed by someone else": token(OLIVE, { key: other }),
+    "a key Access doesn't have": token(OLIVE, { header: { kid: "two" } }),
+    "another algorithm": token(OLIVE, { header: { alg: "HS256" } }),
+    "no signature": `${token(OLIVE, { header: { alg: "none" } }).split(".").slice(0, 2).join(".")}.`,
+    "a good signature on other words": [header, token("cora@example.test").split(".")[1], signature].join("."),
+    "for another app": token(OLIVE, { claims: { aud: ["another"] } }),
+    "for this app and another": token(OLIVE, { claims: { aud: ["made-up-audience", "another"] } }),
+    "from another team": token(OLIVE, { claims: { iss: "https://another.cloudflareaccess.com" } }),
+    "expired": token(OLIVE, { claims: { iat: now - 60, exp: now - 30 } }),
+    "made too long ago": token(OLIVE, { claims: { iat: now - 200 } }),
+    "made later": token(OLIVE, { claims: { iat: now + 60 } }),
+    "nobody's": token(undefined),
+  };
+  for (const [why, signed] of Object.entries(bad)) refused(await world.signIn(signed), "/login?error=sign_in_failed", why);
+  // The same from the app, and it says who it is in every other place.
+  for (const [why, signed] of Object.entries(bad)) {
+    const headers = { ...(signed && { "Cf-Access-Jwt-Assertion": signed }), "Cf-Access-Authenticated-User-Email": OLIVE, Cookie: `CF_Authorization=${good}` };
+    refused(await world.send("GET", `/signin?for=app&challenge=${challenge("x")}`, { headers }), "opencozy://signin?error=sign_in_failed", why);
+  }
+  for (const nobody of ["nobody@example.test", `x${OLIVE}`, `${OLIVE}.example`, " "]) refused(await world.signIn(token(nobody)), "/login?error=no_adult", nobody);
+
+  const me = await session(await world.signIn(good)).get("/auth/me");
+  assert.equal(me.status, 200, me.text);
+  assert.deepEqual([me.body.adult.email, me.body.household.name], [OLIVE, "Maple House"]);
+  refused(await world.signIn(good), "/login?error=sign_in_failed", "used before");
+  // Many at the same moment: one gets in.
+  const once = token(OLIVE);
+  const all = await Promise.all(Array.from({ length: 5 }, () => world.signIn(once)));
+  assert.equal(all.filter((answer) => answer.headers.get("Set-Cookie")).length, 1);
+  // Written in another way it is the same address.
+  session(await world.signIn(token(" Olive@Example.TEST ")));
+});
+
+test("a sign-in leads to a page of this app and nowhere else", async () => {
+  const lead = async (next) => {
+    const answer = await world.signIn(token(OLIVE), { path: `/signin?next=${encodeURIComponent(next)}` });
+    session(answer);
+    return answer.headers.get("Location");
+  };
+  for (const [next, to] of [["/", "/"], ["/manage/chores?day=1#top", "/manage/chores?day=1#top"], ["/a/../b", "/b"]]) assert.equal(await lead(next), to);
+  const away = ["https://another.example/", "//another.example", "/\\another.example", "/\t/another.example", "/.//another.example", "another.example", "javascript:alert(1)", "/api/auth/me", "/signin", "/signin?next=/", "/login", "/x/../api/today", ""];
+  for (const next of away) assert.equal(await lead(next), "/", next);
+});
+
+test("a new sign-in replaces the browser's session, signing out ends it, and it ends by itself", async () => {
+  const first = session(await world.signIn(token(OLIVE)));
+  const second = session(await world.signIn(token(OLIVE), { cookie: `__Host-session=${first.secret}` }));
+  assert.equal((await first.get("/auth/me")).status, 401);
+  assert.equal((await second.get("/auth/me")).status, 200);
+  // A session's token is worth nothing anywhere else.
+  for (const headers of [{ Authorization: `Bearer ${second.secret}` }, { Authorization: `Bearer ocp_${second.secret}` }, { Cookie: `__Host-display=${second.secret}` }]) {
+    assert.equal((await world.send("GET", "/api/auth/me", { headers })).status, 401);
+  }
+  const out = await second.send("POST", "/auth/logout");
+  assert.match(out.headers.get("Set-Cookie"), /^__Host-session=; .*Max-Age=0/);
+  assert.equal(out.status, 204);
+  assert.equal((await second.get("/auth/me")).status, 401);
+
+  const third = session(await world.signIn(token(OLIVE)));
+  await maple.pass(30 * 86_400 - 60);
+  assert.equal((await third.get("/auth/me")).status, 200);
+  await maple.pass(60);
+  assert.equal((await third.get("/auth/me")).status, 401);
+});
+
+test("no parent signs in on a child's device", async () => {
+  const cookie = "__Host-device=anything";
+  refused(await world.signIn(token(OLIVE), { cookie }), "/login?error=kid_device");
+  refused(await world.signIn(token(OLIVE), { cookie, path: `/signin?for=app&challenge=${challenge("x")}` }), "opencozy://signin?error=kid_device");
+  // Where a child's page is signed in, a parent's cookie beside it counts for nothing.
+  const [adult, page] = [await maple.as("adult"), await maple.as("device-web")];
+  const both = { Cookie: `__Host-session=${adult.secret}; __Host-device=${page.secret}` };
+  assert.equal((await world.send("GET", "/api/auth/me", { headers: both })).status, 403);
+});
+
+const code = async (verifier, email = OLIVE) => {
+  const answer = await world.signIn(token(email), { path: `/signin?for=app&challenge=${challenge(verifier)}` });
+  assert.equal(answer.headers.get("Set-Cookie"), null);
+  return /^opencozy:\/\/signin\?code=([\w-]{43})$/.exec(answer.headers.get("Location"))[1];
+};
+const swap = (one, verifier) => world.send("POST", "/api/phone/sessions", { body: { code: one, verifier, deviceName: "Olive's phone" } });
+
+test("the app's code works once, for two minutes, and only with what the app kept", async () => {
+  const [verifier, another] = [1, 2].map(() => randomBytes(32).toString("base64url"));
+  const good = await code(verifier);
+  const made = await swap(good, verifier);
+  assert.equal(made.status, 201, made.text);
+  assert.match(made.body.token, /^ocp_[\w-]{43}$/);
+  assert.equal(made.body.session.name, "Olive's phone");
+  const phone = caller(world, { kind: "phone", secret: made.body.token });
+  assert.equal((await phone.get("/phone/session")).body.me.adult.email, OLIVE);
+  assert.equal((await swap(good, verifier)).status, 401, "used");
+
+  const stolen = await code(verifier);
+  assert.equal((await swap(stolen, another)).status, 401, "with another app's text");
+  assert.equal((await swap(stolen, verifier)).status, 401, "after somebody tried it");
+  const late = await code(verifier);
+  await maple.pass(121);
+  assert.equal((await swap(late, verifier)).status, 401, "late");
+  assert.equal((await swap(another, verifier)).status, 401, "made up");
+  refused(await world.signIn(token(OLIVE), { path: "/signin?for=app&challenge=short" }), "opencozy://signin?error=sign_in_failed");
+
+  assert.equal((await phone.send("DELETE", "/phone/session")).status, 204);
+  assert.equal((await phone.get("/phone/session")).status, 401);
+});
+
+test("a removed parent is out everywhere, at once", async () => {
+  const [, ash] = maple.adults;
+  const theirs = [session(await world.signIn(token("ash@example.test"))), await maple.as("phone", { adult: ash }), await maple.as("assistant", { adult: ash, scopes: ["today:read"] })];
+  const verifier = randomBytes(32).toString("base64url");
+  const waiting = await code(verifier, "ash@example.test");
+  for (const one of theirs) assert.equal((await one.get("/today")).status, 200);
+  await maple.removeAdult(ash);
+  for (const one of theirs) assert.equal((await one.get("/today")).status, 401, one.kind);
+  assert.equal((await swap(waiting, verifier)).status, 401);
+  refused(await world.signIn(token("ash@example.test")), "/login?error=no_adult");
+  assert.equal((await (await maple.as("adult")).get("/today")).status, 200, "the others stay");
+});
+
+test("while a household hasn't moved here, a parent can sign in and nothing else", async () => {
+  const later = await world.family({ name: "Later House", adults: [["Fern", "fern@example.test"]], children: ["Lark"], started: false });
+  const fern = session(await world.signIn(token("fern@example.test")));
+  assert.equal((await fern.get("/auth/me")).status, 200);
+  assert.deepEqual((await fern.get("/started")).body, { started: false });
+  const device = { "X-OpenCozy-Device": (await later.as("device")).id }; // without a signature
+  assert.deepEqual((await world.send("GET", "/api/started", { headers: device })).body, { started: false });
+  assert.equal((await world.send("GET", "/api/today", { headers: device })).status, 409);
+  for (const answer of [await fern.get("/today"), await fern.post("/children", { name: "Finch" }), await (await later.as("phone")).get("/inbox")]) {
+    assert.deepEqual([answer.status, answer.body.error.code], [409, "not_started"]);
+  }
+});
+
+test("under another name, or without its settings, it is closed", async () => {
+  const signed = token(OLIVE);
+  const elsewhere = await world.server.fetch("https://another.example/signin", { headers: { "Cf-Access-Jwt-Assertion": signed }, redirect: "manual" });
+  assert.deepEqual([elsewhere.status, elsewhere.headers.get("Set-Cookie")], [421, null]);
+  session(await world.signIn(signed)); // the token was good
+  await each(["ACCESS_TEAM", "ACCESS_AUDIENCE", "ADDRESS_KEY", "HOST"], async (missing) => {
+    const without = (all) => Object.fromEntries(Object.entries(all).filter(([name]) => name !== missing));
+    const half = await start({ config: { ...here.config, vars: without(here.config.vars) }, secrets: without(here.secrets) });
+    try {
+      const answer = await half.signIn(token(OLIVE));
+      const [status, to] = missing === "HOST" ? [421, null] : [303, "/login?error=sign_in_failed"];
+      assert.deepEqual([answer.status, answer.headers.get("Location"), answer.headers.get("Set-Cookie")], [status, to, null], `${SITE} without ${missing}`);
+    } finally {
+      await half.close();
+    }
+  });
+});

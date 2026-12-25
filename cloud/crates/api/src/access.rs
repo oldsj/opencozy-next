@@ -1,9 +1,11 @@
 //! Who may call what. The contract says it in the `x-` fields of each operation; this is the only
 //! place that decides it.
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// Everybody who can call.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Kind {
     /// A parent in the web app.
     Adult,

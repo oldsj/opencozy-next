@@ -1,0 +1,6 @@
+# Known notices about dependencies, for osv-scanner. Each has a reason and an end date, so it comes up again.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+effectiveUntil = 2027-03-24
+reason = "chrono, unmaintained, not a known hole: comes with Cloudflare's worker crate. Look again at its next release"

@@ -1,0 +1,35 @@
+[package]
+name = "opencozy"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "The Worker: sign-in, the directory of households, and one household per object"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# For tests and `make dev` only: makes households, hands out credentials, moves a household's clock. The
+# build in wrangler.jsonc, the one that would ship, leaves it out, so there is nothing to switch on.
+local = []
+
+# Update worker, worker-build and the wasm-bindgen crates together.
+[dependencies]
+api = { path = "../api" }
+base64ct = { version = "=1.8.3", features = ["alloc"] }
+futures-util = { version = "=0.3.34", default-features = false }
+hmac = "=0.13.0"
+jiff = { version = "=1.1.1", default-features = false, features = ["std", "serde"] }
+js-sys = "=0.3.107"
+rules = { path = "../rules" }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+sha2 = "=0.11.3"
+uuid = { version = "=1.29.3", default-features = false, features = ["serde", "std"] }
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "=0.4.80"
+web-sys = { version = "=0.3.107", features = ["Crypto", "CryptoKey", "SubtleCrypto", "WorkerGlobalScope"] }
+worker = "=0.9.0"
+
+[lints]
+workspace = true

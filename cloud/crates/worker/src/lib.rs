@@ -1,0 +1,123 @@
+//! OpenCozy's Worker. Every request for `/api`, `/signin` and `/.well-known` comes in here;
+//! Cloudflare serves the web app's files by itself.
+mod access_token;
+mod answer;
+mod crash;
+mod directory;
+mod door;
+mod fault;
+mod front;
+mod household;
+mod objects;
+mod runtime;
+mod settings;
+mod signin;
+mod store;
+
+use answer::Answer;
+use fault::{Fault, refuse};
+use front::Done;
+use worker::{Env, Request, Response, ResponseBuilder};
+
+/// What every answer carries. The web app's files have the same in `web/public/_headers`.
+const SAFE: [(&str, &str); 9] = [
+    (
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'",
+    ),
+    (
+        "Strict-Transport-Security",
+        "max-age=63072000; includeSubDomains",
+    ),
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+    ("Referrer-Policy", "strict-origin-when-cross-origin"),
+    ("Cross-Origin-Opener-Policy", "same-origin"),
+    ("Cross-Origin-Resource-Policy", "same-origin"),
+    (
+        "Permissions-Policy",
+        "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    ),
+    ("Cache-Control", "no-store"),
+];
+
+// `event` writes code that logs the text of an error. There is none: `answer` makes a response of every fault.
+#[expect(clippy::disallowed_macros, reason = "the code that `event` writes")]
+mod entry {
+    use worker::{Context, Env, Request, Response, Result, event};
+
+    #[event(fetch)]
+    async fn fetch(mut request: Request, env: Env, _: Context) -> Result<Response> {
+        crate::answer(&mut request, &env)
+            .await
+            .map_err(|_| "no answer".into())
+    }
+}
+
+async fn answer(request: &mut Request, env: &Env) -> Result<Response, Fault> {
+    let started = runtime::now_ms();
+    let path = request.path();
+    let get = request.inner().method() == "GET";
+    let mut done = Done::default();
+    let (name, response, code) = if path == "/signin" && get && our_host(request, env)? {
+        let (response, code) = signin::enter(request, env).await?;
+        ("signin", response, code.map(str::to_owned))
+    } else {
+        let answer = if !our_host(request, env)? {
+            refuse(421, "wrong_host", "Nobody lives at this address.")
+        } else if path.starts_with("/api/") {
+            front::api(request, env, &mut done).await
+        } else {
+            refuse(404, "not_found", "Not found.")
+        };
+        let answer = answer.unwrap_or_else(Answer::from);
+        let code = answer.code.clone();
+        let name = done
+            .operation
+            .map_or("none", |operation| operation.rule().id);
+        (name, respond(answer, done.cookie)?, code)
+    };
+    for (name, value) in SAFE {
+        response.headers().set(name, value)?;
+    }
+    log(name, response.status_code(), started, code.as_deref());
+    Ok(response)
+}
+
+fn respond(answer: Answer, cookie: Option<String>) -> Result<Response, Fault> {
+    let mut response = ResponseBuilder::new().with_status(answer.status);
+    if answer.status == 401 {
+        response = response.with_header("WWW-Authenticate", "Bearer realm=\"opencozy\"")?;
+    }
+    if answer.replayed {
+        response = response.with_header("Idempotent-Replayed", "true")?;
+    }
+    if let Some(cookie) = cookie {
+        response = response.with_header("Set-Cookie", &cookie)?;
+    }
+    Ok(match answer.json {
+        Some(json) => response
+            .with_header("Content-Type", "application/json")?
+            .fixed(json.into_bytes()),
+        None => response.empty(),
+    })
+}
+
+/// Whether this Worker is asked under its own name. Without a setting it answers nobody.
+fn our_host(request: &Request, env: &Env) -> Result<bool, Fault> {
+    let url = request.url()?;
+    let asked = url.host_str().map(|host| match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_owned(),
+    });
+    Ok(asked.is_some() && asked == settings::host(env))
+}
+
+/// The one line for each request. An operation and a code are names from our own lists, so nothing a
+/// person wrote is ever in it.
+#[expect(clippy::disallowed_macros, reason = "the one line for each request")]
+fn log(operation: &str, status: u16, started: i64, code: Option<&str>) {
+    let ms = runtime::now_ms() - started;
+    let code = code.unwrap_or("-");
+    worker::console_log!("{operation} {status} {ms}ms {code}");
+}

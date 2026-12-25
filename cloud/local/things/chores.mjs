@@ -1,0 +1,28 @@
+// Chores, routines, points and the inbox, for the walk through the contract (test/access.test.mjs).
+
+/** Puts one of each into this family. What comes back fills the names in the contract's paths. */
+export async function make({ adult, display, childId }) {
+  const [open, waiting, paid] = await Promise.all([1, 2, 3].map((n) => adult.made("/chores", { childId, title: `Chore ${n}`, points: 3 })));
+  const routine = await adult.made("/routines", { childId, title: "Bedtime", points: 2, steps: ["Teeth"] });
+  await Promise.all([display.post(`/today/chores/${waiting.id}/complete`), adult.post(`/today/chores/${paid.id}/complete`)]);
+  return {
+    choreId: open.id,
+    routineId: routine.id,
+    stepId: routine.steps[0].id,
+    itemId: (await adult.get("/inbox")).body.items[0].id,
+    entryId: (await adult.get(`/children/${childId}/history`)).body.entries[0].id,
+  };
+}
+
+/** The body of a good request, where the contract's example isn't one for this family. */
+export const bodies = {
+  createChore: ({ childId }, body) => ({ ...body, childId }),
+  createRoutine: ({ childId }, body) => ({ ...body, childId }),
+  updateChore: ({ childId }, body) => ({ ...body, childId, expectedVersion: 1 }),
+  updateRoutine: ({ childId, stepId }, body) => ({ ...body, childId, expectedVersion: 1, steps: [{ id: stepId, title: "Shoes" }] }),
+  completeChore: () => ({}),
+  checkRoutineStep: () => ({}),
+};
+
+/** Where even a good request is refused, because of what `make` makes. */
+export const refused = { answerInboxItem: 422 };

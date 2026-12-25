@@ -657,8 +657,9 @@ export interface paths {
         put?: never;
         /**
          * Mark a chore done; it waits for an adult's approval
-         * @description `day` is the day it was done. Today and the two days before count; any other day, or a day the
-         *     chore wasn't on, is 409 `not_today`.
+         * @description `day` is the day it was done. Today and the two days before count. Otherwise it is 409: `not_yet`
+         *     for a day to come, `too_late` for one longer ago, `before_first_day` for one before the family
+         *     moved here, and `not_on_list` for a day the chore wasn't on.
          */
         post: operations["completeChore"];
         delete?: never;
@@ -678,8 +679,9 @@ export interface paths {
         put?: never;
         /**
          * Tick a step of a routine; the last one sends the routine for approval
-         * @description `day` is the day it was done. Today and the two days before count; any other day, or a day the
-         *     routine wasn't on, is 409 `not_today`.
+         * @description `day` is the day it was done. Today and the two days before count. Otherwise it is 409: `not_yet`
+         *     for a day to come, `too_late` for one longer ago, `before_first_day` for one before the family
+         *     moved here, and `not_on_list` for a day the routine wasn't on.
          */
         post: operations["checkRoutineStep"];
         delete?: never;
@@ -699,6 +701,27 @@ export interface paths {
         get: operations["getPointsHistory"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/children/{childId}/points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put a child's points right, up or down
+         * @description For what no chore or reward explains. It is an entry of its own in the history, with its reason.
+         *     It never takes the balance below zero (409 `not_enough_points`); 0 is 422 `invalid_amount`.
+         */
+        post: operations["correctPoints"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2485,10 +2508,10 @@ export interface components {
             /** Format: date-time */
             at: string;
             /**
-             * @description one_more_minute is the child asking for one more minute on the locked iPad (no points)
+             * @description corrected is a parent putting the points right; one_more_minute is the child asking for one more minute on the locked iPad (no points)
              * @enum {string}
              */
-            kind: "earned" | "reversed" | "redeemed" | "refunded" | "one_more_minute";
+            kind: "earned" | "reversed" | "redeemed" | "refunded" | "corrected" | "one_more_minute";
             title: string;
             /** @description Signed; negative takes points away */
             points: number;
@@ -5244,6 +5267,55 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            default: components["responses"]["Error"];
+        };
+    };
+    correctPoints: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                childId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "points": 5,
+                 *       "reason": "Helped with the leaves before we had this app."
+                 *     }
+                 */
+                "application/json": {
+                    /** @description What to add; negative takes points away */
+                    points: number;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Corrected; the new entry */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryEntry"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
             default: components["responses"]["Error"];
         };
     };

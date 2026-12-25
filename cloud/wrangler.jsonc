@@ -1,0 +1,42 @@
+// The Worker as it would ship. Nothing is deployed yet: there is no route, no domain and no account here.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "opencozy",
+  "main": "crates/worker/build/index.js",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+  // Without the feature `local`, so nothing in this build can make a household or move its clock.
+  "build": { "command": "worker-build --release", "cwd": "crates/worker" },
+  // Cloudflare serves the web app's files by itself, with the headers in web/public/_headers. A path that
+  // isn't a file gets index.html, where the app finds its way. Only these reach the Worker:
+  "assets": {
+    "directory": "../web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/signin", "/.well-known/*"]
+  },
+  // Off until sign-in is set up. Then add the app's address as a custom domain.
+  "workers_dev": false,
+  "preview_urls": false,
+  // One household per object, and one directory that knows which is whose. "exports" replaces the older
+  // "migrations" setting.
+  "durable_objects": {
+    "bindings": [
+      { "name": "DIRECTORY", "class_name": "Directory" },
+      { "name": "HOUSEHOLD", "class_name": "Household" }
+    ]
+  },
+  "exports": {
+    "Directory": { "type": "durable-object", "storage": "sqlite" },
+    "Household": { "type": "durable-object", "storage": "sqlite" }
+  },
+  // The only host this Worker answers for, and Cloudflare Access: the team's name and the tag of the
+  // application in front of /signin. While they are empty nobody gets in. The secret ADDRESS_KEY is the
+  // key under which the directory knows parents' addresses: 32 random bytes.
+  "vars": { "HOST": "", "ACCESS_TEAM": "", "ACCESS_AUDIENCE": "" },
+  // Only our own log lines. Cloudflare's line for each request would keep the sender's address.
+  "observability": {
+    "enabled": true,
+    "logs": { "invocation_logs": false },
+    "traces": { "enabled": false }
+  }
+}

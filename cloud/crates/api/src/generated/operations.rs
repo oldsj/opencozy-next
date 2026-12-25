@@ -32,6 +32,7 @@ pub enum Operation {
     UpdateChild,
     SetAllowedHours,
     GetPointsHistory,
+    CorrectPoints,
     RedeemReward,
     GetScreenTime,
     ForfeitScreenTimeCredit,
@@ -173,6 +174,7 @@ impl Operation {
         Self::UpdateChild,
         Self::SetAllowedHours,
         Self::GetPointsHistory,
+        Self::CorrectPoints,
         Self::RedeemReward,
         Self::GetScreenTime,
         Self::ForfeitScreenTimeCredit,
@@ -590,6 +592,19 @@ impl Operation {
                 command: false,
                 recorded: false,
                 body_limit: 65536,
+            },
+            Self::CorrectPoints => &Rule {
+                id: "correctPoints",
+                method: "POST",
+                path: "/children/{childId}/points",
+                actors: &[Kind::Adult, Kind::Phone],
+                scopes: &[],
+                display_scopes: &[],
+                child: Some("childId"),
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
+                body_limit: 1024,
             },
             Self::RedeemReward => &Rule {
                 id: "redeemReward",
@@ -1794,7 +1809,7 @@ impl Operation {
                     Kind::Assistant,
                 ],
                 scopes: &[],
-                display_scopes: &["today"],
+                display_scopes: &[],
                 child: None,
                 recent_sign_in: false,
                 command: false,
@@ -2468,6 +2483,10 @@ pub enum PointsRead {
 /// `points`, every other method.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PointsChange {
+    CorrectPoints {
+        child_id: Uuid,
+        body: CorrectPointsBody,
+    },
     ReversePoints {
         entry_id: Uuid,
         body: ReversePointsBody,
@@ -2758,6 +2777,10 @@ pub fn read(
         }
         Operation::GetPointsHistory => Request::PointsRead(PointsRead::GetPointsHistory {
             child_id: parameters.read("childId")?,
+        }),
+        Operation::CorrectPoints => Request::PointsChange(PointsChange::CorrectPoints {
+            child_id: parameters.read("childId")?,
+            body: from_body(body)?,
         }),
         Operation::RedeemReward => Request::RewardsChange(RewardsChange::RedeemReward {
             child_id: parameters.read("childId")?,

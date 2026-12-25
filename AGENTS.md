@@ -15,9 +15,8 @@ web/src/offline/        The wall and a child's page without internet: the saved 
 web/design/             OpenCozy's design system (@app/design): tokens, components, previews (its README; why: DESIGN.md)
 ios/                    iOS app (XcodeGen, Swift): its own README; CI in .github/workflows/ios.yml
 android/                The wall display's WebView shell (Gradle, Java): its own README; CI in .github/workflows/android.yml
-cloud/                  Rust for the Cloudflare version. crates/rules: points and time rules, no I/O;
-                        crates/api: the contract's types, limits and access rules, made by
-                        crates/xtask; `make cloud`; CI in .github/workflows/cloud.yml
+cloud/                  The server, in Rust for Cloudflare: its own README, which says how to add an area.
+                        `make cloud`; CI in .github/workflows/cloud.yml
 
 The Go server, frozen:
 cmd/app/                main: `app serve` (default), `migrate`, `bootstrap-owner`, `add-adult`, `rekey`, `import`
@@ -48,6 +47,7 @@ tools/go.mod            Pinned Go tools (oapi-codegen, sqlc, golangci-lint, govu
   use fictional data and `example.test`. CI runs on GitHub-hosted runners only; never add
   self-hosted runners.
 
+- **The server's own rules** are in `cloud/README.md`. Read it before you change anything in `cloud/`.
 - **Contract first.** Change `api/src/*.yaml`, then `make gen`. Never edit `api/openapi.yaml`,
   `web/src/api/schema.gen.ts` or `cloud/crates/api/src/generated/`.
 - **Go only** (frozen; for a fix that can't wait): never edit `*.gen.go` or `internal/db/dbq/`, and the
@@ -90,7 +90,7 @@ Example: let adults rename the household.
    `$ref: common.yaml#/parameters/IdempotencyKey` header (add `x-record-response: false` when the
    response holds a secret). A new path also gets one line in `api/src/openapi.yaml`.
 2. **Generate.** `make gen`.
-3. **Server.** In `cloud/`.
+3. **Server.** A handler in its area: `cloud/README.md`.
 4. **UI.** Call `$api.useMutation('post', '/household/name', { onSuccess: invalidate })`. Add a
    Vitest test for non-trivial UI logic. Answer it in the click-through too (`web/demo/family.ts`).
 5. **Check.** `make lint test`. Before a PR, `make ci`.
@@ -106,7 +106,7 @@ make design    # design system: build previews, check tokens, @dsCard markers, a
 make test      # vitest
 make demo      # the click-through (web/demo): a made-up family, no server
 make security  # pnpm audit, osv-scanner on the web and Rust lockfiles
-make cloud     # the Rust: generated code, format, clippy, tests, wasm build
+make cloud     # the server: generated code, format, clippy, tests, the Worker built and asked (needs worker-build)
 make ci        # what CI runs for the web app, design system and contract
 
 make dev-go    # the frozen Go server: Postgres + API with hot reload (:8080) + Vite; the web app can't sign in to it

@@ -1,0 +1,108 @@
+//! An object's own SQLite database: its tables, and exact values in and out.
+use crate::{
+    fault::{Fault, refuse},
+    runtime,
+};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use std::panic::Location;
+use worker::{State, Storage};
+
+/// A part of the code with tables of its own: its name, and the steps that made them what they are.
+/// A step that has run somewhere never changes; the next one is added behind it.
+pub type Area = (&'static str, &'static [&'static str]);
+
+pub struct Store {
+    storage: Storage,
+    ready: bool,
+}
+
+impl Store {
+    /// Brings the tables up to date. If that fails, every use of the store is refused.
+    pub fn open(state: &State, areas: &[Area]) -> Self {
+        let storage = state.storage();
+        let mut store = Self {
+            storage,
+            ready: true,
+        };
+        store.ready = store.migrate(areas).is_ok();
+        store
+    }
+
+    /// Runs one statement. The values go in as one JSON object, and SQL reads them by name:
+    /// `?1->>'email'`. Each row comes out as one JSON text: `SELECT json_object('cents', cents) AS json`.
+    /// Both ways a whole number stays exact. A number on its own passes through floating point,
+    /// which changes it above 2^53 without a word.
+    #[track_caller]
+    pub fn rows<T: DeserializeOwned>(&self, sql: &str, values: Value) -> Result<Vec<T>, Fault> {
+        if !self.ready {
+            return refuse(500, "database_not_ready", "Something went wrong.");
+        }
+        let at = Location::caller(); // the log names the statement's own place
+        self.read(sql, &values).map_err(|_| Fault::broken(at))
+    }
+
+    #[track_caller]
+    pub fn one<T: DeserializeOwned>(&self, sql: &str, values: Value) -> Result<Option<T>, Fault> {
+        Ok(self.rows(sql, values)?.pop())
+    }
+
+    /// For a statement that gives nothing back.
+    #[track_caller]
+    pub fn run(&self, sql: &str, values: Value) -> Result<(), Fault> {
+        self.rows::<Value>(sql, values).map(|_| ())
+    }
+
+    fn read<T: DeserializeOwned>(&self, sql: &str, values: &Value) -> worker::Result<Vec<T>> {
+        #[derive(serde::Deserialize)]
+        struct Row {
+            json: String,
+        }
+        // SQLite refuses values that a statement doesn't use.
+        let values = sql.contains("?1").then(|| vec![values.to_string().into()]);
+        let rows = self.storage.sql().exec(sql, values)?.to_array::<Row>()?;
+        rows.iter()
+            .map(|row| Ok(serde_json::from_str(&row.json)?))
+            .collect()
+    }
+
+    /// Everything `work` writes, or, when it returns a fault, nothing of it.
+    #[track_caller]
+    pub fn together<T>(&self, work: impl FnOnce() -> Result<T, Fault>) -> Result<T, Fault> {
+        let (mut work, mut result) = (Some(work), Err(Fault::Broken));
+        let done = runtime::transaction(&self.storage, || {
+            if let Some(work) = work.take() {
+                result = work();
+            }
+            result.as_ref().map(|_| ()).map_err(|_| "undo".into())
+        });
+        match (result, done) {
+            (Ok(_), Err(error)) => Err(error.into()),
+            (result, _) => result,
+        }
+    }
+
+    /// Runs the steps that this database hasn't had, all of them or none.
+    fn migrate(&self, areas: &[Area]) -> Result<(), Fault> {
+        self.together(|| {
+            self.run(
+                "CREATE TABLE IF NOT EXISTS step (area TEXT NOT NULL, number INTEGER NOT NULL, PRIMARY KEY (area, number)) STRICT",
+                json!({}),
+            )?;
+            for (area, steps) in areas {
+                let done: Option<usize> = self.one(
+                    "SELECT CAST(count(*) AS TEXT) AS json FROM step WHERE area = ?1->>'area'",
+                    json!({"area": area}),
+                )?;
+                for (number, step) in steps.iter().enumerate().skip(done.unwrap_or(0)) {
+                    self.run(step, json!({}))?;
+                    self.run(
+                        "INSERT INTO step (area, number) VALUES (?1->>'area', ?1->>'number')",
+                        json!({"area": area, "number": number}),
+                    )?;
+                }
+            }
+            Ok(())
+        })
+    }
+}

@@ -1,6 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["crates/api", "crates/rules", "crates/xtask"]
+members = ["crates/api", "crates/rules", "crates/worker", "crates/xtask"]
+
+# Small first: Cloudflare limits a Worker's size and how long it may take to start. It advises against `strip`.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
 
 # A panic in a Worker stops every request in the same copy of it, not only its own.
 [workspace.lints.clippy]

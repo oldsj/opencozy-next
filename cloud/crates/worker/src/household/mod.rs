@@ -1,0 +1,417 @@
+//! One family: everything it has, in one database that only this object opens. It decides who may do
+//! what, and one call runs at a time. `cloud/README.md` says how to add an area.
+mod chores;
+mod commands;
+mod credentials;
+mod inbox;
+mod jobs;
+mod live;
+#[cfg(feature = "local")]
+mod local;
+mod people;
+mod points;
+pub mod sessions;
+mod today;
+mod work;
+
+use crate::{
+    answer::Answer,
+    door::Shown,
+    fault::{Fault, not_found, refuse, refused},
+    objects,
+    runtime::now_ms,
+    store::{Area, Store},
+};
+use api::{
+    Found, Invalid, Operation, Parameters,
+    access::{Refused, Rule},
+    requests::Request as Wanted,
+};
+use credentials::Caller;
+use rules::{Moment, Now};
+use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
+use work::{Change, Effects, Look};
+use worker::{
+    DurableObject, Env, Request, Response, Result as WorkerResult, State, Storage, durable_object,
+};
+
+/// Every part that has tables. One line per area, by name: so two branches rarely touch the same place.
+const AREAS: &[Area] = &[
+    ("chores", chores::STEPS),
+    ("commands", commands::STEPS),
+    ("credentials", credentials::STEPS),
+    ("jobs", jobs::STEPS),
+    #[cfg(feature = "local")]
+    ("local", local::STEPS),
+    ("people", people::STEPS),
+    ("points", points::STEPS),
+    ("sessions", sessions::STEPS),
+];
+
+/// Answers a GET. One line per tag of the contract.
+fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
+    match wanted {
+        Wanted::AuthRead(wanted) => people::read_me(look, caller, wanted),
+        Wanted::ChildrenRead(wanted) => people::read_children(look, caller, wanted),
+        Wanted::ChoresRead(wanted) => chores::read(look, caller, wanted),
+        Wanted::HouseholdRead(wanted) => people::read_household(look, caller, wanted),
+        Wanted::InboxRead(wanted) => inbox::read(look, caller, wanted),
+        Wanted::PhonesRead(wanted) => sessions::read(look, caller, wanted),
+        Wanted::PointsRead(wanted) => points::read(look, caller, wanted),
+        Wanted::TodayRead(wanted) => today::read(look, caller, wanted),
+        _ => not_ready(),
+    }
+}
+
+/// Does everything else. One line per tag of the contract.
+fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
+    match wanted {
+        Wanted::ChildrenChange(wanted) => people::change_children(change, caller, wanted),
+        Wanted::ChoresChange(wanted) => chores::change(change, caller, wanted),
+        Wanted::HouseholdChange(wanted) => people::change_household(change, caller, wanted),
+        Wanted::InboxChange(wanted) => inbox::change(change, caller, wanted),
+        Wanted::PhonesChange(wanted) => sessions::change(change, caller, wanted),
+        Wanted::PointsChange(wanted) => points::change(change, caller, wanted),
+        Wanted::TodayChange(wanted) => today::change(change, caller, wanted),
+        _ => not_ready(),
+    }
+}
+
+/// What the contract has and nobody has written yet: 501 `not_ready`. Whoever writes one takes its
+/// line out. The list is empty at the end of step 9 of the plan.
+pub const NOT_READY: &[Operation] = &[
+    // calendar
+    Operation::GetCalendar,
+    Operation::GetCalendarEvent,
+    Operation::AssignEventChildren,
+    Operation::ListCalendars,
+    Operation::AddCalendarLink,
+    Operation::UpdateCalendar,
+    Operation::RemoveCalendar,
+    Operation::ConnectGoogle,
+    Operation::GoogleCallback,
+    Operation::ListGoogleConnections,
+    Operation::DisconnectGoogle,
+    Operation::ListGoogleCalendars,
+    Operation::FollowGoogleCalendar,
+    // credentials
+    Operation::ListCredentials,
+    Operation::CreateCredential,
+    Operation::RevokeCredential,
+    Operation::GetOwnCredential,
+    // devices
+    Operation::ListDevices,
+    Operation::CreateDevicePairing,
+    Operation::SetLockMessage,
+    Operation::UpdateDevice,
+    Operation::RevokeDevice,
+    Operation::GetDevice,
+    Operation::PairDevice,
+    Operation::CreateDeviceWebSession,
+    Operation::GetDeviceWebSession,
+    Operation::RegisterDevicePush,
+    Operation::UnregisterDevicePush,
+    // displays
+    Operation::StartDisplayPairing,
+    Operation::ClaimDisplayPairing,
+    Operation::GetDisplaySession,
+    Operation::ListDisplays,
+    Operation::CreateDisplay,
+    Operation::RevokeDisplay,
+    // learning
+    Operation::ListAwardRules,
+    Operation::CreateAwardRule,
+    Operation::UpdateAwardRule,
+    Operation::ListLearningLinks,
+    Operation::LinkLearner,
+    Operation::UnlinkLearner,
+    Operation::AwardLearning,
+    // live
+    Operation::OpenLive,
+    // mcp
+    Operation::CallMcp,
+    // meals
+    Operation::GetMealWeek,
+    Operation::SetMeal,
+    Operation::ClearMeal,
+    Operation::ListRecipes,
+    Operation::CreateRecipe,
+    Operation::GetRecipe,
+    Operation::UpdateRecipe,
+    // phones
+    Operation::RegisterPhonePush,
+    Operation::UnregisterPhonePush,
+    Operation::GetPushMute,
+    Operation::SetPushMute,
+    // rewards
+    Operation::ListRewards,
+    Operation::CreateReward,
+    Operation::UpdateReward,
+    Operation::ArchiveReward,
+    Operation::RedeemReward,
+    Operation::ListRedemptions,
+    Operation::FulfilRedemption,
+    Operation::CancelRedemption,
+    // screentime
+    Operation::GetScreenTime,
+    Operation::SpendScreenTime,
+    Operation::GrantScreenTime,
+    Operation::EndScreenTime,
+    Operation::ForfeitScreenTimeCredit,
+    Operation::SetAllowedHours,
+    Operation::AskForTime,
+    Operation::RecordScreenTimeEvents,
+    Operation::ConfirmScreenTimeLocked,
+    Operation::GetWebFilter,
+    Operation::SetWebFilter,
+    Operation::GetGamesAllowances,
+    // tvs
+    Operation::ListTvs,
+    Operation::CreateTv,
+    Operation::DisplayTvs,
+    Operation::TvHistory,
+    Operation::OpenTvs,
+    Operation::ExtendTvs,
+    Operation::CloseTvs,
+    Operation::UpdateTv,
+    Operation::RemoveTv,
+    Operation::StartTvSession,
+    Operation::EndTvSession,
+    Operation::AskForTv,
+    Operation::DoneWatching,
+    Operation::AnswerTvPrompt,
+    Operation::ChildTv,
+    Operation::ForfeitTvCredit,
+    Operation::WatchTv,
+    Operation::TvAllowances,
+    Operation::ReportTvAttempts,
+    Operation::ReportTvPower,
+];
+
+/// Everything that the Worker asks of a household.
+#[derive(Serialize, Deserialize)]
+pub enum Call {
+    /// A request for `/api`: `Answer`.
+    Ask(Asked),
+    /// Somebody came through `/signin`: their session or code, or nothing if no parent here has this address.
+    Enter {
+        address: String,
+        gives: sessions::Gives,
+    },
+    /// The iPhone app has a code: `Answer`.
+    Swap {
+        code: String,
+        challenge: String,
+        name: String,
+    },
+    /// The session behind this door ends: `Answer`.
+    SignOut(String),
+    #[cfg(feature = "local")]
+    Local(local::Call),
+}
+
+/// A request as it came, so that the household can check all of it by itself.
+#[derive(Serialize, Deserialize)]
+pub struct Asked {
+    pub method: String,
+    /// What comes after `/api`.
+    pub path: String,
+    pub query: String,
+    pub body: String,
+    /// The `Idempotency-Key`.
+    pub key: Option<String>,
+    pub shown: Shown,
+}
+
+#[durable_object]
+pub struct Household {
+    state: State,
+    env: Env,
+    store: Store,
+    effects: RefCell<Effects>,
+}
+
+impl DurableObject for Household {
+    fn new(state: State, env: Env) -> Self {
+        let store = Store::open(&state, AREAS);
+        Self {
+            state,
+            env,
+            store,
+            effects: RefCell::default(),
+        }
+    }
+
+    async fn fetch(&self, mut request: Request) -> WorkerResult<Response> {
+        let call = match objects::asked(&mut request).await {
+            Ok(call) => call,
+            Err(fault) => return objects::answer::<()>(Err(fault)),
+        };
+        match call {
+            Call::Ask(asked) => objects::answer(Ok(self.ask(asked).await)),
+            Call::Enter { address, gives } => objects::answer(
+                self.once(|change| sessions::enter(change, &address, gives))
+                    .await,
+            ),
+            Call::Swap {
+                code,
+                challenge,
+                name,
+            } => {
+                let swap = |change: &Change| sessions::swap(change, &code, &challenge, &name);
+                objects::answer(self.once(swap).await)
+            }
+            Call::SignOut(door) => {
+                objects::answer(self.once(|change| sessions::sign_out(change, &door)).await)
+            }
+            #[cfg(feature = "local")]
+            Call::Local(call) => objects::answer(self.local(call).await),
+        }
+    }
+
+    async fn alarm(&self) -> WorkerResult<Response> {
+        jobs::run_due(self).await;
+        Response::empty()
+    }
+}
+
+impl Household {
+    /// The time and what this family's calendar says about it. Read once for each change.
+    fn now(&self) -> Result<Now, Fault> {
+        people::now(&self.store, self.at()?)
+    }
+
+    fn at(&self) -> Result<Moment, Fault> {
+        Ok(Moment::from_millis(now_ms() + self.shifted()? * 1000))
+    }
+
+    /// How many seconds a test has moved this household's clock.
+    #[cfg(not(feature = "local"))]
+    #[expect(clippy::unnecessary_wraps, reason = "in the local build it reads it")]
+    const fn shifted(&self) -> Result<i64, Fault> {
+        Ok(0)
+    }
+
+    #[cfg(feature = "local")]
+    fn shifted(&self) -> Result<i64, Fault> {
+        local::shifted(&self.store)
+    }
+
+    fn storage(&self) -> Storage {
+        self.state.storage()
+    }
+
+    /// Stores everything that `work` changes, or nothing of it. What has to happen outside comes
+    /// after, in `settle`.
+    fn change<T>(
+        &self,
+        now: &Now,
+        work: impl FnOnce(&Change) -> Result<T, Fault>,
+    ) -> Result<T, Fault> {
+        let change = Change::new(&self.store, &self.env, now);
+        let done = self.store.together(|| work(&change))?;
+        self.effects.borrow_mut().add(change.into_effects());
+        Ok(done)
+    }
+
+    /// Tells the screens what changed, sets the alarm for the next job, and lets the Directory know
+    /// about new and closed doors.
+    async fn settle(&self) {
+        let effects = self.effects.take();
+        live::tell(&self.state, &effects.told);
+        if effects.jobs {
+            let _ = jobs::set_alarm(self).await; // it has logged why. The next change sets it
+        }
+        if effects.doors {
+            let _ = credentials::send_doors(self).await; // the job tries again
+        }
+    }
+
+    /// One change on its own.
+    async fn once<T>(&self, work: impl FnOnce(&Change) -> Result<T, Fault>) -> Result<T, Fault> {
+        let done = self.now().and_then(|now| self.change(&now, work));
+        self.settle().await;
+        done
+    }
+
+    async fn ask(&self, asked: Asked) -> Answer {
+        let at = match self.at() {
+            Ok(at) => at,
+            Err(fault) => return fault.into(),
+        };
+        let answer = match credentials::signature_fits(&self.store, &asked, at).await {
+            // From here to the end of `decide` nothing waits, so nothing else happens in this
+            // household between the check and the change.
+            Ok(true) => self.decide(&asked),
+            Ok(false) => Err(sign_in_first()),
+            Err(fault) => Err(fault),
+        };
+        self.settle().await;
+        answer.unwrap_or_else(Answer::from)
+    }
+
+    fn decide(&self, asked: &Asked) -> Result<Answer, Fault> {
+        let Found::Operation(operation, parameters) = api::find(&asked.method, &asked.path) else {
+            return Err(not_found());
+        };
+        let rule = operation.rule();
+        let now = self.now()?;
+        let look = Look::new(&self.store, &now);
+        let caller = credentials::find(&self.store, &now, asked)?.ok_or_else(sign_in_first)?;
+        allowed(&look, rule, &parameters, &caller)?;
+        if NOT_READY.contains(&operation) {
+            return not_ready();
+        }
+        let wanted = api::read(operation, &parameters, &asked.query, asked.body.as_bytes())
+            .map_err(invalid)?;
+        if rule.command {
+            return commands::once(self, &now, &caller, asked, rule, wanted);
+        }
+        match asked.method.as_str() {
+            "GET" => read(&look, &caller, wanted),
+            _ => self.change(&now, |work| change(work, &caller, wanted)),
+        }
+    }
+}
+
+/// The contract's rule for this operation, and whether the child in the path is one of this caller's.
+/// Another family's child doesn't exist here.
+fn allowed(
+    look: &Look,
+    rule: &Rule,
+    parameters: &Parameters,
+    caller: &Caller,
+) -> Result<(), Fault> {
+    let allowed = rule.allows(Some(api::access::Caller {
+        kind: caller.kind,
+        scopes: &caller.scopes,
+        signed_in_recently: caller.signed_in_recently(look.now),
+    }));
+    allowed.map_err(|no| match no {
+        Refused::SignIn => sign_in_first(),
+        Refused::NotAllowed => refused(403, "forbidden", "You can't do this."),
+        Refused::SignInAgain => refused(
+            403,
+            "reauthentication_required",
+            "Sign in again to continue.",
+        ),
+    })?;
+    match rule.child_in(parameters) {
+        Ok(None) => Ok(()),
+        Ok(Some(child)) if caller.may_act_for(child) => people::child(look, child).map(|_| ()),
+        _ => Err(not_found()),
+    }
+}
+
+pub fn sign_in_first() -> Fault {
+    refused(401, "unauthorized", "Sign in to continue.")
+}
+
+pub fn not_ready<T>() -> Result<T, Fault> {
+    refuse(501, "not_ready", "This part isn't ready yet.")
+}
+
+pub fn invalid(why: Invalid) -> Fault {
+    refused(400, "invalid_request", why.0)
+}

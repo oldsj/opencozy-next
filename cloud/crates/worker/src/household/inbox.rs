@@ -1,0 +1,75 @@
+//! What waits for a parent. Each area keeps its own questions; here they come together.
+use super::{
+    credentials::Caller,
+    today,
+    work::{Change, Look},
+};
+use crate::{
+    answer::{Answer, ok},
+    fault::{Fault, not_found},
+};
+use api::{
+    requests::{InboxChange, InboxRead},
+    types::{Inbox, InboxItem, TimeChoice, TvList},
+};
+use uuid::Uuid;
+
+/// The most that the inbox shows.
+const SHOWN: usize = 200;
+
+/// A parent's answer.
+pub enum Decision {
+    Yes,
+    No {
+        reason: Option<String>,
+    },
+    /// How much more time, for a child who asked for some.
+    #[expect(dead_code, reason = "no area reads the choice yet: the iPads' will")]
+    Time(TimeChoice),
+}
+
+type Waiting = fn(&Look) -> Result<Vec<InboxItem>, Fault>;
+/// `None` if the item isn't this area's.
+type Decide = fn(&Change, &Caller, Uuid, &Decision) -> Result<Option<Answer>, Fault>;
+
+/// Everybody who asks parents something. One line per area.
+const AREAS: &[(Waiting, Decide)] = &[(today::waiting, today::decide)];
+
+pub fn read(look: &Look, caller: &Caller, wanted: InboxRead) -> Result<Answer, Fault> {
+    let InboxRead::GetInbox = wanted;
+    let mut items = Vec::new();
+    for (waiting, _) in AREAS {
+        items.extend(waiting(look)?);
+    }
+    items.retain(|item| caller.may_act_for(item.child.id));
+    items.sort_by_key(|item| item.submitted_at);
+    items.truncate(SHOWN);
+    ok(&Inbox {
+        items,
+        // The TVs that ask who is watching come with the TVs.
+        tvs: TvList {
+            children: Vec::new(),
+            server_time: look.time()?,
+            tvs: Vec::new(),
+        },
+    })
+}
+
+pub fn change(change: &Change, caller: &Caller, wanted: InboxChange) -> Result<Answer, Fault> {
+    let (item, decision) = match wanted {
+        InboxChange::ApproveInboxItem { item_id, .. } => (item_id, Decision::Yes),
+        InboxChange::RejectInboxItem { item_id, body } => (
+            item_id,
+            Decision::No {
+                reason: body.reason,
+            },
+        ),
+        InboxChange::AnswerInboxItem { item_id, body } => (item_id, Decision::Time(body.choice)),
+    };
+    for (_, decide) in AREAS {
+        if let Some(answer) = decide(change, caller, item, &decision)? {
+            return Ok(answer);
+        }
+    }
+    Err(not_found())
+}
