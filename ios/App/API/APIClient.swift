@@ -102,9 +102,10 @@ struct HTTPOpenCozyAPI: OpenCozyAPI {
     }
 
     func confirmLocked(window: String) async throws {
-        // The key is the window's, so sending it again is the same request, also after a restart.
+        // The same key each time, also after a restart, so sending it again is the same request. It names
+        // this device: a child's other iPad confirms the same window, and the server takes a key from one only.
         _ = try await http.send("POST", "device/screen-time/locked", body: ScreenTimeLockedRequest(window: window),
-                                headers: ["Idempotency-Key": "locked:\(window)"])
+                                headers: ["Idempotency-Key": "locked:\(signer.deviceId):\(window)"])
     }
 
     func askForTime(childId: String, requestId: String) async throws -> TimeRequestStatus {
