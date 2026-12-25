@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { createTestHarness, experimental_readRawConfig } from "wrangler";
 import * as access from "./outside/access.mjs";
 import * as apple from "./outside/apple.mjs";
+import { address } from "./things/displays.mjs";
 
 export { token } from "./outside/access.mjs";
 
@@ -80,6 +81,7 @@ export async function start({ config, secrets, site = SITE } = here) {
       redirect: "manual",
       signal: AbortSignal.timeout(patience),
       headers: {
+        "CF-Connecting-IP": address(), // a network of its own, because one can't ask without end (`limit.rs`)
         ...(method !== "GET" && { "Idempotency-Key": key }),
         ...(body !== undefined && { "Content-Type": "application/json" }),
         ...headers,
