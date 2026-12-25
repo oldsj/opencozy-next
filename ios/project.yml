@@ -167,7 +167,29 @@ targets:
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/OpenCozy.app/OpenCozy
         BUNDLE_LOADER: $(TEST_HOST)
 
+  # The real app on a simulator against servers on this machine: ios/live/README.md. Not in CI.
+  OpenCozyLive:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: live
+        includes: ["*.swift"]
+    dependencies:
+      - target: OpenCozy
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(OPENCOZY_BUNDLE_ID).live
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: OpenCozy
+
 schemes:
+  Live:
+    build:
+      targets:
+        OpenCozy: all
+    test:
+      targets:
+        - OpenCozyLive
   OpenCozy:
     build:
       targets:
