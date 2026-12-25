@@ -33,17 +33,30 @@ impl<'a> Look<'a> {
     /// The rows of one SELECT, each as one JSON text named `json` (`Store::rows`).
     #[track_caller]
     pub fn rows<T: DeserializeOwned>(&self, sql: &str, values: Value) -> Result<Vec<T>, Fault> {
-        // A SELECT changes nothing, as long as no other statement comes after it.
-        if !sql.trim_start().starts_with("SELECT ") || sql.contains(';') {
-            return Err(Fault::broken(Location::caller()));
-        }
+        only_looks(sql)?;
         self.store.rows(sql, values)
+    }
+
+    /// The same rows, as the texts they come as.
+    #[track_caller]
+    pub fn texts(&self, sql: &str, values: Value) -> Result<Vec<String>, Fault> {
+        only_looks(sql)?;
+        self.store.texts(sql, values)
     }
 
     #[track_caller]
     pub fn one<T: DeserializeOwned>(&self, sql: &str, values: Value) -> Result<Option<T>, Fault> {
         Ok(self.rows(sql, values)?.pop())
     }
+}
+
+/// A SELECT changes nothing, as long as no other statement comes after it.
+#[track_caller]
+fn only_looks(sql: &str) -> Result<(), Fault> {
+    if sql.trim_start().starts_with("SELECT ") && !sql.contains(';') {
+        return Ok(());
+    }
+    Err(Fault::broken(Location::caller()))
 }
 
 /// One change. All of it is stored, together with the recorded answer, or nothing is.
