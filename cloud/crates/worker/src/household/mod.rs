@@ -9,6 +9,7 @@ mod credentials;
 pub mod devices;
 pub mod displays;
 mod export;
+mod house;
 mod inbox;
 mod jobs;
 mod keys;
@@ -25,6 +26,7 @@ mod screen_time;
 pub mod sessions;
 mod tiles;
 mod today;
+mod tvs;
 mod views;
 mod wakes;
 mod work;
@@ -41,7 +43,7 @@ use crate::{
 use api::{
     Found, Invalid, Operation, Parameters,
     access::{Kind, Refused, Rule},
-    requests::Request as Wanted,
+    requests::{Request as Wanted, TvsRead},
     types::DevicePairRequest,
 };
 use credentials::Caller;
@@ -74,6 +76,7 @@ const AREAS: &[Area] = &[
     ("screen_time", screen_time::STEPS),
     ("sessions", sessions::STEPS),
     ("tiles", tiles::STEPS),
+    ("tvs", tvs::STEPS),
     ("views", views::STEPS),
 ];
 
@@ -96,6 +99,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
         Wanted::ScreentimeRead(wanted) => screen_time::read(look, caller, wanted),
         Wanted::TilesRead(wanted) => tiles::read(look, caller, wanted),
         Wanted::TodayRead(wanted) => today::read(look, caller, wanted),
+        Wanted::TvsRead(wanted) => tvs::read(look, caller, wanted),
         Wanted::ViewsRead(wanted) => views::read(look, caller, wanted),
         _ => not_ready(),
     }
@@ -118,6 +122,7 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
         Wanted::ScreentimeChange(wanted) => screen_time::change(change, caller, wanted),
         Wanted::TilesChange(wanted) => tiles::change(change, caller, wanted),
         Wanted::TodayChange(wanted) => today::change(change, caller, wanted),
+        Wanted::TvsChange(wanted) => tvs::change(change, caller, wanted),
         Wanted::ViewsChange(wanted) => views::change(change, caller, wanted),
         _ => not_ready(),
     }
@@ -164,27 +169,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::GetWebFilter,
     Operation::SetWebFilter,
     Operation::GetGamesAllowances,
-    // tvs
-    Operation::ListTvs,
-    Operation::CreateTv,
-    Operation::DisplayTvs,
-    Operation::TvHistory,
-    Operation::OpenTvs,
-    Operation::ExtendTvs,
-    Operation::CloseTvs,
-    Operation::UpdateTv,
-    Operation::RemoveTv,
-    Operation::StartTvSession,
-    Operation::EndTvSession,
-    Operation::AskForTv,
-    Operation::DoneWatching,
-    Operation::AnswerTvPrompt,
-    Operation::ChildTv,
-    Operation::ForfeitTvCredit,
-    Operation::WatchTv,
-    Operation::TvAllowances,
-    Operation::ReportTvAttempts,
-    Operation::ReportTvPower,
 ];
 
 /// Everything that the Worker asks of a household.
@@ -471,6 +455,8 @@ impl Household {
                 .change(&now, |work| {
                     screen_time::read_as_device(work, &caller, wanted)
                 }),
+            // That the house asked is noted.
+            ("GET", Wanted::TvsRead(TvsRead::TvAllowances)) => self.change(&now, house::allowances),
             ("GET", wanted) => read(&look, &caller, wanted),
             (_, wanted) => self.change(&now, |work| change(work, &caller, wanted)),
         }

@@ -223,12 +223,13 @@ function run(k: Kid, seconds: number, banked: boolean): S['Spend'] {
 }
 const midnight = () => new Date().setHours(24, 0, 0, 0);
 
-const tv = (name: string, room: string | null, n: number): Tv => ({
-  id: id(), name, room, macs: [`02:00:5e:10:00:0${String(n)}`], haEntityId: null, power: 'off', powerChangedAt: null, openHours: null, version: 1, openUntil: null, session: null, prompt: null,
+let tvsMade = 0;
+const tv = (name: string, room: string | null): Tv => ({
+  id: id(), name, room, key: `tv-${String((tvsMade += 1))}`, power: 'off', powerChangedAt: null, openHours: null, version: 1, openUntil: null, session: null, prompt: null,
 });
-const den = tv('Den TV', null, 1);
-const playroom = tv('Playroom TV', null, 2);
-let tvs = [den, playroom, tv('Bedroom TV', 'Upstairs', 3)];
+const den = tv('Den TV', null);
+const playroom = tv('Playroom TV', null);
+let tvs = [den, playroom, tv('Bedroom TV', 'Upstairs')];
 let tvHistory: S['TvSession'][] = [];
 
 function charge(t: Tv, reason: NonNullable<S['TvSession']['endReason']>) {
@@ -683,7 +684,7 @@ const tvOf = (tvId: string) => {
   settle();
   return must(tvs.find((t) => t.id === tvId));
 };
-const plainTv = ({ id: tvId, name, room, macs, haEntityId, power, powerChangedAt, openHours, version }: Tv): S['Tv'] => ({ id: tvId, name, room, macs, haEntityId, power, powerChangedAt, openHours, version });
+const plainTv = ({ id: tvId, name, room, key, power, powerChangedAt, openHours, version }: Tv): S['Tv'] => ({ id: tvId, name, room, key, power, powerChangedAt, openHours, version });
 
 on('get', '/tvs', () => ok(tvList()));
 on('get', '/tvs/history', () => {
@@ -701,7 +702,7 @@ on('get', '/tvs/display', () => {
   });
 });
 on('post', '/tvs', ({ body }) => {
-  const t: Tv = { ...tv(body.name, body.room ?? null, tvs.length + 1), macs: body.macs, haEntityId: body.haEntityId ?? null, openHours: body.openHours ?? null };
+  const t: Tv = { ...tv(body.name, body.room ?? null), openHours: body.openHours ?? null };
   tvs = [...tvs, t];
   return created(plainTv(t));
 });

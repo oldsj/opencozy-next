@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { timeIn } from '../offline/clock';
-import { fromWeekdays, minutesLabel, openHours, parseMacs, secondsUntil, toWeekdays, whoChoices, type TvChild } from './tv';
+import { fromWeekdays, minutesLabel, openHours, secondsUntil, toWeekdays, whoChoices, type TvChild } from './tv';
 
 const kid = (over: Partial<TvChild>): TvChild => ({
   childId: 'c1', name: 'Abby', color: 'sky', tvSecondsRemaining: 1500, watchingTvId: null, hours: null, canWatch: true, canStartOwn: false, ...over,
@@ -43,9 +43,6 @@ describe('labels and times', () => {
     expect(secondsUntil(end, 0, 40_000)).toBe(60);
     expect(secondsUntil(end, 10_000, 40_000)).toBe(50); // the server is 10 s ahead
     expect(secondsUntil(end, 0, 200_000)).toBe(0);
-  });
-  it('reads MACs one per line or comma', () => {
-    expect(parseMacs(' 02:00:5e:10:00:01\n02-00-5E-10-00-02, \n')).toEqual(['02:00:5e:10:00:01', '02-00-5E-10-00-02']);
   });
   it('sends every day as no days', () => {
     expect(toWeekdays([])).toBeUndefined();

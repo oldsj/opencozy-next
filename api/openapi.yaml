@@ -81,7 +81,7 @@ tags:
   - name: phones
     description: Parent phones (the iOS parent app) and their pushes
   - name: tvs
-    description: The TV gate - TVs, sessions, "Who's watching?", open hours, the router and Home Assistant
+    description: The TV gate - TVs, sessions, "Who's watching?", open hours, and what the house asks and reports
   - name: tiles
     description: Home tiles - values the house sends, such as a temperature, only to show
   - name: views
@@ -5188,7 +5188,7 @@ paths:
     get:
       operationId: listTvs
       summary: Every TV with its state, and each child's TV time
-      description: Each TV with its MACs, Home Assistant entity, power, open hours, whether it is open, its running session and its "Who's watching?" prompt; and each live child's TV time, as offered in "Turn on for…" and the prompt.
+      description: Each TV with its key, power, open hours, whether it is open, its running session and its "Who's watching?" prompt; and each live child's TV time, as offered in "Turn on for…" and the prompt.
       tags:
         - tvs
       x-actors:
@@ -5234,9 +5234,6 @@ paths:
             example:
               name: Den TV
               room: Den
-              macs:
-                - 02:00:5e:10:00:01
-              haEntityId: media_player.den_tv
               openHours: null
       responses:
         '201':
@@ -5252,7 +5249,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: mac_taken, entity_taken or too_many_tvs (50 at most)
+          description: too_many_tvs (50 at most)
           content:
             application/json:
               schema:
@@ -5267,7 +5264,7 @@ paths:
     get:
       operationId: displayTvs
       summary: The TVs as a wall display shows them
-      description: Names and state only, never MACs or entities. Parents sessions show no countdown.
+      description: Names and state only, never keys. Parents sessions show no countdown.
       tags:
         - tvs
       x-actors:
@@ -5458,7 +5455,7 @@ paths:
     put:
       operationId: updateTv
       summary: Edit a TV
-      description: Replaces the name, room, MACs, Home Assistant entity and open hours. A new or cleared entity forgets the TV's power. Open hours that are open now end its session at once.
+      description: Replaces the name, room and open hours. Open hours that are open now end its session at once.
       tags:
         - tvs
       x-actors:
@@ -5481,9 +5478,6 @@ paths:
             example:
               name: Den TV
               room: Den
-              macs:
-                - 02:00:5e:10:00:01
-              haEntityId: null
               openHours:
                 start: '21:00'
                 end: '07:00'
@@ -5504,7 +5498,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: version_conflict, mac_taken or entity_taken
+          description: version_conflict
           content:
             application/json:
               schema:
@@ -5518,7 +5512,7 @@ paths:
     delete:
       operationId: removeTv
       summary: Remove a TV
-      description: Ends its session, withdraws its prompt and forgets its MACs, so the router stops listing it at once.
+      description: Ends its session and withdraws its prompt, and the house isn't told to let it online any more.
       tags:
         - tvs
       x-actors:
@@ -5548,7 +5542,7 @@ paths:
     post:
       operationId: startTvSession
       summary: Turn a TV on for parents or a child
-      description: Replaces the TV's running session and answers its prompt. A child's session spends their TV time, needs time left and their allowed hours, and ends when either runs out.
+      description: 'Replaces the TV''s running session and answers its prompt. A child''s session spends their TV time, needs time left and their allowed hours, and ends when either runs out. It can''t start while the house is out of touch (409 `house_silent`: no question for a minute), because then nothing would turn the TV on. If the house goes silent later, the session ends when its last answer has run out, and the rest of the time stays banked.'
       tags:
         - tvs
       x-actors:
@@ -5749,7 +5743,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: already_answered, prompt_withdrawn (the TV turned off or opened), version_conflict, tv_removed, or a reason the session can't start (as for startTvSession)
+          description: already_answered (or the TV was turned off, opened or removed), version_conflict, or a reason the session can't start (as for startTvSession)
           content:
             application/json:
               schema:
@@ -5903,8 +5897,8 @@ paths:
   /tv/allowances:
     get:
       operationId: tvAllowances
-      summary: Which TV MACs may be online, and for how long (the router)
-      description: 'Every MAC of a TV with a running session or that is open, with the seconds it may stay online: at most 300, so a router that loses the server closes TVs within five minutes. A session''s MACs drop out a minute before it ends (streaming apps keep playing from their buffer). Poll every few seconds.'
+      summary: Which TVs may be online, and for how long (the house)
+      description: 'Every TV with a running session or that is open, by its key, with the seconds it may stay online: at most 300. A TV that isn''t in the answer may not be online. A session''s TV drops out a minute before it ends (streaming apps keep playing from their buffer). Ask every few seconds: after a minute without a question a child''s TV time can''t start.'
       tags:
         - tvs
       x-actors:
@@ -5913,7 +5907,7 @@ paths:
         - tv:gate
       responses:
         '200':
-          description: The allowances, by MAC
+          description: The allowances, by key
           content:
             application/json:
               schema:
@@ -5927,8 +5921,8 @@ paths:
   /tv/attempts:
     post:
       operationId: reportTvAttempts
-      summary: Blocked TVs trying to go online (the router)
-      description: 'The router reports MACs it blocked, at most once a minute each. OpenCozy decides whether that is a TV turning on worth asking about: a TV whose Home Assistant entity has reported asks only while it says on; one without asks once it has kept trying for three minutes. After "Not now" or a session ending it stays quiet for 30 minutes unless Home Assistant sees it turn on again. Each MAC''s result: requested (a prompt was raised), pending (already asking), open (on or open), suppressed, or unknown (no TV lists it). Send a new UUID as the Idempotency-Key each time.'
+      summary: Blocked TVs trying to go online (the house)
+      description: 'The TVs that the house kept offline while they tried, at most once a minute each. OpenCozy decides whether that is a TV turning on worth asking about: a TV whose power is reported asks only while it is on; any other asks once it has kept trying for three minutes. After "Not now" or a session ending it stays quiet for 30 minutes unless it is reported turning on again. Each TV''s result: requested (a prompt was raised), pending (already asking), open (on or open), suppressed, or unknown (no TV has that key). Send a new UUID as the Idempotency-Key each time.'
       tags:
         - tvs
       x-actors:
@@ -5947,11 +5941,11 @@ paths:
               $ref: '#/components/schemas/TvAttempts'
             example:
               attempts:
-                - mac: 02:00:5e:10:00:01
+                - key: tv-1
                   lastSeenAt: '2026-11-21T16:12:00Z'
       responses:
         '200':
-          description: What OpenCozy made of each MAC
+          description: What OpenCozy made of each
           content:
             application/json:
               schema:
@@ -5971,8 +5965,8 @@ paths:
   /tv/power:
     post:
       operationId: reportTvPower
-      summary: A TV's power, from Home Assistant
-      description: Send the media_player's state and, when known, its last_changed. Turning on with nobody watching asks "Who's watching?"; off ends its session and withdraws its prompt; an open TV stays open either way. idle or paused unchanged for 15 minutes is unknown, not off. unavailable and unknown change nothing. Repeating a state changes nothing, so retries are safe; send a new UUID as the Idempotency-Key each time.
+      summary: A TV's power, from the smart-home system
+      description: Send the state of Home Assistant's media_player and, when known, its last_changed. Turning on with nobody watching asks "Who's watching?"; off ends its session and withdraws its prompt; an open TV stays open either way. idle or paused unchanged for 15 minutes is unknown, not off. unavailable and unknown change nothing. Repeating a state changes nothing, so retries are safe; send a new UUID as the Idempotency-Key each time.
       tags:
         - tvs
       x-actors:
@@ -5990,7 +5984,7 @@ paths:
             schema:
               $ref: '#/components/schemas/TvPowerReport'
             example:
-              entityId: media_player.den_tv
+              key: tv-1
               state: playing
       responses:
         '200':
@@ -6006,7 +6000,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
-          description: unknown_entity (no TV has that entity)
+          description: unknown_tv (no TV has that key)
           content:
             application/json:
               schema:
@@ -7167,6 +7161,12 @@ components:
           format: date-time
         minutesRequested:
           type: integer
+    HouseKey:
+      type: string
+      description: The name that the house uses for it too
+      minLength: 1
+      maxLength: 64
+      pattern: ^[a-z0-9][a-z0-9_.-]*$
     TvPower:
       type: string
       enum:
@@ -7212,8 +7212,7 @@ components:
         - id
         - name
         - room
-        - macs
-        - haEntityId
+        - key
         - power
         - powerChangedAt
         - openHours
@@ -7227,14 +7226,9 @@ components:
           type:
             - string
             - 'null'
-        macs:
-          type: array
-          items:
-            type: string
-        haEntityId:
-          type:
-            - string
-            - 'null'
+        key:
+          description: Made with the TV, never changed, and never used again for another one. The house calls the TV by it
+          $ref: '#/components/schemas/HouseKey'
         power:
           $ref: '#/components/schemas/TvPower'
         powerChangedAt:
@@ -7317,6 +7311,7 @@ components:
             - done
             - open_hours
             - parent_override
+            - house_silent
             - null
         endsAt:
           type:
@@ -7422,7 +7417,7 @@ components:
         name:
           type: string
         color:
-          type: string
+          $ref: '#/components/schemas/ProfileColor'
         tvSecondsRemaining:
           type: integer
         watchingTvId:
@@ -8419,12 +8414,6 @@ components:
         - rate_limited
         - token_expired
         - house_silent
-    HouseKey:
-      type: string
-      description: The name that a parent and whatever sends it from the house agreed on
-      minLength: 1
-      maxLength: 64
-      pattern: ^[a-z0-9][a-z0-9_.-]*$
     CalendarSource:
       type: object
       required:
@@ -8995,38 +8984,16 @@ components:
       minLength: 1
       maxLength: 80
       pattern: \S
-    Mac:
-      type: string
-      description: Lower case, colons (any case and dashes are accepted and normalized)
-      pattern: ^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$
-    Macs:
-      type: array
-      minItems: 1
-      maxItems: 8
-      uniqueItems: true
-      items:
-        $ref: '#/components/schemas/Mac'
-    EntityId:
-      type: string
-      pattern: ^[a-z0-9_]{1,64}[.][a-z0-9_]{1,190}$
-      maxLength: 255
     NewTv:
       type: object
       additionalProperties: false
       required:
         - name
-        - macs
       properties:
         name:
           $ref: '#/components/schemas/TvName'
         room:
           $ref: '#/components/schemas/Room'
-        macs:
-          $ref: '#/components/schemas/Macs'
-        haEntityId:
-          oneOf:
-            - $ref: '#/components/schemas/EntityId'
-            - type: 'null'
         openHours:
           oneOf:
             - $ref: '#/components/schemas/OpenHours'
@@ -9253,8 +9220,6 @@ components:
       required:
         - name
         - room
-        - macs
-        - haEntityId
         - openHours
         - expectedVersion
       properties:
@@ -9262,12 +9227,6 @@ components:
           $ref: '#/components/schemas/TvName'
         room:
           $ref: '#/components/schemas/Room'
-        macs:
-          $ref: '#/components/schemas/Macs'
-        haEntityId:
-          oneOf:
-            - $ref: '#/components/schemas/EntityId'
-            - type: 'null'
         openHours:
           oneOf:
             - $ref: '#/components/schemas/OpenHours'
@@ -9361,11 +9320,11 @@ components:
     TvAllowance:
       type: object
       required:
-        - mac
+        - key
         - secondsRemaining
       properties:
-        mac:
-          type: string
+        key:
+          $ref: '#/components/schemas/HouseKey'
         secondsRemaining:
           type: integer
           minimum: 1
@@ -9387,11 +9346,11 @@ components:
       type: object
       additionalProperties: false
       required:
-        - mac
+        - key
         - lastSeenAt
       properties:
-        mac:
-          $ref: '#/components/schemas/Mac'
+        key:
+          $ref: '#/components/schemas/HouseKey'
         lastSeenAt:
           type: string
           format: date-time
@@ -9410,11 +9369,11 @@ components:
     TvAttemptResult:
       type: object
       required:
-        - mac
+        - key
         - state
       properties:
-        mac:
-          type: string
+        key:
+          $ref: '#/components/schemas/HouseKey'
         state:
           type: string
           enum:
@@ -9440,11 +9399,11 @@ components:
       type: object
       additionalProperties: false
       required:
-        - entityId
+        - key
         - state
       properties:
-        entityId:
-          $ref: '#/components/schemas/EntityId'
+        key:
+          $ref: '#/components/schemas/HouseKey'
         state:
           type: string
           maxLength: 32
@@ -9537,7 +9496,7 @@ components:
           schema:
             $ref: '#/components/schemas/OpenedTvs'
     StartConflict:
-      description: tv_open (it's open, nobody needs to turn it on), child_unavailable, already_watching (another TV), no_tv_time, or outside_hours
+      description: tv_open (it's open, nobody needs to turn it on), already_watching (another TV), no_tv_time, outside_hours, or house_silent (the TVs can't be reached right now)
       content:
         application/json:
           schema:
