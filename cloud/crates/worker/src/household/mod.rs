@@ -13,6 +13,7 @@ mod house;
 mod inbox;
 mod jobs;
 mod keys;
+mod learning;
 mod live;
 #[cfg(feature = "local")]
 mod local;
@@ -68,6 +69,7 @@ const AREAS: &[Area] = &[
     ("devices", devices::STEPS),
     ("displays", displays::STEPS),
     ("jobs", jobs::STEPS),
+    ("learning", learning::STEPS),
     #[cfg(feature = "local")]
     ("local", local::STEPS),
     ("meals", meals::STEPS),
@@ -94,6 +96,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
         Wanted::DisplaysRead(wanted) => displays::read(look, caller, wanted),
         Wanted::HouseholdRead(wanted) => people::read_household(look, caller, wanted),
         Wanted::InboxRead(wanted) => inbox::read(look, caller, wanted),
+        Wanted::LearningRead(wanted) => learning::read(look, caller, wanted),
         Wanted::LiveRead(_) => refuse(426, "upgrade_required", "Open this as a WebSocket."),
         Wanted::MealsRead(wanted) => meals::read(look, caller, wanted),
         Wanted::PhonesRead(wanted) => sessions::read(look, caller, wanted),
@@ -119,6 +122,7 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
         Wanted::DisplaysChange(wanted) => displays::change(change, caller, wanted),
         Wanted::HouseholdChange(wanted) => people::change_household(change, caller, wanted),
         Wanted::InboxChange(wanted) => inbox::change(change, caller, wanted),
+        Wanted::LearningChange(wanted) => learning::change(change, caller, wanted),
         Wanted::MealsChange(wanted) => meals::change(change, caller, wanted),
         Wanted::PhonesChange(wanted) => sessions::change(change, caller, wanted),
         Wanted::PointsChange(wanted) => points::change(change, caller, wanted),
@@ -151,14 +155,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::FollowGoogleCalendar,
     Operation::AddHouseCalendar,
     Operation::ReplaceHouseEvents,
-    // learning
-    Operation::ListAwardRules,
-    Operation::CreateAwardRule,
-    Operation::UpdateAwardRule,
-    Operation::ListLearningLinks,
-    Operation::LinkLearner,
-    Operation::UnlinkLearner,
-    Operation::AwardLearning,
     // mcp
     Operation::CallMcp,
     // screentime

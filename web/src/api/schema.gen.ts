@@ -8338,7 +8338,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description link_exists, the account is linked to a child already */
+            /** @description link_exists (the account is linked to a child already), or child_archived */
             409: {
                 headers: {
                     [name: string]: unknown;
