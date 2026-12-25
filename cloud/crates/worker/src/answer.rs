@@ -22,6 +22,11 @@ pub fn created(value: &impl Serialize) -> Result<Answer, Fault> {
     with(201, value)
 }
 
+/// The WebSocket goes back in its place (`Done::socket`).
+pub const fn switched() -> Answer {
+    plain(101, None)
+}
+
 /// Not yet.
 pub fn waiting(value: &impl Serialize) -> Result<Answer, Fault> {
     with(202, value)
@@ -35,7 +40,7 @@ fn with(status: u16, value: &impl Serialize) -> Result<Answer, Fault> {
     Ok(plain(status, Some(serde_json::to_string(value)?)))
 }
 
-fn plain(status: u16, json: Option<String>) -> Answer {
+const fn plain(status: u16, json: Option<String>) -> Answer {
     Answer {
         status,
         json,

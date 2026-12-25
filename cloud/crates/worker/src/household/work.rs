@@ -58,6 +58,7 @@ pub struct Change<'a> {
 #[derive(Default)]
 pub struct Effects {
     pub told: Vec<(Topic, Option<Uuid>)>,
+    pub ended: Vec<Uuid>,
     pub jobs: bool,
     pub doors: bool,
 }
@@ -65,6 +66,7 @@ pub struct Effects {
 impl Effects {
     pub fn add(&mut self, more: Self) {
         self.told.extend(more.told);
+        self.ended.extend(more.ended);
         self.jobs |= more.jobs;
         self.doors |= more.doors;
     }
@@ -122,6 +124,11 @@ impl<'a> Change<'a> {
     /// Tells the open screens to fetch this again, once the change is stored.
     pub fn tell(&self, topic: Topic, child: Option<Uuid>) {
         self.effects.borrow_mut().told.push((topic, child));
+    }
+
+    /// This credential opens nothing any more, so its live updates end too.
+    pub fn ended(&self, credential: Uuid) {
+        self.effects.borrow_mut().ended.push(credential);
     }
 
     /// Has a job done at this time, or moves it there if it was waiting for another.

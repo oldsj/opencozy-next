@@ -53,8 +53,8 @@ example. The shared files get one line each, in alphabetical order.
      `caller.may_act_for`, otherwise `not_found()`.
    - The rules decide (`crates/rules`): load the state, call the rule, store the state. Its refusals become answers with `?`.
 4. **Points** only through `points::moved`. **The inbox:** a line in `inbox.rs` with your `waiting` and `decide`.
-5. **Live messages.** `change.tell(Topic::Today, Some(child))`, for each topic whose data changed. A new topic is a line
-   in `live.rs`.
+5. **Live messages.** `change.tell(Topic::Today, Some(child))`, for each topic whose data changed. The sockets sleep
+   with the household; `live.rs` knows which wall may hear what.
 6. **Jobs.** `change.later(Kind::…, key, when)` has something done at that time; a line for the kind and one in `run`,
    in `jobs.rs`. A handler never waits: whatever asks the outside world is a job. It can run twice, so store what
    it has done. Rows with an end get a `clean`, called from `clean_up`.
@@ -91,9 +91,7 @@ delete what they have saved), and a command sent again later, also with a child'
 - Limits on how often somebody may try to sign in, needed before the first deploy. Pairing a wall has one
   (`limit::tries`).
 - Adding a household, and parents to it. Only tests do it now (`household/local.rs`, `people::add_adult`).
-- Live updates. `openLive` keeps a socket open while the household sleeps: answer the text `ping` with `pong` by the
-  runtime's automatic answer, which wakes nobody, and close the socket when its credential ends.
 - Restoring a backup into a new object. The Worker remembers for a minute which object a door leads to, so the old one
-  can still be asked. It has to refuse from the moment the new one takes over.
+  can still be asked. It has to refuse from the moment the new one takes over, and close its sockets (`live.rs`).
 - The import. A household that hasn't started answers 409 `not_started` to all but `/started` and what is in
   `BEFORE_THE_START` (`front.rs`), so the import has to go in there.

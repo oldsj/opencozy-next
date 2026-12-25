@@ -88,6 +88,29 @@ export async function start({ config, secrets, site = SITE } = here) {
     return { status: answer.status, headers: answer.headers, text, body: text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text };
   };
 
+  /** Opens live updates. `heard` is what they said so far, `end` how they ended. */
+  world.listen = async (headers) => {
+    const { status, webSocket } = await server.fetch(`${SITE}/api/live`, { headers: { Upgrade: "websocket", ...headers } });
+    if (status !== 101) throw new Error(`live updates: ${status}`);
+    const socket = { said: [], closed: undefined, send: (text) => webSocket.send(text) };
+    const until = async (done) => {
+      for (const end = Date.now() + 5_000; !done(); await wait(5)) if (Date.now() > end) throw new Error("nothing came");
+    };
+    let pongs = 0;
+    webSocket.addEventListener("message", ({ data }) => (data === "pong" ? pongs++ : socket.said.push(JSON.parse(data))));
+    webSocket.addEventListener("close", ({ code }) => (socket.closed = code));
+    webSocket.accept();
+    socket.heard = async () => {
+      const before = pongs;
+      webSocket.send("ping"); // whatever was sent before the pong has arrived with it
+      await until(() => pongs > before);
+      return socket.said.splice(0);
+    };
+    socket.end = () => until(() => socket.closed !== undefined).then(() => socket.closed);
+    await socket.heard(); // as the wall does. On a socket that never pinged, this runtime ends a close only after ten seconds
+    return socket;
+  };
+
   /** Goes to `/signin` with this token from Access. */
   world.signIn = (signed, { path = "/signin", cookie } = {}) =>
     world.send("GET", path, { headers: { ...(signed && { "Cf-Access-Jwt-Assertion": signed }), ...(cookie && { Cookie: cookie }) } });
@@ -191,7 +214,8 @@ export function caller(world, { id, kind, secret, key, clock }) {
     return answer.body;
   };
   const cookie = COOKIES[kind] && `${COOKIES[kind]}=${secret}`;
-  return { id, kind, secret, cookie, key, send, made, get: (path) => send("GET", path), post: (path, body = {}, more) => send("POST", path, body, more) };
+  const listen = () => world.listen({ ...(COOKIES[kind] && { Origin: SITE }), ...shows("GET", "/api/live") });
+  return { id, kind, secret, cookie, key, send, made, listen, get: (path) => send("GET", path), post: (path, body = {}, more) => send("POST", path, body, more) };
 }
 
 /** An uncompressed point, as the kid app sends its key. */

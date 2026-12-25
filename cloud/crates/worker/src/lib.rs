@@ -80,6 +80,10 @@ async fn answer(request: &mut Request, env: &Env) -> Result<Response, Fault> {
             refuse(404, "not_found", "Not found.")
         };
         let answer = answer.unwrap_or_else(Answer::from);
+        if let Some(socket) = done.socket {
+            log("openLive", answer.status, started, None);
+            return Ok(socket); // its headers can't be changed
+        }
         let code = answer.code.clone();
         let name = done
             .operation
