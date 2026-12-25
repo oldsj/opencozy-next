@@ -6,13 +6,13 @@ use crate::{
     door::{self, Shown},
     fault::{Fault, not_found, refuse, refused},
     household::{self, Asked, NOT_READY, not_ready, sign_in_first},
-    objects,
+    objects, pairing,
     runtime::{hash, now_ms, read},
     signin::session_cookie,
 };
 use api::{
     Found, Operation, Parameters,
-    requests::{AuthChange, PhonesChange, Request as Wanted},
+    requests::{AuthChange, DisplaysChange, PhonesChange, Request as Wanted},
     types::GetStartedAnswer,
 };
 use std::cell::RefCell;
@@ -88,6 +88,7 @@ pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<An
         body,
         key: request.headers().get("Idempotency-Key")?,
         shown: Shown::Token(String::new()),
+        wall: None,
     };
     for shown in door::shown(request)? {
         let Some(leads) = leads(env, shown.door()).await? else {
@@ -100,6 +101,9 @@ pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<An
         }
         if !leads.started && !BEFORE_THE_START.contains(&operation) {
             return refuse(409, "not_started", "Your family hasn't moved here yet.");
+        }
+        if operation == Operation::CreateDisplay {
+            asked.wall = pairing::wall(request, env, &asked.body).await?;
         }
         asked.shown = shown;
         let call = household::Call::Ask(asked.clone());
@@ -199,6 +203,12 @@ impl Public<'_> {
                     name: body.device_name,
                 };
                 objects::household(env, &leads.store, &call).await
+            }
+            Wanted::DisplaysChange(DisplaysChange::StartDisplayPairing) => {
+                pairing::start(request, env, done).await
+            }
+            Wanted::DisplaysChange(DisplaysChange::ClaimDisplayPairing) => {
+                pairing::claim(request, env, done).await
             }
             _ => Err(not_found()),
         }

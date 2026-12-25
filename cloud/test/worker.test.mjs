@@ -74,7 +74,7 @@ test("the web app's files carry what the Worker's own answers carry", async () =
 
 test("the Worker that would ship is closed, and nobody can make a household in it", async () => {
   // Anything new in the settings has to be thought about here first: it may open a way in or out.
-  const settings = ["$schema", "assets", "build", "compatibility_date", "durable_objects", "exports", "main", "name", "observability", "preview_urls", "send_metrics", "vars", "workers_dev"];
+  const settings = ["$schema", "assets", "build", "compatibility_date", "durable_objects", "exports", "main", "name", "observability", "preview_urls", "ratelimits", "send_metrics", "vars", "workers_dev"];
   assert.deepEqual(Object.keys(shipped).sort(), settings);
   assert.deepEqual([shipped.workers_dev, shipped.preview_urls], [false, false]);
   assert.deepEqual(shipped.observability, { enabled: true, logs: { invocation_logs: false }, traces: { enabled: false } });

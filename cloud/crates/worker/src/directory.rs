@@ -13,9 +13,10 @@ use worker::{
     DurableObject, Env, Request, Response, Result as WorkerResult, State, durable_object,
 };
 
-const AREAS: &[Area] = &[(
-    "directory",
-    &["
+const AREAS: &[Area] = &[
+    (
+        "directory",
+        &["
     CREATE TABLE household (
         id TEXT PRIMARY KEY,
         -- The object that has its data now. A restored backup goes into a new one, and then this changes.
@@ -31,7 +32,24 @@ const AREAS: &[Area] = &[(
     ) STRICT;
     CREATE TABLE used (token TEXT PRIMARY KEY, until INTEGER NOT NULL) STRICT;
     "],
-)];
+    ),
+    (
+        "pairing",
+        &["
+    -- Wall screens that show a code, until a parent enters it.
+    CREATE TABLE waiting (
+        door TEXT PRIMARY KEY,
+        code TEXT NOT NULL UNIQUE,
+        network TEXT NOT NULL, -- a keyed hash
+        until INTEGER NOT NULL
+    ) STRICT;
+    "],
+    ),
+];
+
+/// Starting to pair needs no sign-in, so there is an end to it: for all of them, and for one network.
+const WAIT_AT_MOST: usize = 1000;
+const WAIT_IN_ONE_NETWORK: usize = 20;
 
 #[derive(Serialize, Deserialize)]
 pub enum Call {
@@ -45,6 +63,15 @@ pub enum Call {
     },
     /// Doors that a household opened or closed. Sending them again changes nothing.
     Doors { household: Uuid, doors: Vec<Door> },
+    /// A wall screen waits behind this door for a parent to enter the code.
+    Wait {
+        door: String,
+        code: String,
+        network: String,
+        until: i64,
+    },
+    /// Which wall shows this code?
+    FindWall(String),
     #[cfg(feature = "local")]
     Make {
         household: Uuid,
@@ -57,6 +84,12 @@ pub enum Call {
 pub enum Reply {
     Leads(Leads),
     Nowhere,
+    /// To nobody yet: a wall waits behind it.
+    Waiting,
+    /// The door of a waiting wall.
+    Wall(String),
+    /// There are too many.
+    Busy,
     /// The token was used before.
     Used,
     Done,
@@ -129,6 +162,20 @@ impl Directory {
                 )?;
                 Ok(Reply::Done)
             }
+            Call::Wait {
+                door,
+                code,
+                network,
+                until,
+            } => self.wait(&door, &code, &network, now, until),
+            Call::FindWall(code) => {
+                let door = self.store.one(
+                    "SELECT json_quote(door) AS json FROM waiting
+                     WHERE code = ?1->>'code' AND until > ?1->>'now'",
+                    json!({"code": code, "now": now}),
+                )?;
+                Ok(door.map_or(Reply::Nowhere, Reply::Wall))
+            }
             #[cfg(feature = "local")]
             Call::Make {
                 household,
@@ -164,6 +211,11 @@ impl Directory {
                 json!({"key": door.key, "household": household, "until": door.until}),
             )?;
             self.store.run(
+                // Whoever waited behind it has been let in, so their code is used up.
+                "DELETE FROM waiting WHERE door = ?1->>'key'",
+                json!({"key": door.key}),
+            )?;
+            self.store.run(
                 "UPDATE household SET doors = ?1->>'number' WHERE id = ?1->>'household'",
                 json!({"household": household, "number": door.number}),
             )?;
@@ -178,6 +230,39 @@ impl Directory {
              WHERE key = ?1->>'key' AND (until IS NULL OR until > ?1->>'now')",
             json!({"key": door, "now": now}),
         )?;
-        Ok(leads.map_or(Reply::Nowhere, Reply::Leads))
+        if let Some(leads) = leads {
+            return Ok(Reply::Leads(leads));
+        }
+        let waiting: Option<String> = self.store.one(
+            "SELECT json_quote(door) AS json FROM waiting WHERE door = ?1->>'key' AND until > ?1->>'now'",
+            json!({"key": door, "now": now}),
+        )?;
+        Ok(waiting.map_or(Reply::Nowhere, |_| Reply::Waiting))
+    }
+
+    fn wait(
+        &self,
+        door: &str,
+        code: &str,
+        network: &str,
+        now: i64,
+        until: i64,
+    ) -> Result<Reply, Fault> {
+        self.store.run(
+            "DELETE FROM waiting WHERE until <= ?1->>'now'",
+            json!({"now": now}),
+        )?;
+        let new: Option<String> = self.store.one(
+            "INSERT INTO waiting (door, code, network, until)
+             SELECT ?1->>'door', ?1->>'code', ?1->>'network', ?1->>'until'
+             WHERE (SELECT count(*) FROM waiting) < ?1->>'most'
+                AND (SELECT count(*) FROM waiting WHERE network = ?1->>'network') < ?1->>'most_here'
+             ON CONFLICT DO NOTHING RETURNING json_quote(door) AS json",
+            json!({
+                "door": door, "code": code, "network": network, "until": until,
+                "most": WAIT_AT_MOST, "most_here": WAIT_IN_ONE_NETWORK,
+            }),
+        )?;
+        Ok(new.map_or(Reply::Busy, |_| Reply::Done))
     }
 }
