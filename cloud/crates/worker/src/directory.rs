@@ -75,6 +75,7 @@ pub enum Call {
     /// Where is this household, and which doors lead there?
     Home(Uuid),
     /// From now on it is in this object. Of its doors these stay, and their changes are counted anew.
+    /// If the Directory was lost and doesn't know it, it is told now, and counts it as started.
     Move {
         household: Uuid,
         store: String,
@@ -208,7 +209,8 @@ impl Directory {
                 let values = json!({"household": household, "store": store, "doors": doors});
                 self.store.together(|| {
                     self.store.run(
-                        "UPDATE household SET store = ?1->>'store', doors = 0 WHERE id = ?1->>'household'",
+                        "INSERT INTO household (id, store, started) VALUES (?1->>'household', ?1->>'store', 1)
+                         ON CONFLICT (id) DO UPDATE SET store = excluded.store, doors = 0",
                         values.clone(),
                     )?;
                     self.store.run(

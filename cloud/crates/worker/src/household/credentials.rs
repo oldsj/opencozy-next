@@ -313,6 +313,14 @@ pub fn remove(change: &Change, kinds: &[Kind], of: &str) -> Result<bool, Fault> 
     Ok(!ended.is_empty())
 }
 
+/// Opens all of their doors again.
+pub fn open_all(change: &Change) -> Result<(), Fault> {
+    change.run(
+        "INSERT INTO door_change (door, open, until) SELECT door, 1, until FROM credential WHERE true",
+        json!({}),
+    )
+}
+
 /// From now on this door leads here, until that second.
 pub fn open_door(change: &Change, door: &str, until: Option<i64>) -> Result<(), Fault> {
     door_change(change, door, true, until)

@@ -1,7 +1,7 @@
 //! What a household does by itself at a certain time. It has one alarm, set to the job that is due
 //! next, and sleeps until then.
 use super::{
-    Household, backup, commands, credentials, push, sessions,
+    Household, backup, commands, credentials, push, restore, sessions,
     work::{Change, Look},
 };
 use crate::fault::Fault;
@@ -71,6 +71,9 @@ pub fn put(change: &Change, kind: Kind, key: &str, due: Moment) -> Result<(), Fa
 /// Every job that is due. Each is put off before it runs, so one that crashes the household is tried
 /// again later and doesn't hold up the others. An error means that no alarm may be set for the next one.
 pub async fn run_due(household: &Household) -> Result<(), Fault> {
+    if restore::stopped(household).await? {
+        return Ok(());
+    }
     for _ in 0..AT_ONCE {
         let Some((job, again)) = take(household)? else {
             break;

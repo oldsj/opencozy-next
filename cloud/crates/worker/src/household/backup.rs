@@ -115,7 +115,13 @@ pub async fn write(household: &Household) -> Result<String, Fault> {
     // From the first row to the last nothing waits, so it is all from the same moment.
     everything(&household.store, &mut |line| file.line(line))?;
     let bucket = bucket(&household.env)?;
-    bucket.put(&new, file.end()?).execute().await?;
+    // Where the family is, for when the Directory is lost.
+    let object = household.state.id().name().unwrap_or_default();
+    bucket
+        .put(&new, file.end()?)
+        .custom_metadata([("object".to_owned(), object)])
+        .execute()
+        .await?;
     // Only now, with a new one there. If this fails, it is tomorrow's to do.
     let _ = throw_away(&bucket, &format!("{family}/"), &name(now + -KEEP_S)?).await;
     Ok(new)

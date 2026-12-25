@@ -9,7 +9,8 @@ use super::{
 };
 use crate::{
     answer::{Answer, nothing, ok},
-    directory, door,
+    directory::{self, Home},
+    door,
     fault::{Fault, must, not_found, refuse},
     objects,
     seal::{self, Seal},
@@ -32,13 +33,15 @@ pub enum Call {
     Restore(String),
     /// This object has the family from now on. Asked again, it goes on where it stopped.
     TakeOver {
-        /// Goes on although the object from before doesn't answer.
+        /// Goes on although the object from before doesn't answer, or the Directory knows of none.
         lost: bool,
         /// Parents who come in again although their address leads nowhere any more.
         parents: Vec<Uuid>,
     },
     /// Another object takes this one's place.
     Rest,
+    /// Tells the Directory about every door that is open here, for when it has lost some.
+    OpenDoors,
 }
 
 pub async fn answer(household: &Household, call: Call) -> Answer {
@@ -47,6 +50,7 @@ pub async fn answer(household: &Household, call: Call) -> Answer {
         Call::Restore(file) => restore(household, &file).await,
         Call::TakeOver { lost, parents } => take_over(household, lost, &parents).await,
         Call::Rest => rest(household).await,
+        Call::OpenDoors => open_doors(household).await,
     };
     done.unwrap_or_else(Answer::from)
 }
@@ -56,6 +60,33 @@ pub fn resting(store: &Store) -> Result<bool, Fault> {
         "SELECT iif(resting, 'true', 'false') AS json FROM backup",
         json!({}),
     )?)
+}
+
+/// Before any job runs: is another object this family's home? Then this one was given up as lost, and is back
+/// with an old copy of it. It must not back it up, or send anything. When the Directory doesn't answer, it
+/// goes on.
+pub async fn stopped(household: &Household) -> Result<bool, Fault> {
+    if resting(&household.store)? {
+        return Ok(true);
+    }
+    let family = people::id(&household.store)?;
+    let (Ok(Some(home)), Some(me)) = (home(household, family).await, household.state.id().name())
+    else {
+        return Ok(false);
+    };
+    if home.store == me {
+        return Ok(false);
+    }
+    stop(household).await?;
+    Ok(true)
+}
+
+async fn home(household: &Household, family: Uuid) -> Result<Option<Home>, Fault> {
+    let call = directory::Call::Home(family);
+    match objects::directory(&household.env, &call).await? {
+        directory::Reply::Home(home) => Ok(Some(home)),
+        _ => Ok(None),
+    }
 }
 
 /// Refuses while another object has this family. Whoever wants to change something asks for the time
@@ -265,20 +296,30 @@ async fn take_over(household: &Household, lost: bool, parents: &[Uuid]) -> Resul
     let me = must(household.state.id().name())?;
     let family = people::id(&household.store)?;
     let env = &household.env;
-    let home = async || match objects::directory(env, &directory::Call::Home(family)).await? {
-        directory::Reply::Home(home) => Ok(home),
-        _ => Err(not_found()),
-    };
-    let before = home().await?.store;
-    if before != me {
-        let call = super::Call::Operator(Call::Rest);
-        let rests: Result<Answer, Fault> = objects::household(env, &before, &call).await;
-        if !lost && rests?.status != 204 {
-            return refuse(409, "not_resting", "The one from before didn't stop.");
-        }
-        let open = home().await?.doors;
-        let now = people::now(&household.store, household.at()?)?;
-        let doors = household.change(&now, |change| still_open(change, &open, parents))?;
+    let now = people::now(&household.store, household.at()?)?;
+    let before = home(household, family).await?;
+    if before.as_ref().is_none_or(|home| home.store != me) {
+        let doors = if let Some(before) = before {
+            // Once for nothing, while the one from before still answers: it doesn't stop for a refusal.
+            let mut trial = None;
+            let _: Result<(), Fault> = household.change(&now, |change| {
+                trial = Some(still_open(change, &before.doors, parents));
+                moved()
+            });
+            must(trial)??;
+            let call = super::Call::Operator(Call::Rest);
+            let rests: Result<Answer, Fault> = objects::household(env, &before.store, &call).await;
+            if !lost && rests?.status != 204 {
+                return refuse(409, "not_resting", "The one from before didn't stop.");
+            }
+            let open = must(home(household, family).await?)?.doors;
+            household.change(&now, |change| still_open(change, &open, parents))?
+        } else if lost {
+            household.change(&now, open_all)?;
+            Vec::new()
+        } else {
+            return Err(not_found());
+        };
         let call = directory::Call::Move {
             household: family,
             store: me,
@@ -294,14 +335,35 @@ async fn take_over(household: &Household, lost: bool, parents: &[Uuid]) -> Resul
 }
 
 async fn rest(household: &Household) -> Result<Answer, Fault> {
+    stop(household).await?;
+    credentials::send_doors(household).await?;
+    nothing()
+}
+
+async fn stop(household: &Household) -> Result<(), Fault> {
     let rest = "UPDATE backup SET resting = 1";
     household.store.run(rest, json!({}))?;
     for socket in household.state.get_websockets() {
         let _ = socket.close(Some(1012), Some("moved")); // it comes back, to the new one
     }
     household.storage().delete_alarm().await?;
+    Ok(())
+}
+
+async fn open_doors(household: &Household) -> Result<Answer, Fault> {
+    let now = people::now(&household.store, household.at()?)?;
+    household.change(&now, open_all)?;
     credentials::send_doors(household).await?;
     nothing()
+}
+
+fn open_all(change: &Change) -> Result<(), Fault> {
+    credentials::open_all(change)?;
+    for (_, address) in people::adults(change)? {
+        let door = must(door::of_address(change.env, &address))?;
+        credentials::open_door(change, &door, None)?;
+    }
+    Ok(())
 }
 
 /// Whatever was closed since the backup stays closed: a wall screen or a parent who was removed doesn't

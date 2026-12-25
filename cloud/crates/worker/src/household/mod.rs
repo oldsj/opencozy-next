@@ -308,9 +308,6 @@ impl DurableObject for Household {
     }
 
     async fn alarm(&self) -> WorkerResult<Response> {
-        if matches!(restore::resting(&self.store), Ok(true)) {
-            return Response::empty();
-        }
         // After an error the runtime calls again by itself. Otherwise the next job would wait for somebody
         // to change something.
         let done = jobs::run_due(self).await;

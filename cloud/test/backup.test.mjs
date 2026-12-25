@@ -97,6 +97,47 @@ test("a family comes back as it was, in one place only, and without those who we
   await assert.rejects(world.object("HOUSEHOLD", store, { SignOut: "x" }), /410/);
 });
 
+test("no family is left without a parent, and an object that comes back too late stays out of it", async () => {
+  const home = await world.family({ name: "Willow House", adults: [["Olive", "willow@example.test"]], children: ["Robin"] });
+  const [display, later, last] = await Promise.all(["display", "display", "display"].map((kind) => home.as(kind, { scopes: ["today"] })));
+  const [olive] = home.adults;
+  const enters = async () => (await world.signIn(token("willow@example.test"))).headers.get("Location");
+  const { body: file } = await operator(home.store, "BackUp");
+  await home.removeAdult(olive);
+  const store = crypto.randomUUID();
+  assert.equal((await operator(store, { Restore: file })).status, 200);
+  assert.equal((await operator(store, { TakeOver: { lost: false, parents: [] } })).code, "no_parent");
+  assert.equal((await display.get("/today")).status, 200, "the old one still answers");
+  assert.equal(await enters(), "/login?error=no_adult");
+  assert.equal((await operator(store, { TakeOver: { lost: true, parents: [olive] } })).status, 204);
+  assert.equal(await enters(), "/");
+  assert.deepEqual([(await display.get("/today")).status, (await display.get("/today")).status], [503, 200]);
+
+  // The old one was given up as lost and never heard of it. Its night comes, with an old copy.
+  await home.rows("UPDATE backup SET resting = 0");
+  await home.pass(86_400);
+  await until("it rests again", async () => (await home.rows("SELECT CAST(resting AS TEXT) AS json FROM backup"))[0] === 1);
+  assert.deepEqual(await files(home), [file]);
+  assert.equal((await display.get("/today")).status, 200);
+
+  // The Directory loses the doors, and then everything.
+  await world.object("DIRECTORY", "directory", { Move: { household: home.household, store, doors: [] } });
+  assert.equal((await later.get("/today")).status, 401);
+  assert.equal((await operator(store, "OpenDoors")).status, 204);
+  assert.deepEqual([(await last.get("/today")).status, await enters()], [200, "/"]);
+  const elsewhere = await start();
+  try {
+    const good = await (await (await bucket()).get(file)).arrayBuffer();
+    await (await bucket(elsewhere)).put(file, good);
+    assert.equal((await operator(store, { Restore: file }, elsewhere)).status, 200);
+    assert.equal((await operator(store, { TakeOver: { lost: false, parents: [] } }, elsewhere)).status, 404);
+    assert.equal((await operator(store, { TakeOver: { lost: true, parents: [] } }, elsewhere)).status, 204);
+    assert.equal((await elsewhere.signIn(token("willow@example.test"))).headers.get("Location"), "/");
+  } finally {
+    await elsewhere.close();
+  }
+});
+
 test("a backup opens only with the key, whole, unchanged and under its own name", async () => {
   const home = await world.family({ name: "Harbor House", adults: [["Olive", "harbor@example.test"]], children: ["Robin"] });
   await home.rows(`WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 20)

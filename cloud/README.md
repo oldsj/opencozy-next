@@ -100,15 +100,33 @@ for six hours, the parents are told.
 2. `{"Restore": "<household>/<time>"}`, at an object with a new name. It takes all of the file or nothing, reads it again
    from its tables, and answers how many rows it has. Nobody can ask it yet.
 3. `{"TakeOver": {"lost": false, "parents": []}}`, at the same one. The old object stops, and then the Directory sends
-   everybody to the new one. If it fails, ask again. With `lost` it goes on although the old one doesn't answer.
+   everybody to the new one. If it fails, ask again; if it refuses, the family stays where it is. With `lost` it goes on
+   although the old one doesn't answer.
 
 - An object that has stopped refuses everything (503 `moved`), and the Worker asks the Directory again. It keeps its data,
   and `TakeOver` at that one is the way back, also when step 3 stopped halfway.
+- Before an object does its jobs, it asks the Directory whether the family is still there, and stops if not. So one that
+  was lost and wakes up later doesn't back up its old copy, or send anything.
 - Whoever was removed since the backup stays out, and whoever came since has to sign in or pair again. A parent whose
   address was changed since is out too, unless their ID is in `parents`. It refuses to leave a family without a parent.
 - The bucket gets a rule, once, so that nobody can delete a backup in its first 14 days:
   `wrangler r2 bucket lock add opencozy-backups two-weeks "" --retention-days 14`.
 - `SEAL_KEY` isn't in the backups. Without it they are worth nothing, so it has to be kept somewhere else too.
+
+### When the Directory is lost or wrong
+
+Nobody finds their family without it, and it isn't in the backups. All it knows can be told again by the households:
+
+- **Doors are missing:** `"OpenDoors"` at an object sends all of its doors again. A door too many does no harm, because
+  the household checks for itself who comes in.
+- **It is gone:** `{"TakeOver": {"lost": true, "parents": []}}` at each object that has a family. If that is gone too,
+  restore a backup into a new one first. The Directory then learns the family and all of its doors; nobody can tell who was
+  removed since that backup. It counts as started, so not before the move, please. Which object a family was in is in its
+  newest backup in R2, as the metadata `object`.
+- **Rewinding it:** Cloudflare can take an object's database back to any moment of the last 30 days, but only from its own
+  code (`getBookmarkForTime`, `onNextSessionRestoreBookmark`), and we have none for that. Because of the two above we don't
+  need it. If it is ever done: the doors opened since are missing, and a family that moved since is sent to the object it
+  left. So ask for `"OpenDoors"` at each object, and then for `TakeOver` at those that had moved.
 
 ## What isn't here yet
 
