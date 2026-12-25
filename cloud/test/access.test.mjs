@@ -19,7 +19,7 @@ const refused = Object.assign({}, ...areas.map((area) => area.refused));
 
 /** The names in the contract's paths that each area fills. The first family with everything tells. */
 const fills = new Map();
-/** The areas whose things this operation needs. */
+/** The areas whose things this operation needs: they fill a name in its path, or have it in `bodies` or `refused`. */
 const needed = ({ id, path }) => areas.filter((area) => area.bodies?.[id] || area.refused?.[id] || fills.get(area).some((name) => path.includes(`{${name}}`)));
 
 /** A family with one of everything that these areas have, and callers of these kinds. */
@@ -117,7 +117,8 @@ test("whoever may do something can, and only within the limits", async () => {
     }
     const answer = await ask(operation, caller, home);
     const good = [refused[operation.id] ?? [200, 201, 204]].flat();
-    assert.ok(good.includes(answer.status), `${what}: ${answer.status} ${answer.text}`);
+    const hint = home === shared || needed(operation).length > 0 ? "" : ". Its family had nothing in it. The area whose things it needs has to have it in `bodies`";
+    assert.ok(good.includes(answer.status), `${what}: ${answer.status} ${answer.text}${hint}`);
   });
 });
 

@@ -28,6 +28,7 @@ import { RouterButtonLink } from '../link';
 import type { components } from '../api/schema.gen';
 import { EditError } from './edit-error';
 import {
+  comesBack,
   creditLeft,
   creditTitle,
   domainsFromText,
@@ -136,6 +137,11 @@ function ChildScreenTime({ child }: { child: Child }) {
               .join(' · ')}
           </p>
           {st.timeRequest?.state === 'pending' && <Notice tone="attention">{child.name} asked for more time. Answer it in the Inbox.</Notice>}
+          {st.ending && (
+            <Notice tone="attention">
+              {[`Waiting for ${child.name}’s iPad to lock, at the latest at ${clockTime.format(new Date(st.ending.until))}`, comesBack(st.ending)].filter(Boolean).join('. ')}.
+            </Notice>
+          )}
           <div className="flex flex-wrap gap-3">
             <ButtonPrimary onClick={() => { grant.reset(); setGiving(true); }}>Give time…</ButtonPrimary>
             {s.runningSeconds > 0 && (
