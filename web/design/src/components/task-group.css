@@ -22,6 +22,6 @@
 .oc-person-card .oc-task-row { padding: 0.75rem 0.75rem 0.75rem 0.875rem; border: 0; border-radius: var(--small-radius); background: var(--profile-wash); }
 .oc-person-card .oc-task-row--complete { background: var(--positive-soft); }
 .oc-person-card .oc-task-row--failed { background: var(--danger-soft); }
-.oc-person-card .oc-task-row--pending { background: var(--attention-soft); }
+.oc-person-card .oc-task-row--pending, .oc-person-card .oc-task-row--held { background: var(--attention-soft); }
 /* The group already says it is waiting; its rows need not repeat it. */
 .oc-task-group--pending .oc-task-row__status--pending { display: none; }

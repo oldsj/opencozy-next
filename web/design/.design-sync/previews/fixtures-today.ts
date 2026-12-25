@@ -4,7 +4,7 @@ import type { ProfileColor } from '../../src';
  * The kiosk Today screen's data, one entry per child (fictional). The shape mirrors what the
  * Today API is expected to return; `sending` and `celebrate` are client-only states.
  */
-export type TodayItemState = 'open' | 'pending' | 'sending' | 'complete' | 'failed';
+export type TodayItemState = 'open' | 'pending' | 'sending' | 'held' | 'complete' | 'failed';
 
 export interface TodayItem {
   id: string;

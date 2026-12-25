@@ -1,34 +1,30 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
 import { AppFrame, Notice, PageHeader, useSurface } from '@app/design';
 
 import { client } from '../api/client';
+import { DeviceProvider, useDevice } from '../offline/on-device';
+import { CantReach } from '../offline/notices';
 import { TodayBoard } from './today';
 
-const householdKey = ['display', 'household'] as const;
-
 // The wall display. Unpaired, it shows a code for an adult to enter under Displays; once the
-// adult has, it collects its session and shows Today.
+// adult has, it collects its session and shows Today. It keeps the day, for when OpenCozy can't be
+// reached (../offline).
 export function DisplayPage() {
   // The wall display is full screen at kiosk size, outside the adult pages' reading column.
   useSurface('kiosk');
-  const household = useQuery({
-    queryKey: householdKey,
-    queryFn: async () => {
-      const { data, response } = await client.GET('/household');
-      if (response.status === 401) return null;
-      if (!data) throw new Error('The household could not be loaded.');
-      return data;
-    },
-    retry: false,
-  });
+  return (
+    <DeviceProvider place="display">
+      <Display />
+    </DeviceProvider>
+  );
+}
 
-  if (household.isPending) return null;
-  if (household.data) {
-    return <TodayBoard household={household.data} />;
-  }
-  return <Pairing />;
+function Display() {
+  const { status, who, paired } = useDevice();
+  if (who) return <TodayBoard key={who.household.id} household={who.household} />;
+  if (status === 'ended') return <Pairing onPaired={paired} />;
+  return status === 'offline' ? <CantReach /> : null;
 }
 
 // How long to wait before asking again: the server's Retry-After when it sent one (429, 503).
@@ -37,8 +33,7 @@ function retryAfter(response: Response, fallbackMs: number): number {
   return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 300) * 1000 : fallbackMs;
 }
 
-function Pairing() {
-  const queryClient = useQueryClient();
+function Pairing({ onPaired }: { onPaired: () => void }) {
   const [code, setCode] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -51,7 +46,7 @@ function Pairing() {
       const { data, response } = await client.POST('/display/pairings/claim');
       if (run.stopped) return;
       if (response.status === 200 && data) {
-        await queryClient.invalidateQueries({ queryKey: householdKey });
+        onPaired();
         return;
       }
       if (response.status === 404) {
@@ -76,7 +71,7 @@ function Pairing() {
       run.stopped = true;
       clearTimeout(timer);
     };
-  }, [attempt, queryClient]);
+  }, [attempt, onPaired]);
 
   return (
     <AppFrame contentClassName="grid place-content-center gap-6 text-center">

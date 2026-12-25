@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { ClipboardCheck, Gift, House, Sunrise } from 'lucide-react';
 import { useState } from 'react';
 
@@ -19,7 +19,11 @@ import {
 } from '@app/design';
 import type { TaskRowCheck } from '@app/design';
 
-import { client, useAttempts, type Child, type TodayGroup, type TodayItem } from '../api/client';
+import { client, type Child, type TodayGroup, type TodayItem } from '../api/client';
+import { dayIn, useNow } from '../offline/clock';
+import { DeviceNotices, NoListYet } from '../offline/notices';
+import { useDevice } from '../offline/on-device';
+import { keep } from '../offline/saved';
 import { DisplayRewards } from './display-rewards';
 import { KidTv } from './display-tv';
 import { KidScreenTime, KidTimeLeft } from './screen-time-kid';
@@ -27,12 +31,9 @@ import { WallView } from './wall-view';
 
 export const todayKey = ['display', 'today'] as const;
 
-// What a tap is doing right now, by item id: saving, or it failed and can be tried again.
-type Local = Partial<Record<string, 'sending' | 'failed'>>;
-
-function checkFor(item: TodayItem, local: 'sending' | 'failed' | undefined, onClick: () => void): TaskRowCheck {
-  if (local === 'sending') return { status: 'sending', checked: true, label: item.title };
-  if (local === 'failed') return { status: 'failed', label: `Try again: ${item.title}`, onClick };
+// `tick`: a tap the server hasn't counted yet, on its way or held until it can be sent.
+function checkFor(item: TodayItem, tick: 'sending' | 'held' | undefined, onClick: () => void): TaskRowCheck {
+  if (tick) return { status: tick, checked: true, label: item.title };
   if (item.state === 'open') return { status: 'open', checked: false, label: item.title, onClick };
   return { status: item.state, checked: true, label: item.title };
 }
@@ -51,22 +52,13 @@ function greeting(at: Date, timeZone: string) {
 }
 
 // The wall display's Today: every child's routines and chores. A tap marks one done; it then
-// waits for an adult's approval before the points land.
+// waits for an adult's approval before the points land. While OpenCozy can't be reached it shows
+// the saved day and holds the ticks (../offline).
 //
 // With `kid`, the same board on a child's own device (/kid): only their day, in their colour,
-// and Rewards without "Who's choosing?". `onSignedOut` is called when the session has ended.
-export function TodayBoard({
-  household,
-  kid,
-  onSignedOut,
-}: {
-  household: { name: string; timeZone: string };
-  kid?: Child | undefined;
-  onSignedOut?: (() => void) | undefined;
-}) {
-  const queryClient = useQueryClient();
-  const [local, setLocal] = useState<Local>({});
-  const attempts = useAttempts();
+// and Rewards without "Who's choosing?".
+export function TodayBoard({ household, kid }: { household: { name: string; timeZone: string }; kid?: Child | undefined }) {
+  const device = useDevice();
   type Tab = 'today' | 'rewards';
   const [tab, setTab] = useState<Tab>(window.location.hash === '#rewards' ? 'rewards' : 'today');
   const show = (t: Tab) => (e: { preventDefault: () => void }) => {
@@ -78,48 +70,37 @@ export function TodayBoard({
   const session = useQuery({
     queryKey: ['display', 'session'],
     enabled: !kid,
-    queryFn: async () => (await client.GET('/display/session')).data ?? null,
+    queryFn: async () => {
+      const { data } = await client.GET('/display/session');
+      if (!data) throw new Error('What this display shows could not be loaded.');
+      return data;
+    },
     staleTime: 5 * 60_000,
     refetchInterval: 5 * 60_000,
+    ...keep,
   });
   const today = useQuery({
     queryKey: todayKey,
     queryFn: async () => {
-      const { data, response } = await client.GET('/today');
-      if (response.status === 401) onSignedOut?.();
+      const { data } = await client.GET('/today');
       if (!data) throw new Error('Today could not be loaded.');
       return data;
     },
     refetchInterval: 30_000,
+    ...keep,
   });
 
-  // A failed tap (no answer, or a server error) shows "try again"; the retry reuses its key.
-  const mark = (group: TodayGroup, item: TodayItem) => async () => {
-    setLocal((l) => ({ ...l, [item.id]: 'sending' }));
-    let ok = false;
-    try {
-      const params = attempts.params(item.id);
-      const { response } =
-        group.kind === 'routine'
-          ? await client.POST('/today/routines/{routineId}/steps/{stepId}/check', {
-              params: { path: { routineId: group.id, stepId: item.id }, ...params },
-            })
-          : await client.POST('/today/chores/{choreId}/complete', {
-              params: { path: { choreId: item.id }, ...params },
-            });
-      // 409: already done elsewhere, or no longer on today's list; the refreshed day shows which.
-      ok = response.ok || response.status === 409 || response.status === 404;
-      if (response.status < 500) attempts.settle(item.id);
-    } catch {
-      ok = false;
-    }
-    setLocal((l) => ({ ...l, [item.id]: ok ? undefined : 'failed' }));
-    await queryClient.invalidateQueries({ queryKey: todayKey }).catch(() => undefined);
-  };
+  // The server's clock, as far as it is ahead of this device's.
+  const answeredAt = today.data ? Date.parse(today.data.serverTime) : 0;
+  const skew = today.data ? answeredAt - today.dataUpdatedAt : 0;
+  const at = Math.max(useNow() + skew, answeredAt);
+  const now = clock(new Date(at), household.timeZone);
+  // Midnight passed since: what is ticked now would count for yesterday, so the list goes.
+  const over = today.data !== undefined && dayIn(household.timeZone, answeredAt) !== dayIn(household.timeZone, at);
 
-  const at = today.data ? new Date(today.data.serverTime) : new Date();
-  const now = clock(at, household.timeZone);
-  const groupsOf = (groups: TodayGroup[]) =>
+  const tickOf = (item: TodayItem) =>
+    device.ticks.some((t) => t.itemId === item.id && t.day === today.data?.householdDay && t.refused === undefined) ? (device.held ? 'held' : 'sending') : undefined;
+  const groupsOf = (childName: string, groups: TodayGroup[]) =>
     groups.map((group) => (
       <TaskGroup
         key={group.id}
@@ -136,9 +117,10 @@ export function TodayBoard({
             title={item.title}
             points={item.points}
             status={item.state}
-            check={checkFor(item, local[item.id], () => void mark(group, item)())}
+            check={checkFor(item, tickOf(item), () => {
+              if (today.data) device.tick({ day: today.data.householdDay, itemId: item.id, title: item.title, childName, ...(group.kind === 'routine' ? { routineId: group.id } : {}) });
+            })}
             message={item.rejectedReason}
-            error={local[item.id] === 'failed' ? 'Couldn’t save — tap to try again.' : undefined}
           />
         ))}
       </TaskGroup>
@@ -160,7 +142,8 @@ export function TodayBoard({
         />
       }
     >
-      {today.isError && (
+      <DeviceNotices now={at} skew={skew} timeZone={household.timeZone} />
+      {device.status !== 'offline' && today.isError && (
         <ConnectionBanner
           status="stale"
           lastUpdated={updated}
@@ -171,11 +154,13 @@ export function TodayBoard({
         <DisplayRewards today={today.data} todayKey={todayKey} childId={kid?.id} />
       ) : kid ? (
         <>
-          <PageHeader title={`${greeting(at, household.timeZone)}, ${kid.name}`} actions={<><KidTimeLeft kid={kid} /><PointsBadge points={mine?.child.points ?? 0} /></>} />
+          <PageHeader title={`${greeting(new Date(at), household.timeZone)}, ${kid.name}`} actions={<><KidTimeLeft kid={kid} /><PointsBadge points={mine?.child.points ?? 0} /></>} />
           {today.isPending ? (
             <p className="m-0 text-muted-foreground">Getting {kid.name}’s day…</p>
+          ) : over ? (
+            <NoListYet />
           ) : mine && mine.groups.length > 0 ? (
-            <Section title="Your list">{groupsOf(mine.groups)}</Section>
+            <Section title="Your list">{groupsOf(kid.name, mine.groups)}</Section>
           ) : (
             <EmptyState variant="surface" title="Nothing on your list today" description="When a routine or chore is ready, it will show up here." />
           )}
@@ -183,7 +168,7 @@ export function TodayBoard({
           <KidScreenTime kid={kid} />
         </>
       ) : (
-        <WallView session={session.isPending ? undefined : (session.data ?? null)}>
+        <WallView session={session.isLoading ? undefined : (session.data ?? null)}>
           <PeopleBoard>
             {today.data?.children.map(({ child, groups }) => (
               <PersonCard
@@ -191,14 +176,16 @@ export function TodayBoard({
                 name={child.name}
                 color={child.color}
                 points={child.points}
-                earnedToday={child.earnedToday}
-                completed={child.completed}
-                total={child.total}
+                earnedToday={over ? 0 : child.earnedToday}
+                completed={over ? 0 : child.completed}
+                total={over ? 0 : child.total}
               >
-                {groups.length === 0 ? (
+                {over ? (
+                  <NoListYet />
+                ) : groups.length === 0 ? (
                   <EmptyState title="Nothing on the list today" description="When a routine or chore is ready, it will appear here." />
                 ) : (
-                  groupsOf(groups)
+                  groupsOf(child.name, groups)
                 )}
               </PersonCard>
             ))}
