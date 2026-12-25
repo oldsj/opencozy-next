@@ -23,12 +23,13 @@ import {
 } from '@app/design';
 
 import { $api, errorMessage, useAttempts, type Child, type Device, type DevicePairingOffer } from '../api/client';
+import { useFamilyTime } from '../offline/clock';
 import { useReauth } from './reauth';
 
 const platformLabels: Record<Device['platform'], string> = { ios: 'iOS', android: 'Android' };
 
-const day = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
-const when = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const day = { day: 'numeric', month: 'short' } as const;
+const when = { ...day, hour: 'numeric', minute: '2-digit' } as const;
 
 /** Whole seconds until deadline (a Date.now() value), ticking once a second. */
 function useSecondsLeft(deadline: number | null) {
@@ -44,6 +45,8 @@ function useSecondsLeft(deadline: number | null) {
 // Manage → Devices: the children's iPads and phones. Pairing starts here, per child; the device
 // scans the QR code or takes the typed code, and this page notices it arrive.
 export function DevicesPage() {
+  const date = useFamilyTime(day);
+  const time = useFamilyTime(when);
   const queryClient = useQueryClient();
   const children = $api.useQuery('get', '/children');
   const live = children.data?.items.filter((c) => !c.archived) ?? [];
@@ -144,8 +147,8 @@ export function DevicesPage() {
                 meta={[
                   platformLabels[d.platform],
                   d.child ? `${d.child.name}’s` : 'Not assigned to a child',
-                  `paired ${day.format(new Date(d.pairedAt))}`,
-                  d.lastSeenAt ? `seen ${when.format(new Date(d.lastSeenAt))}` : 'not seen yet',
+                  `paired ${date(d.pairedAt)}`,
+                  d.lastSeenAt ? `seen ${time(d.lastSeenAt)}` : 'not seen yet',
                 ].join(' · ')}
                 trailing={
                   <>

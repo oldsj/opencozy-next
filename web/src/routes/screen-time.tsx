@@ -26,6 +26,7 @@ import {
 import { $api, errorMessage, useAttempts, type Child } from '../api/client';
 import { RouterButtonLink } from '../link';
 import type { components } from '../api/schema.gen';
+import { useFamilyTime } from '../offline/clock';
 import { EditError } from './edit-error';
 import {
   comesBack,
@@ -42,8 +43,7 @@ import {
 type AllowedHours = components['schemas']['AllowedHours'];
 type WebFilter = components['schemas']['WebFilter'];
 
-const clockTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
-const day = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+const day = { weekday: 'short', day: 'numeric', month: 'short' } as const;
 const giveMinutes = ['15', '30', '60', '120'] as const;
 
 // Manage: each child's iPad time (running, queued, banked) and when it may be used, then the
@@ -65,6 +65,8 @@ export function ScreenTimePage() {
 }
 
 function ChildScreenTime({ child }: { child: Child }) {
+  const time = useFamilyTime();
+  const date = useFamilyTime(day);
   const queryClient = useQueryClient();
   const path = { params: { path: { childId: child.id } } };
   const query = $api.useQuery('get', '/children/{childId}/screen-time', path, { refetchInterval: 30_000 });
@@ -110,7 +112,7 @@ function ChildScreenTime({ child }: { child: Child }) {
     <Tag tone="neutral">Locked</Tag>
   );
   const hours = st?.allowedHours;
-  const opens = st?.hoursNow && !st.hoursNow.open && st.hoursNow.opensAt ? clockTime.format(new Date(st.hoursNow.opensAt)) : null;
+  const opens = st?.hoursNow && !st.hoursNow.open && st.hoursNow.opensAt ? time(st.hoursNow.opensAt) : null;
 
   return (
     <Panel
@@ -139,7 +141,7 @@ function ChildScreenTime({ child }: { child: Child }) {
           {st.timeRequest?.state === 'pending' && <Notice tone="attention">{child.name} asked for more time. Answer it in the Inbox.</Notice>}
           {st.ending && (
             <Notice tone="attention">
-              {[`Waiting for ${child.name}’s iPad to lock, at the latest at ${clockTime.format(new Date(st.ending.until))}`, comesBack(st.ending)].filter(Boolean).join('. ')}.
+              {[`Waiting for ${child.name}’s iPad to lock, at the latest at ${time(st.ending.until)}`, comesBack(st.ending)].filter(Boolean).join('. ')}.
             </Notice>
           )}
           <div className="flex flex-wrap gap-3">
@@ -158,7 +160,7 @@ function ChildScreenTime({ child }: { child: Child }) {
                 <ListRow
                   key={c.id}
                   title={creditTitle(c)}
-                  meta={[`${minutesLabel(creditLeft(c))} left of ${minutesLabel(c.minutes)}`, day.format(new Date(c.createdAt))].join(' · ')}
+                  meta={[`${minutesLabel(creditLeft(c))} left of ${minutesLabel(c.minutes)}`, date(c.createdAt)].join(' · ')}
                   trailing={
                     c.source === 'redemption' ? null : (
                       <Button variant="quiet" aria-label={`Take back: ${creditTitle(c)}, ${child.name}`} onClick={() => { forfeit.reset(); setTakingBack(c); }}>
