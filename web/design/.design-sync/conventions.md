@@ -72,4 +72,4 @@ Icons come from `lucide-react` (named imports, default stroke) and stay paired w
 
 ## Dashboard views
 
-- A view is a `DashboardGrid` of `DashboardItem`s (`size="full" | "half"`) in order: the wall's own cards, each a `Widget` or the `PeopleBoard`.
+- A view is a `DashboardGrid` of `DashboardItem`s (`size="full" | "half"`) in order: the wall's own cards, each a `Widget` or the `PeopleBoard`. The standard wall, where nobody chose sizes, adds `fill`: a half left alone takes the full width.

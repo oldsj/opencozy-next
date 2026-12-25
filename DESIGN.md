@@ -193,8 +193,9 @@ together.
 
 - **Kiosk** (`data-surface="kiosk"`, root 125%). A top bar with the clock and date; the people board
   fills the middle; family navigation is a bottom tab bar within a child's reach. One to three
-  children: one column each. Four or more: two columns, each scrolling on its own. Household bands
-  (calendar, meals, the TV) sit under the board. Settings hide behind a small icon for adults.
+  children: one column each. Four or more: two columns. Every list shows in full. The household's
+  cards (TVs, calendar, meals, home) sit under the board, two to a row, and what doesn't fit scrolls.
+  Settings hide behind a small icon for adults.
 - **iPad** (`/kid`, default scale). One child's colour frames the page: their header, their tasks, a
   rewards shelf, and their iPad-time bank with "Ask for more time".
 - **Phone** (default). Single column. The manage navigation is a slim bar at the top: the current
