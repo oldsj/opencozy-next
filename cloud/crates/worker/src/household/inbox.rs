@@ -2,12 +2,12 @@
 use super::{
     credentials::Caller,
     push::{self, What},
-    today,
+    rewards, today,
     work::{Change, Look},
 };
 use crate::{
     answer::{Answer, ok},
-    fault::{Fault, not_found},
+    fault::{Fault, not_found, refused},
 };
 use api::{
     requests::{InboxChange, InboxRead},
@@ -34,7 +34,16 @@ type Waiting = fn(&Look) -> Result<Vec<InboxItem>, Fault>;
 type Decide = fn(&Change, &Caller, Uuid, &Decision) -> Result<Option<Answer>, Fault>;
 
 /// Everybody who asks parents something. One line per area.
-const AREAS: &[(Waiting, Decide)] = &[(today::waiting, today::decide)];
+const AREAS: &[(Waiting, Decide)] = &[
+    (rewards::waiting, rewards::decide),
+    (today::waiting, today::decide),
+];
+
+/// For the areas whose questions have a yes or a no.
+pub fn not_a_time_request() -> Fault {
+    let words = "Only a request for more time is answered this way.";
+    refused(422, "not_a_time_request", words)
+}
 
 /// All that waits, whoever asks.
 pub fn waiting(look: &Look) -> Result<Vec<InboxItem>, Fault> {
