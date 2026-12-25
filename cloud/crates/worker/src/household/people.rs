@@ -13,7 +13,6 @@ use crate::{
     store::Store,
 };
 use api::{
-    access::Kind,
     requests::{AuthRead, ChildrenChange, ChildrenRead, HouseholdChange, HouseholdRead},
     types::{Child, Household, ListChildrenAnswer, Me, MeAdult, ProfileColor},
 };
@@ -295,7 +294,6 @@ pub fn remove_adult(change: &Change, adult: Uuid) -> Result<(), Fault> {
         "DELETE FROM code WHERE adult = ?1->>'id'",
         json!({"id": adult}),
     )?;
-    let theirs = [Kind::Adult, Kind::Phone, Kind::Assistant];
-    credentials::remove(change, &theirs, &adult.to_string())?;
+    credentials::remove_all_of(change, adult)?;
     Ok(())
 }
