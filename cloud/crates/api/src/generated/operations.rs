@@ -114,6 +114,7 @@ pub enum Operation {
     CreateRoutine,
     UpdateRoutine,
     ArchiveRoutine,
+    GetStarted,
     GetToday,
     CompleteChore,
     CheckRoutineStep,
@@ -137,7 +138,7 @@ pub enum Operation {
 }
 
 impl Operation {
-    pub const ALL: [Self; 124] = [
+    pub const ALL: [Self; 125] = [
         Self::Logout,
         Self::GetMe,
         Self::GetCalendar,
@@ -242,6 +243,7 @@ impl Operation {
         Self::CreateRoutine,
         Self::UpdateRoutine,
         Self::ArchiveRoutine,
+        Self::GetStarted,
         Self::GetToday,
         Self::CompleteChore,
         Self::CheckRoutineStep,
@@ -1650,6 +1652,27 @@ impl Operation {
                 recorded: true,
                 body_limit: 65536,
             },
+            Self::GetStarted => &Rule {
+                id: "getStarted",
+                method: "GET",
+                path: "/started",
+                actors: &[
+                    Kind::Adult,
+                    Kind::Phone,
+                    Kind::Device,
+                    Kind::DeviceWeb,
+                    Kind::Display,
+                    Kind::Service,
+                    Kind::Assistant,
+                ],
+                scopes: &[],
+                display_scopes: &["today"],
+                child: None,
+                recent_sign_in: false,
+                command: false,
+                recorded: false,
+                body_limit: 65536,
+            },
             Self::GetToday => &Rule {
                 id: "getToday",
                 method: "GET",
@@ -2136,6 +2159,7 @@ pub enum DisplaysChange {
 #[derive(Clone, Debug, PartialEq)]
 pub enum HouseholdRead {
     GetHousehold,
+    GetStarted,
 }
 
 /// `household`, every other method.
@@ -2765,6 +2789,7 @@ pub fn read(
         Operation::ArchiveRoutine => Request::ChoresChange(ChoresChange::ArchiveRoutine {
             routine_id: parameters.read("routineId")?,
         }),
+        Operation::GetStarted => Request::HouseholdRead(HouseholdRead::GetStarted),
         Operation::GetToday => Request::TodayRead(TodayRead::GetToday),
         Operation::CompleteChore => Request::TodayChange(TodayChange::CompleteChore {
             chore_id: parameters.read("choreId")?,

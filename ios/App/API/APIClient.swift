@@ -179,22 +179,36 @@ struct DevicePairRequest: Encodable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey { case token, code, publicKey, proof, platform, name }
 }
 
+/// What pairing gave: the device, when that was heard, and which of the two servers it was.
+struct PairedDevice: Sendable {
+    var info: DeviceInfo
+    var receivedAt: Date
+    var side: ServerSide
+}
+
 protocol DevicePairingAPI: Sendable {
-    func pair(origin: URL, _ request: DevicePairRequest) async throws -> (DeviceInfo, receivedAt: Date)
+    func pair(origin: URL, _ request: DevicePairRequest) async throws -> PairedDevice
 }
 
 struct HTTPDevicePairingAPI: DevicePairingAPI {
     var session: URLSession = .shared
 
-    func pair(origin: URL, _ request: DevicePairRequest) async throws -> (DeviceInfo, receivedAt: Date) {
-        let (data, receivedAt) = try await APITransport(baseURL: origin, auth: .none, session: session).send("POST", "device/pair", body: request)
-        return (try APITransport.decode(DeviceInfo.self, from: data), receivedAt)
+    /// The pairing code doesn't say which server made it. The new one is asked first. The old one
+    /// doesn't know that path and answers 404 without a code of OpenCozy's.
+    func pair(origin: URL, _ request: DevicePairRequest) async throws -> PairedDevice {
+        do {
+            let (data, receivedAt) = try await APITransport(baseURL: origin, auth: .none, session: session).send("POST", "device/pair", body: request)
+            return PairedDevice(info: try APITransport.decode(DeviceInfo.self, from: data), receivedAt: receivedAt, side: .new)
+        } catch APIError.server(404, _, nil) {
+            let (data, receivedAt) = try await APITransport(baseURL: origin, auth: .none, side: .old, session: session)
+                .send("POST", "v1/devices/pair", body: OldDevicePairRequest(request))
+            return PairedDevice(info: try APITransport.decode(OldDeviceInfo.self, from: data).info, receivedAt: receivedAt, side: .old)
+        }
     }
 }
 
 /// Small JSON-over-HTTP helper for `/api`. Errors come back as `APIError`.
-/// `path` is relative to `/api`; the parent role's calls still use `v1/…` (slices 10, 11), which
-/// this server answers 410 `update_app` until then.
+/// `path` is relative to `/api`.
 struct APITransport: Sendable {
     enum Auth: Sendable {
         case none
@@ -206,11 +220,14 @@ struct APITransport: Sendable {
 
     let baseURL: URL
     var auth: Auth
+    /// Whose errors to expect.
+    var side: ServerSide
     var session: URLSession = .shared
 
-    init(baseURL: URL, auth: Auth, session: URLSession = .shared) {
+    init(baseURL: URL, auth: Auth, side: ServerSide = .new, session: URLSession = .shared) {
         self.baseURL = baseURL
         self.auth = auth
+        self.side = side
         self.session = session
     }
 
@@ -279,12 +296,13 @@ struct APITransport: Sendable {
         var status: Int
         var receivedAt: Date
         var serverDate: Date?
+        var side: ServerSide
 
         /// Nil for a 2xx.
         var error: APIError? {
             guard !(200..<300).contains(status) else { return nil }
             return .server(status: status, message: ErrorBody.message(in: data) ?? HTTPURLResponse.localizedString(forStatusCode: status),
-                           code: ErrorBody.code(in: data))
+                           code: ErrorBody.code(in: data, status: status, side: side))
         }
 
         func checked() throws -> (Data, Date) {
@@ -304,7 +322,7 @@ struct APITransport: Sendable {
         let receivedAt = Date()
         guard let http = response as? HTTPURLResponse else { throw APIError.transport("No HTTP response") }
         let serverDate = http.value(forHTTPHeaderField: "Date").flatMap(DeviceClock.parseHTTPDate)
-        return Reply(data: data, status: http.statusCode, receivedAt: receivedAt, serverDate: serverDate)
+        return Reply(data: data, status: http.statusCode, receivedAt: receivedAt, serverDate: serverDate, side: side)
     }
 
     static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
@@ -318,8 +336,7 @@ struct APITransport: Sendable {
     /// `X-OpenCozy-Client: OpenCozy-iOS/<version>`; a server can answer 426 to an app too old for it.
     static let clientHeader = "OpenCozy-iOS/\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0")"
 
-    /// `{ "error": { "code", "message" } }`; the previous server's `{ "error": "…" }` too,
-    /// while the parent role still talks to it.
+    /// `{ "error": { "code", "message" } }`; the old server's `{ "error": "…" }` too.
     enum ErrorBody {
         private struct Current: Decodable { struct Detail: Decodable { var code: String; var message: String }; var error: Detail }
         private struct Previous: Decodable { var error: String }
@@ -329,9 +346,19 @@ struct APITransport: Sendable {
             return (try? JSONDecoder().decode(Previous.self, from: data))?.error
         }
 
-        /// Nil when the body isn't this server's error.
-        static func code(in data: Data) -> String? {
-            (try? JSONDecoder().decode(Current.self, from: data))?.error.code
+        /// Nil when the body isn't that server's error. The old server has no codes: its own error
+        /// gets the code the new server gives for the same status.
+        static func code(in data: Data, status: Int, side: ServerSide) -> String? {
+            switch side {
+            case .new: return (try? JSONDecoder().decode(Current.self, from: data))?.error.code
+            case .old:
+                guard (try? JSONDecoder().decode(Previous.self, from: data)) != nil else { return nil }
+                return switch status {
+                case 401: "unauthorized"
+                case 403: "forbidden"
+                default: "old_server"
+                }
+            }
         }
     }
 }

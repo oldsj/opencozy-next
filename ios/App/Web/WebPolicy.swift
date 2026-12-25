@@ -39,12 +39,12 @@ enum WebPolicy {
 
     /// On a kid device, these pages mean the child web session has ended
     /// (missing, expired, revoked or reassigned) and a new exchange is needed:
-    /// `/device/expired` is the server's signal, and `/login` is never right for a
-    /// child, who doesn't sign in by hand.
+    /// `/device/expired` is the server's signal, and an adult's sign-in (`/login`,
+    /// `/signin`) is never right on a child's device.
     static func isSessionEndedPage(_ url: URL?, origin: URL) -> Bool {
         guard let url, isSameOrigin(url, origin) else { return false }
         let path = url.path(percentEncoded: false)
-        return ["/device/expired", "/login"].contains { path == $0 || path.hasPrefix($0 + "/") }
+        return ["/device/expired", "/login", "/signin"].contains { path == $0 || path.hasPrefix($0 + "/") }
     }
 
     private struct Origin: Equatable {

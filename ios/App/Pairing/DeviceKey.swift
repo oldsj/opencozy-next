@@ -42,7 +42,8 @@ struct SoftwareDeviceKey: DeviceSigningKey {
 
 /// Loads, creates and forgets the device key.
 struct DeviceKeyStore: Sendable {
-    private static let account = "device-key.v1"
+    var side = ServerSide.old
+    private var account: String { side == .old ? "device-key.v1" : "new.device-key.v1" }
     var keychain = Keychain()
 
     enum KeyError: LocalizedError {
@@ -54,7 +55,7 @@ struct DeviceKeyStore: Sendable {
     }
 
     func load() -> (any DeviceSigningKey)? {
-        guard let blob = keychain.data(for: Self.account) else { return nil }
+        guard let blob = keychain.data(for: account) else { return nil }
         if SecureEnclave.isAvailable, let key = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob) {
             return SecureEnclaveDeviceKey(key: key)
         }
@@ -86,10 +87,10 @@ struct DeviceKeyStore: Sendable {
     }
 
     func save(_ blob: Data) {
-        keychain.set(blob, for: Self.account)
+        keychain.set(blob, for: account)
     }
 
     func delete() {
-        keychain.set(nil as Data?, for: Self.account)
+        keychain.set(nil as Data?, for: account)
     }
 }

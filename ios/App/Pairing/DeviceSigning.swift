@@ -69,14 +69,15 @@ struct DeviceRequestSigner: Sendable {
 /// pairing and device responses, or from a `Date` header after a 401, so a device
 /// whose clock is off still signs inside the server's 60-second window.
 struct DeviceClock: Sendable {
-    private static let key = "device.clockOffset.v1"
+    var side = ServerSide.old
+    private var key: String { side == .old ? "device.clockOffset.v1" : "new.device.clockOffset.v1" }
     var defaultsSuite: String?
 
     private var defaults: UserDefaults { defaultsSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard }
 
     var offset: TimeInterval {
-        get { defaults.double(forKey: Self.key) }
-        nonmutating set { defaults.set(newValue, forKey: Self.key) }
+        get { defaults.double(forKey: key) }
+        nonmutating set { defaults.set(newValue, forKey: key) }
     }
 
     func now(local: Date = Date()) -> Date { local.addingTimeInterval(offset) }

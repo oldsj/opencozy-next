@@ -138,6 +138,37 @@ struct PINCreateView: View {
     }
 }
 
+/// While the device is paired with both servers: which one it uses, and changing that by hand.
+private struct ServerSection: View {
+    @Environment(AppModel.self) private var model
+    let other: AppConfig
+    @State private var confirming = false
+    @State private var changing = false
+
+    var body: some View {
+        Section {
+            LabeledContent("In use", value: "\(model.side.rawValue.capitalized) (\(model.config.baseURL?.host() ?? ""))")
+            Button("Use the \(other.side.rawValue) OpenCozy…") { confirming = true }
+                .disabled(changing)
+                .confirmationDialog("Use the \(other.side.rawValue) OpenCozy now?", isPresented: $confirming, titleVisibility: .visible) {
+                    Button("Use the \(other.side.rawValue) one") {
+                        changing = true
+                        Task {
+                            await model.follow(other.side)
+                            changing = false
+                        }
+                    }
+                } message: {
+                    Text("The two don't share points or screen time.")
+                }
+        } header: {
+            Text("Old and new OpenCozy")
+        } footer: {
+            Text("This device changes by itself when the new OpenCozy starts. Change it here only if it doesn't.")
+        }
+    }
+}
+
 struct ParentSetupView: View {
     @Environment(AppModel.self) private var model
     @State private var selection = FamilyActivitySelection(includeEntireCategory: true)
@@ -153,6 +184,7 @@ struct ParentSetupView: View {
     var body: some View {
         Form {
             PairingSection(flow: pairing)
+            if let other = model.otherConfig { ServerSection(other: other) }
             selectionSection
             statusSection
             pinSection

@@ -60,7 +60,8 @@ final class StandInServer: @unchecked Sendable {
         return answers(request)
     }
 
-    var session: URLSession {
+    /// Reaches every stand-in.
+    static var session: URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StandInProtocol.self]
         return URLSession(configuration: configuration)
@@ -71,7 +72,7 @@ final class StandInServer: @unchecked Sendable {
         HTTPOpenCozyAPI(baseURL: origin,
                         signer: DeviceRequestSigner(deviceId: Self.deviceId, key: SoftwareDeviceKey(key: P256.Signing.PrivateKey()),
                                                     clock: DeviceClock(defaultsSuite: "org.opencozy.tests.\(UUID().uuidString)")),
-                        session: session)
+                        session: Self.session)
     }
 }
 
