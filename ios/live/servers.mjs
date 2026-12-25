@@ -201,8 +201,9 @@ class Real {
     this.parent = await this.home.as("adult");
   }
   answer({ method, url, headers, body, json }) {
+    const { hostname: host, port } = new URL(this.world.url); // always there, whatever the path says
     return new Promise((done, failed) => {
-      const onward = http.request(new URL(url, this.world.url), { method, headers }, async (answer) => {
+      const onward = http.request({ host, port, path: url, method, headers }, async (answer) => {
         const { connection: _, "transfer-encoding": __, ...kept } = answer.headers;
         if (`${method} ${url}` === "POST /api/device/screen-time/locked" && answer.statusCode === 204) this.confirmed.push(json.window);
         done({ status: answer.statusCode, body: await text(answer), headers: kept });
@@ -300,7 +301,7 @@ async function open(name, server) {
     try {
       reply(await server.answer(ask, side.origin));
     } catch (error) {
-      console.error(ask.method, ask.url.split("?")[0], error);
+      console.error(name, error);
       request.socket.destroy();
     }
   });
