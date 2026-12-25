@@ -6,7 +6,7 @@ import { Button, ChoiceGroup, Countdown, Notice, Panel, Tag } from '@app/design'
 import { $api, errorMessage, useAttempts, type Child } from '../api/client';
 import { screenTimeChanged } from '../api/native';
 import { useOffline } from '../offline/on-device';
-import { minutesLabel, screenState, spendChoices, useServerNow, type ScreenTime } from './screen-time-logic';
+import { comesBack, minutesLabel, screenState, spendChoices, useServerNow, type ScreenTime } from './screen-time-logic';
 
 const clockTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
@@ -76,6 +76,7 @@ export function KidScreenTime({ kid }: { kid: Child }) {
           <p className="m-0 text-section">{s.bankedMinutes > 0 ? `${minutesLabel(s.bankedMinutes)} saved` : 'No time saved'}</p>
         )}
         {s.runningSeconds > 0 && s.bankedMinutes > 0 && <p className="m-0 text-muted-foreground">{minutesLabel(s.bankedMinutes)} saved for later</p>}
+        {st.ending && <p className="m-0 text-muted-foreground">{['A grown-up ended your time. Your iPad is locking', comesBack(st.ending)].filter(Boolean).join('. ')}.</p>}
         {(spend.error ?? ask.error) ? <Notice tone="error">{errorMessage(spend.error ?? ask.error)}</Notice> : null}
         {closed ? (
           <Notice tone="info">{opens ? `iPad time opens at ${opens}.` : 'iPad time is closed for today.'}</Notice>

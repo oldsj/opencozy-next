@@ -112,8 +112,9 @@ answer:
       30 minutes, an hour, all day (until the end of today's allowed hours, or midnight), or no.
       A yes is given at once, after anything already queued and regardless of allowed hours. Only
       for `time_request` items: 422 `not_a_time_request` otherwise. Approving a time request
-      without a choice is 422 `choice_required`; rejecting it is "no". 409 `already_decided`, or
-      `already_until` when "all day" would add nothing.
+      without a choice is 422 `choice_required`; rejecting it is "no". 409 `already_decided`,
+      `already_until` when "all day" would add nothing, or `waiting_for_ipad` while time that a
+      parent ended waits for the iPad.
     tags: [inbox]
     x-actors: [adult, phone, assistant]
     x-scopes: [inbox:decide]

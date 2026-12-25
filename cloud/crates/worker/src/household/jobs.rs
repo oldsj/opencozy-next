@@ -1,7 +1,7 @@
 //! What a household does by itself at a certain time. It has one alarm, set to the job that is due
 //! next, and sleeps until then.
 use super::{
-    Household, backup, commands, credentials, devices, push, restore, sessions,
+    Household, backup, commands, credentials, devices, push, restore, screen_time, sessions,
     work::{Change, Look},
 };
 use crate::fault::Fault;
@@ -141,6 +141,7 @@ fn clean_up(change: &Change) -> Result<(), Fault> {
     commands::clean(change)?;
     credentials::clean(change)?;
     devices::clean(change)?;
+    screen_time::clean(change)?;
     sessions::clean(change)?;
     change.later(Kind::CleanUp, "", change.now.at + DAY_S)
 }
