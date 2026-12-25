@@ -37,7 +37,7 @@ pub const STEPS: &[&str] = &["
         door TEXT NOT NULL UNIQUE,
         public_key TEXT, -- of a child's device: a point on P-256, uncompressed, in base64url
         adult TEXT REFERENCES adult (id), -- whose it is, or for whom an assistant acts
-        device TEXT REFERENCES credential (id), -- the child's device that opened this page
+        device TEXT REFERENCES credential (id), -- the child's device, or the parent's phone, that opened this page
         scopes TEXT NOT NULL, -- a JSON list
         children TEXT, -- a JSON list of those it may act for. Without one, all of them
         name TEXT NOT NULL,
@@ -46,7 +46,8 @@ pub const STEPS: &[&str] = &["
         until INTEGER,
         used INTEGER,
         CHECK ((public_key IS NOT NULL) = (kind = 'device')),
-        CHECK ((device IS NOT NULL) = (kind = 'device-web')),
+        CHECK (device IS NOT NULL OR kind <> 'device-web'),
+        CHECK (device IS NULL OR kind IN ('device-web', 'adult')),
         CHECK (adult IS NOT NULL OR kind NOT IN ('adult', 'phone', 'assistant'))
     ) STRICT;
     CREATE INDEX credential_adult ON credential (adult);
@@ -77,7 +78,7 @@ pub struct Caller {
     pub kind: Kind,
     /// The parent, for a parent's session, a phone or an assistant.
     pub adult: Option<Uuid>,
-    /// For a child's page: the device that opened it.
+    /// For a child's page the device that opened it, and for the app's web view the parent's phone.
     device: Option<Uuid>,
     pub scopes: Vec<String>,
     children: Option<Vec<Uuid>>,
@@ -233,7 +234,7 @@ async fn verify(key: &[u8], signature: &[u8], text: &str) -> Result<bool, JsValu
 pub struct New<'a> {
     pub kind: Kind,
     pub adult: Option<Uuid>,
-    /// The device that opened this page, for a child's page.
+    /// The device or phone that opened this page. It has to be removed together with it.
     pub device: Option<Uuid>,
     pub scopes: &'a [String],
     /// Those it may act for; `None` is all of them.

@@ -148,8 +148,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::CreateRecipe,
     Operation::GetRecipe,
     Operation::UpdateRecipe,
-    // phones
-    Operation::CreatePhoneWebSession,
     // screentime
     Operation::GetScreenTime,
     Operation::SpendScreenTime,
