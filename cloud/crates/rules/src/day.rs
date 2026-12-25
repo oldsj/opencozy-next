@@ -113,6 +113,20 @@ pub fn start_of(date: Date, zone: &TimeZone) -> Moment {
     at(date, TimeOfDay(0), zone)
 }
 
+/// How many seconds of a span are on each of the household's days, without those that have none.
+pub fn by_day(from: Moment, to: Moment, zone: &TimeZone) -> Vec<(Date, i64)> {
+    let (mut from, mut day, mut days) = (from, date_of(from, zone), Vec::new());
+    while from < to {
+        let next = add_days(day, 1);
+        let end = start_of(next, zone).clamp(from, to);
+        if end > from {
+            days.push((day, end - from));
+        }
+        (from, day) = (end, next);
+    }
+    days
+}
+
 /// The moment a day has a time of day.
 pub fn at(date: Date, time: TimeOfDay, zone: &TimeZone) -> Moment {
     let minutes = SignedDuration::from_mins(time.0.into());

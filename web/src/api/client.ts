@@ -60,8 +60,9 @@ client.use({
 export const meQuery = queryOptions({
   queryKey: ['get', '/auth/me'],
   queryFn: async (): Promise<Me | null> => {
-    const { data, response } = await client.GET('/auth/me');
-    if (response.status === 401) return null;
+    const { data, error, response } = await client.GET('/auth/me');
+    // 403: this browser is a wall or a child's page, so no parent is signed in here.
+    if (response.status === 401 || (response.status === 403 && isAnswer(error))) return null;
     if (!data) throw new Error(`GET /auth/me: ${String(response.status)}`);
     return data;
   },

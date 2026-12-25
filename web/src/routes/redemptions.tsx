@@ -7,7 +7,7 @@ import { Button, ButtonPrimary, ConfirmDialog, EmptyState, List, ListRow, PageHe
 import { $api, errorMessage, useAttempts } from '../api/client';
 import { RouterButtonLink } from '../link';
 import type { components } from '../api/schema.gen';
-import { useFamilyTime } from '../offline/clock';
+import { dateLabel, useFamilyTime } from '../offline/clock';
 import { EditError } from './edit-error';
 
 type RedemptionRow = components['schemas']['RedemptionRow'];
@@ -28,7 +28,7 @@ function meta(r: RedemptionRow, time: (iso: string) => string): string {
   const at = r.cancelledAt ?? r.fulfilledAt ?? r.requestedAt;
   const used = r.minutes === undefined ? null : `${String(r.usedMinutes ?? 0)} of ${String(r.minutes)} min used`;
   const back = r.refundedPoints > 0 ? `${pointsLabel(r.refundedPoints)} back` : null;
-  return [r.child.name, pointsLabel(r.cost), time(at), used, back].filter(Boolean).join(' · ');
+  return [r.child.name, pointsLabel(r.cost), at === undefined ? dateLabel(r.day) : time(at), used, back].filter(Boolean).join(' · ');
 }
 
 // Manage: rewards an adult said yes to, to give; what was given; what was cancelled. Cancelling

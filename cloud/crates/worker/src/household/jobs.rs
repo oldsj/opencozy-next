@@ -1,8 +1,8 @@
 //! What a household does by itself at a certain time. It has one alarm, set to the job that is due
 //! next, and sleeps until then.
 use super::{
-    Household, backup, commands, credentials, devices, house, push, restore, screen_time, sessions,
-    tvs, wakes,
+    Household, backup, calendar, commands, credentials, devices, google, house, push, restore,
+    screen_time, sessions, thin, tvs, wakes,
     work::{Change, Look},
 };
 use crate::fault::Fault;
@@ -37,11 +37,15 @@ pub const STEPS: &[&str] = &["
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Backup,
+    CalendarOld,
     CleanUp,
     DeviceSilent,
     EndTvTime,
+    FetchCalendar,
+    LeaveGoogle,
     SendDoors,
     SendPush,
+    Thin,
     WakeIpads,
     WatchHouse,
 }
@@ -52,13 +56,19 @@ pub enum Kind {
 async fn run(household: &Household, kind: Kind, key: &str) -> Result<(), Fault> {
     match kind {
         Kind::Backup => backup::nightly(household).await,
+        Kind::CalendarOld => {
+            household.change(&household.now()?, |change| calendar::old(change, key))
+        }
         Kind::CleanUp => household.change(&household.now()?, clean_up),
         Kind::DeviceSilent => {
             household.change(&household.now()?, |change| devices::silent(change, key))
         }
         Kind::EndTvTime => household.change(&household.now()?, tvs::settle),
+        Kind::FetchCalendar => calendar::fetch(household, key).await,
+        Kind::LeaveGoogle => google::leave(household, key).await,
         Kind::SendDoors => credentials::send_doors(household).await,
         Kind::SendPush => push::send(household, key).await,
+        Kind::Thin => household.change(&household.now()?, thin::portion),
         Kind::WakeIpads => household.change(&household.now()?, |change| wakes::again(change, key)),
         Kind::WatchHouse => household.change(&household.now()?, house::watch),
     }
@@ -85,10 +95,12 @@ pub async fn run_due(household: &Household) -> Result<(), Fault> {
     if restore::stopped(household).await? {
         return Ok(());
     }
+    let _ = backup::overdue(household); // it has logged why, and the jobs don't wait for it
     for _ in 0..AT_ONCE {
         let Some((job, again)) = take(household)? else {
             break;
         };
+        household.storage().sync().await?; // or a crash would undo that it was put off
         if run(household, job.kind, &job.key).await.is_ok() {
             let _ = household.store.run(
                 // Unless it has put itself off in the meantime.
@@ -101,13 +113,13 @@ pub async fn run_due(household: &Household) -> Result<(), Fault> {
     set_alarm(household).await
 }
 
-/// The next job that is due. Notifications come last: while Apple doesn't answer, each takes seconds, and
-/// the end of somebody's time mustn't wait for that.
+/// The next job that is due. Notifications come after the others and calendars last: while Apple or somebody's
+/// server doesn't answer, each takes seconds, and the end of somebody's time mustn't wait for that.
 fn take(household: &Household) -> Result<Option<(Job, Moment)>, Fault> {
     let now = household.now()?;
     let job: Option<Job> = Look::new(&household.store, &now).one(
         "SELECT json_object('kind', kind, 'key', key, 'tries', tries) AS json
-         FROM job WHERE due <= ?1->>'now' ORDER BY kind = 'send_push', due LIMIT 1",
+         FROM job WHERE due <= ?1->>'now' ORDER BY kind = 'fetch_calendar', kind = 'send_push', due LIMIT 1",
         json!({"now": now.at.0}),
     )?;
     let Some(job) = job else {
@@ -149,11 +161,15 @@ pub fn clean_up_daily(change: &Change) -> Result<(), Fault> {
 
 /// Throws away what has ended. One line per area that has such rows.
 fn clean_up(change: &Change) -> Result<(), Fault> {
+    calendar::clean(change)?;
     commands::clean(change)?;
     credentials::clean(change)?;
     devices::clean(change)?;
+    google::clean(change)?;
     screen_time::clean(change)?;
     sessions::clean(change)?;
     tvs::clean(change)?;
+    // By itself, so that a mistake in the one doesn't stop the other.
+    change.later(Kind::Thin, "", change.now.at)?;
     change.later(Kind::CleanUp, "", change.now.at + DAY_S)
 }

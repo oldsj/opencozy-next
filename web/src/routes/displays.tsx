@@ -76,7 +76,7 @@ export function DisplaysPage() {
                 leading={<MonitorSmartphone aria-hidden="true" size={22} />}
                 title={d.name}
                 stackOnNarrow
-                meta={`${views.data?.views.find((v) => v.id === d.viewId)?.name ?? 'Standard wall'} · may show ${d.scopes.map((s) => scopeLabels[s]).join(', ')}`}
+                meta={`${views.data?.views.find((v) => v.id === d.viewId)?.name ?? 'Standard wall'} · may show ${d.scopes.map((s) => scopeLabels[s]).join(', ')}${d.madeBy ? ` · paired by ${d.madeBy.name}` : ''}`}
                 trailing={
                   <>
                     <Button variant="quiet" aria-label={`Choose the view for ${d.name}`} onClick={() => { setChoosing(d); }}>

@@ -95,7 +95,7 @@ This changes three things in the rewrite:
 
 **When the house and the server lose each other,** each side alerts the parents by itself, since either one can be the
 one that is down. Paid TV time doesn't start until they are back in touch. The Go server doesn't
-have this rule and `crates/rules` follows Go, so step 6 adds it.
+have this rule; `crates/rules` does.
 
 ## 3. Design
 
@@ -190,13 +190,15 @@ Neither app stores surnames, birthdays or photos, and the apps picked on an iPad
 | What was done each day | Details 30 days, then done or not done for a year |
 | iPad and TV history | Details 30 days, then minutes per day for a year |
 | Recorded answers to commands | 7 days. To reports from the house: an hour |
-| Calendar | Title and time of the days shown. No descriptions, no past |
+| Calendar | Title and time, from yesterday to about three months ahead. No title of a private event. No descriptions, places or guests, no past |
+| Google accounts that calendars are read from | The address, and a sealed token that only reads calendars, until a parent disconnects the account |
 | Home tiles | The last value only. Never a camera, a lock or who is home |
 | Adults' Google addresses | In Access's list and its sign-in log. Never a child's: children don't use Access |
 | Which networks a wall was on | As a keyed hash, the last eight, until the wall is removed |
 | Hardware addresses, internet addresses, names in logs | Never |
 
-Thinning isn't needed on the first day. It has to exist before the first data is 30 days old.
+Every household thins its own data at night. Nothing that is still open is touched, however old it is: a chore that waits
+for an answer, a reward that wasn't given yet, time that is left.
 
 **Who can see it:** the family, through the app. Technically also Cloudflare, the operator, and anyone who may
 deploy, because that right includes opening the database. Another family has to know this and agree before it joins.
@@ -234,7 +236,7 @@ local Worker. Three things for whoever builds it:
   and the `worker` crate (0.9.0) doesn't offer it.
 - `typify` ignores upper limits: it accepted a reward costing 900 million points. Limited numbers need our own type,
   or bodies are checked with the `jsonschema` crate.
-- `calcard` reads calendar files well but expands repeating events wrongly. Use it only to read.
+- `calcard` reads calendar files well but expands repeating events wrongly, so the server reads and expands them itself (`cloud/crates/rules/src/ics.rs`).
 
 **Not proven yet:** Apple push and the Access sign-in. Both can only be tried once something is deployed, so they are step 3.
 

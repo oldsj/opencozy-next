@@ -140,7 +140,7 @@ function todayOf(k: Kid): S['TodayChild'] {
   const items = chores.filter((c) => c.childId === k.id && onToday(c)).map(choreItem);
   if (items.length) groups.push({ id: k.id, kind: 'chores', title: 'Chores', done: items.every((i) => i.state === 'complete'), pending: false, items });
   const all = groups.flatMap((g) => g.items);
-  const earnedToday = ledger.filter((e) => e.childId === k.id && isToday(e.at) && (e.kind === 'earned' || e.kind === 'reversed')).reduce((n, e) => n + e.points, 0);
+  const earnedToday = ledger.filter((e) => e.childId === k.id && e.at !== undefined && isToday(e.at) && (e.kind === 'earned' || e.kind === 'reversed')).reduce((n, e) => n + e.points, 0);
   return { child: { ...face(k), points: balance(k.id), earnedToday, completed: all.filter((i) => i.state !== 'open').length, total: all.length }, groups };
 }
 
@@ -389,12 +389,13 @@ on('delete', '/home/tiles/{tileId}', ({ path }) => {
   return gone();
 });
 on('get', '/calendar/google/connections', () => ok({ enabled: false, connections: [] }));
-on('get', '/credentials', () => ok({ items: [] }));
+let keys: S['Credential'][] = [{ id: 'key-1', kind: 'service', name: 'House', scopes: ['tv:gate'], allChildren: true, childIds: [], awardRuleIds: [], madeBy: { id: 'adult-2', name: 'Alex' }, createdAt: iso(Date.now() - 30 * day) }];
+on('get', '/credentials', () => ok({ items: keys }));
 on('get', '/learning/rules', () => ok({ rules: [{ id: 'rule-1', activityKey: 'reading', points: 3, dailyLimit: 2, version: 1, archived: false }] }));
 on('get', '/learning/links', () => ok({ links: [] }));
 const kitchenView: S['View'] = { id: id(), name: 'Kitchen', version: 1, cards: [{ kind: 'today', size: 'full' }, { kind: 'calendar', size: 'half' }, { kind: 'meals', size: 'half' }, { kind: 'home', size: 'full' }, { kind: 'tvs', size: 'full' }] };
 let views: S['View'][] = [kitchenView, { id: id(), name: 'Hallway', version: 1, cards: [{ kind: 'calendar', size: 'full' }] }];
-const wall: S['Display'] = { id: 'wall', name: 'Kitchen wall', scopes: ['today', 'tv', 'calendar', 'meals', 'home'], createdAt: iso(Date.now() - 30 * day), expiresAt: iso(Date.now() + 370 * day) };
+const wall: S['Display'] = { id: 'wall', name: 'Kitchen wall', scopes: ['today', 'tv', 'calendar', 'meals', 'home'], madeBy: { id: 'adult-1', name: parent }, createdAt: iso(Date.now() - 30 * day), expiresAt: iso(Date.now() + 370 * day) };
 on('get', '/displays', () => ok([wall]));
 on('put', '/displays/{displayId}/view', ({ body: { viewId } }) => {
   delete wall.viewId;
@@ -442,7 +443,8 @@ on('put', '/adults/{adultId}', ({ path, body }) => {
   parents = parents.map((x) => (x.id === p.id ? p : x));
   return ok(p);
 });
-on('delete', '/adults/{adultId}', ({ path }) => {
+on('delete', '/adults/{adultId}', ({ path, query }) => {
+  if (query.withMade) keys = keys.filter((k) => k.madeBy?.id !== path.adultId);
   parents = parents.filter((x) => x.id !== path.adultId);
   return gone();
 });
@@ -534,7 +536,7 @@ on('get', '/device/session', () => {
 });
 on('get', '/display/session', () => {
   const view = views.find((v) => v.id === wall.viewId);
-  return ok({ scopes: wall.scopes, ...(view ? { cards: view.cards } : {}) });
+  return ok({ household, scopes: wall.scopes, ...(view ? { cards: view.cards } : {}) });
 });
 on('get', '/today', () => ok({ householdDay: localDate(new Date()), serverTime: iso(), children: live().filter((k) => !deviceChild || k.id === deviceChild).map(todayOf) }));
 
