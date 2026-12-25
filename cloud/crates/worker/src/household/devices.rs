@@ -6,7 +6,7 @@ use super::{
     jobs,
     live::Topic,
     people, push,
-    work::{Change, Look},
+    work::{Change, Look, timestamp},
 };
 use crate::{
     answer::{Answer, created, nothing, ok},
@@ -143,7 +143,7 @@ fn offer(change: &Change, child: Uuid) -> Result<Answer, Fault> {
     let (first, second) = must(code.split_at_checked(4))?;
     created(&DevicePairingOffer {
         code: format!("{first}-{second}"),
-        expires_at: must(jiff::Timestamp::from_second(until.0).ok())?,
+        expires_at: timestamp(until)?,
         id,
         qr_modules: (0..qr.size())
             .map(|y| (0..qr.size()).map(|x| dark(x, y)).collect())
@@ -305,7 +305,7 @@ fn link(change: &Change, device: Uuid) -> Result<Answer, Fault> {
     credentials::open_door(change, &door, Some(until.0))?;
     jobs::clean_up_daily(change)?;
     created(&CreateDeviceWebSessionAnswer {
-        expires_at: must(jiff::Timestamp::from_second(until.0).ok())?,
+        expires_at: timestamp(until)?,
         url: format!("/device/session?token={token}"),
     })
 }
@@ -375,6 +375,14 @@ fn lock_message(look: &Look) -> Result<Option<String>, Fault> {
 
 fn one(look: &Look, id: Uuid) -> Result<Device, Fault> {
     devices(look, Some(id))?.pop().ok_or_else(not_found)
+}
+
+/// The devices of this child.
+pub fn of_child(look: &Look, child: Uuid) -> Result<Vec<Uuid>, Fault> {
+    look.rows(
+        "SELECT json_quote(id) AS json FROM credential WHERE kind = 'device' AND children ->> '$[0]' = ?1->>'child'",
+        json!({"child": child}),
+    )
 }
 
 /// One of them or all, newest first. One whose child is archived has none.
