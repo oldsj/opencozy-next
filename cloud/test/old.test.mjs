@@ -26,6 +26,7 @@ const dump = (rows, { version = VERSION, end = "-- PostgreSQL database dump comp
 ].join("\n");
 
 const TAKEN = Date.parse("2026-03-12T20:00:00-04:00");
+const NOW = { taken: TAKEN, now: TAKEN };
 
 let families = 0;
 /** A made-up family in the old app's tables: Robin has 12 points and time for both screens, Wren is archived and has TV time. */
@@ -130,7 +131,7 @@ async function arrives({ make, lines }) {
 test("everything that is in the backup arrives", async () => {
   const old = family();
   const { robin, wren } = old;
-  const moved = move(dump(old.rows), { taken: TAKEN });
+  const moved = move(dump(old.rows), NOW);
   assert.deepEqual(moved.waits, []);
   const all = Object.groupBy(moved.lines.map((line) => Object.entries(line)[0]), ([kind]) => kind);
   const of = (kind) => all[kind].map(([, line]) => line);
@@ -174,18 +175,29 @@ test("what waits or runs is said first, and goes on only when it is told to", as
     "ask who is watching: 1": (old) => { old.rows.tv_prompt = old.mine([{ state: "pending" }, { state: "answered" }]); },
     "iPad time that runs: 1. Up to 90 seconds": (old) => old.rows.screen_time_grant.push(...old.mine([{ id: id(), ends_at: "2026-03-12 20:01:30-04" }])),
     "TV time that runs: 1": (old) => { old.rows.tv_session = old.mine([{ ended_at: null }, { ended_at: "2026-03-12 08:00:00-04" }]); },
+    // One for that day, and not one that is paid: with another date it would be paid twice.
+    "aren't paid: 1": (old) => {
+      const [car, washed, points] = [id(), id(), id()];
+      const once = (row) => ({ assigned_child_id: old.robin, points: 2, schedule_kind: "once", ...row });
+      old.rows.chore_definition.push(...old.mine([once({ id: id(), title: "Clean the shed", scheduled_day: "2026-03-12" }), once({ id: car, title: "Wash the car", scheduled_day: "2026-03-10" })]));
+      old.rows.chore_occurrence.push(...old.mine([{ id: washed, chore_id: car, assigned_child_id: old.robin, local_day: "2026-03-10", title_snapshot: "Wash the car", points_snapshot: 2 }]));
+      old.rows.point_ledger.push(...old.mine([old.entry({ id: points, occurrence_id: washed, delta: 2, created_at: "2026-03-10 09:00:00-04" })]));
+      old.rows.chore_active_award.push(...old.mine([{ ledger_id: points, occurrence_id: washed }]));
+    },
   };
   const everything = family();
   for (const [words, add] of Object.entries(more)) {
     const old = family();
     for (const one of [old, everything]) add(one);
-    const { waits, lines } = move(dump(old.rows), { taken: TAKEN });
+    const { waits, lines, lastWindow } = move(dump(old.rows), NOW);
     assert.equal(lines, undefined, words);
-    assert.ok(waits.length === 1 && waits[0].includes(words), waits[0]);
+    assert.ok(waits.length === 1 && waits[0].includes(words), waits.join());
+    assert.equal(lastWindow, words.startsWith("iPad") ? "2026-03-13T00:01:30.000000Z" : "2026-03-12T23:59:59.000000Z");
   }
-  const moved = move(dump(everything.rows), { taken: TAKEN, leave: true });
-  assert.equal(moved.waits.length, 6);
-  assert.equal(moved.lines.at(-1).totals[0].points, 12, "the points of the reward went back");
+  const moved = move(dump(everything.rows), { ...NOW, leave: true });
+  assert.equal(moved.waits.length, 7);
+  assert.equal(moved.lines.at(-1).totals[0].points, 14, "the points of the reward went back");
+  assert.deepEqual(moved.secret.filter((line) => line.includes("another date")).map((line) => /here: (.+) \(/.exec(line)[1]), ["Clean the shed"]);
   await arrives(moved);
 });
 
@@ -204,9 +216,10 @@ test("a backup that it doesn't know all of is refused", () => {
     "Households in it: 2": dump({ ...rows, household: [rows.household[0], { ...rows.household[0], id: id() }] }),
   };
   for (const [words, text] of Object.entries(wrong)) {
-    assert.throws(() => move(text, { taken: TAKEN, leave: true }), (error) => error.message.includes(words) && !/Robin|cat|example/.test(error.message), words);
+    assert.throws(() => move(text, { ...NOW, leave: true }), (error) => error.message.includes(words) && !/Robin|cat|example/.test(error.message), words);
   }
-  assert.ok(move(whole + copy("pets", ["id"], []).join("\n"), { taken: TAKEN }).lines, "an empty table loses nothing");
+  assert.throws(() => move(whole, { ...NOW, now: TAKEN - 1 }), /later than now/, "what still ran would look as if it was over");
+  assert.ok(move(whole + copy("pets", ["id"], []).join("\n"), NOW).lines, "an empty table loses nothing");
 });
 
 test("its files are for one person only, and the screen has no names", async () => {
@@ -227,6 +240,6 @@ test("its files are for one person only, and the screen has no names", async () 
   const files = ["family.json", "move.jsonl", "report.txt"].map((name) => join(out, name));
   assert.deepEqual([out, ...files].map((path) => statSync(path).mode & 0o777), [0o700, 0o600, 0o600, 0o600]);
   assert.match(readFileSync(files[2], "utf8"), /^Robin: 12 points, 87300 seconds/);
-  assert.doesNotMatch(said + refused.said, /Robin|Wren|Olive|cat|example\.test|Den TV/);
+  assert.doesNotMatch(said + refused.said, /Robin|Wren|Olive|cat|books|example\.test|Den TV/);
   assert.equal((await run(out, "--leave-waiting")).code, 1, "it writes over nothing");
 });
