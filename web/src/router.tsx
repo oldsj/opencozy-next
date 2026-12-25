@@ -25,6 +25,7 @@ import { ParentsPage } from './routes/parents';
 import { PointsPage } from './routes/points';
 import { RewardsPage } from './routes/rewards';
 import { ScreenTimePage } from './routes/screen-time';
+import { SinceSwitchPage } from './routes/since-switch';
 import { RedemptionsPage } from './routes/redemptions';
 import { HouseholdPage } from './routes/household';
 import { DevicesPage } from './routes/devices';
@@ -244,6 +245,15 @@ const householdRoute = createRoute({
   component: HouseholdPage,
 });
 
+// Reached from Household, and by its address after a way back, when Household has nothing to show.
+const sinceSwitchRoute = createRoute({
+  getParentRoute: () => pageRoute,
+  path: '/since-switch',
+  staticData: { title: 'Changed since the switch' },
+  beforeLoad: signedIn,
+  component: SinceSwitchPage,
+});
+
 // Manage: the week's events, one event and who it's for, and the followed calendars.
 const calendarRoute = createRoute({
   getParentRoute: () => pageRoute,
@@ -349,7 +359,7 @@ const displayRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
-  pageRoute.addChildren([homeRoute, loginRoute, displaysRoute, viewsRoute, childrenRoute, choresRoute, routinesRoute, inboxRoute, pointsRoute, mealsRoute, recipesRoute, recipeRoute, rewardsRoute, calendarRoute, calendarEventRoute, calendarsRoute, connectionsRoute, learningRoute, devicesRoute, redemptionsRoute, screenTimeRoute, parentsRoute, householdRoute, tvsRoute, homeTilesRoute]),
+  pageRoute.addChildren([homeRoute, loginRoute, displaysRoute, viewsRoute, childrenRoute, choresRoute, routinesRoute, inboxRoute, pointsRoute, mealsRoute, recipesRoute, recipeRoute, rewardsRoute, calendarRoute, calendarEventRoute, calendarsRoute, connectionsRoute, learningRoute, devicesRoute, redemptionsRoute, screenTimeRoute, parentsRoute, householdRoute, sinceSwitchRoute, tvsRoute, homeTilesRoute]),
   displayRoute,
   kidRoute,
   deviceExpiredRoute,

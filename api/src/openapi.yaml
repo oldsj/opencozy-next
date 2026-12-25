@@ -103,6 +103,8 @@ paths:
     $ref: household.yaml#/household
   /household/export:
     $ref: household.yaml#/export
+  /household/since-switch:
+    $ref: household.yaml#/sinceSwitch
   /adults:
     $ref: adults.yaml#/adults
   /adults/{adultId}:

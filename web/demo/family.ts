@@ -336,6 +336,22 @@ on('patch', '/household', ({ body }) => {
   return ok(household);
 });
 on('get', '/household/export', () => ok({ about: 'A made-up family', household, children: live() }));
+on('get', '/household/since-switch', () =>
+  ok({
+    firstDay: localDate(new Date(Date.now() - 2 * day)),
+    children: live().map((k, at) => ({
+      id: k.id, name: k.name, isNew: false, running: k.windows.some((w) => w.end > Date.now()),
+      points: { then: 20, now: balance(k.id) },
+      ipadSeconds: { then: 0, now: left(k.ipad) },
+      tvSeconds: { then: 30 * 60 + 45, now: left(k.tv) },
+      done: at > 0 ? [] : [
+        { day: localDate(new Date()), title: 'Set the table', kind: 'chore' as const, points: 3, paid: false },
+        { day: localDate(new Date(Date.now() - day)), title: 'Feed the cat', kind: 'chore' as const, points: 5, paid: true },
+      ],
+      rewards: at > 0 ? [] : [{ title: 'Ice cream', cost: 10 }],
+    })),
+  }),
+);
 on('get', '/household/web-filter', () => ok(webFilter));
 on('put', '/household/web-filter', ({ body }) => ok((webFilter = body)));
 on('get', '/meals', ({ query }) => ok(mealWeek(query.week)));

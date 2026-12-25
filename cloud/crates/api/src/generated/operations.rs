@@ -85,6 +85,7 @@ pub enum Operation {
     GetHousehold,
     UpdateHousehold,
     ExportHousehold,
+    GetSinceSwitch,
     GetWebFilter,
     SetWebFilter,
     GetInbox,
@@ -233,6 +234,7 @@ impl Operation {
         Self::GetHousehold,
         Self::UpdateHousehold,
         Self::ExportHousehold,
+        Self::GetSinceSwitch,
         Self::GetWebFilter,
         Self::SetWebFilter,
         Self::GetInbox,
@@ -1303,6 +1305,19 @@ impl Operation {
                 display_scopes: &[],
                 child: None,
                 recent_sign_in: true,
+                command: false,
+                recorded: false,
+                body_limit: 65536,
+            },
+            Self::GetSinceSwitch => &Rule {
+                id: "getSinceSwitch",
+                method: "GET",
+                path: "/household/since-switch",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
                 command: false,
                 recorded: false,
                 body_limit: 65536,
@@ -2471,6 +2486,7 @@ pub enum DisplaysChange {
 pub enum HouseholdRead {
     GetHousehold,
     ExportHousehold,
+    GetSinceSwitch,
     GetStarted,
 }
 
@@ -3057,6 +3073,7 @@ pub fn read(
             body: from_body(body)?,
         }),
         Operation::ExportHousehold => Request::HouseholdRead(HouseholdRead::ExportHousehold),
+        Operation::GetSinceSwitch => Request::HouseholdRead(HouseholdRead::GetSinceSwitch),
         Operation::GetWebFilter => Request::ScreentimeRead(ScreentimeRead::GetWebFilter),
         Operation::SetWebFilter => Request::ScreentimeChange(ScreentimeChange::SetWebFilter {
             body: from_body(body)?,

@@ -410,6 +410,12 @@ fn end(
     })
 }
 
+/// Whether some of it runs, or is still ending.
+pub fn runs(look: &Look, child: Uuid) -> Result<bool, Fault> {
+    let ipad = load(look, child, None)?;
+    Ok(ipad.unlocked_until(look.now).is_some() || ipad.waiting(look.now).is_some())
+}
+
 /// A child's iPad time now, as everybody sees it.
 fn shown(look: &Look, child: Uuid) -> Result<ScreenTime, Fault> {
     let now = look.now;

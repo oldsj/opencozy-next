@@ -99,6 +99,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/household/since-switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What has changed since the family moved to this server
+         * @description For the way back to the app from before: what each child brought along, what they have now, and what was done here. A parent enters that there by hand, so nothing is lost or paid twice. It answers also while the household hasn't started, because that is when it is needed. 404 for a family that never moved.
+         */
+        get: operations["getSinceSwitch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/adults": {
         parameters: {
             query?: never;
@@ -2359,6 +2379,48 @@ export interface components {
              */
             signedInAt: string;
         };
+        ThenAndNow: {
+            /** @description What they brought along */
+            then: number;
+            now: number;
+        };
+        DoneHere: {
+            /** Format: date */
+            day: string;
+            title: string;
+            /** @enum {string} */
+            kind: "chore" | "routine";
+            points: number;
+            /** @description False while it waits for a parent */
+            paid: boolean;
+        };
+        SinceSwitchChild: {
+            id: components["schemas"]["Id"];
+            name: string;
+            /** @description Added here, so the app from before doesn't know them */
+            isNew: boolean;
+            /** @description iPad or TV time runs right now, so the numbers still change */
+            running: boolean;
+            points: components["schemas"]["ThenAndNow"];
+            ipadSeconds: components["schemas"]["ThenAndNow"];
+            tvSeconds: components["schemas"]["ThenAndNow"];
+            /** @description Chores and routines finished here, the newest day first: of the last seven days, and those with a date of their own however old they are, because they are still open in the app from before */
+            done: components["schemas"]["DoneHere"][];
+            /** @description Rewards that were paid for here and not handed over yet */
+            rewards: {
+                title: string;
+                cost: number;
+            }[];
+        };
+        SinceSwitch: {
+            /**
+             * Format: date
+             * @description The first household day that counts here
+             */
+            firstDay: string;
+            /** @description Without those who were archived and have the same as before */
+            children: components["schemas"]["SinceSwitchChild"][];
+        };
         Adult: {
             id: components["schemas"]["Id"];
             name: string;
@@ -3689,8 +3751,8 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description The resource changed, or already exists */
-        Conflict: {
+        /** @description No such resource for this caller */
+        NotFound: {
             headers: {
                 [name: string]: unknown;
             };
@@ -3698,8 +3760,8 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description No such resource for this caller */
-        NotFound: {
+        /** @description The resource changed, or already exists */
+        Conflict: {
             headers: {
                 [name: string]: unknown;
             };
@@ -3956,6 +4018,30 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getSinceSwitch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every child, the oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SinceSwitch"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             default: components["responses"]["Error"];
         };
     };
