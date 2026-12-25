@@ -4,6 +4,7 @@
 import { onlineManager, type QueryClient } from '@tanstack/react-query';
 
 import { client, isAnswer } from '../api/client';
+import { createLive, waitMs } from './live';
 import { answersOf, pairingOf, read, restore, storage, write, type Place, type Saved, type Tick, type Who } from './saved';
 
 export interface DeviceState {
@@ -15,13 +16,24 @@ export interface DeviceState {
   ticks: readonly Tick[];
   /** The ticks can't be sent now; otherwise they are on their way. */
   held: boolean;
+  /** The server says what changes, so nothing has to keep asking. Never on a child's page. */
+  live: boolean;
 }
 
 const ANSWER_MS = 10_000; // a connection that hangs is no connection
 const RECHECK_MS = 5 * 60_000;
 
-/** Growing waits, from 2 seconds to a minute, each cut by up to half so displays don't try in step. */
-export const waitMs = (tries: number) => Math.min(60_000, 2_000 * 2 ** tries) * (0.5 + Math.random() / 2);
+// The wall's queries (`['display', …]`) that show a topic. Any other topic, and `resync`, is all of them.
+const shownIn: Partial<Record<string, readonly string[]>> = {
+  children: ['today'],
+  today: ['today', 'rewards'], // rewards have no topic of their own
+  tv: ['tvs'],
+  calendar: ['calendar'],
+  meals: ['meals'],
+  home: ['home'],
+  views: ['session'],
+  credentials: ['session'],
+};
 
 /** Whether OpenCozy itself answered, rather than a page from something in front of it. */
 async function answered(response: Response): Promise<boolean> {
@@ -64,9 +76,10 @@ export type Device = ReturnType<typeof createDevice>;
 export function createDevice(place: Place, queryClient: QueryClient) {
   const name = storage.name(place);
   let saved = read(name);
-  let state: DeviceState = { status: 'starting', who: undefined, since: undefined, ticks: [], held: false };
+  let state: DeviceState = { status: 'starting', who: undefined, since: undefined, ticks: [], held: false, live: false };
   const listeners = new Set<() => void>();
   let running = false;
+  let writtenAt = 0;
   let checking: Promise<void> | undefined;
   let checkTimer: ReturnType<typeof setTimeout> | undefined;
   let checkTries = 0;
@@ -82,12 +95,42 @@ export function createDevice(place: Place, queryClient: QueryClient) {
   const save = (next: Saved | undefined) => {
     saved = next;
     write(name, saved);
+    writtenAt = Date.now();
+  };
+  const heard = () => {
+    if (!saved) return;
+    saved = { ...saved, reachedAt: Date.now() };
+    if (Date.now() - writtenAt > RECHECK_MS) save(saved); // for "Offline since" after a power cut
   };
   const saveTicks = (ticks: Tick[]) => { if (saved) save({ ...saved, ticks }); };
   const showTicks = () => { set({ ticks: [...counted, ...(saved?.ticks ?? [])] }); };
 
+  // Only on the wall: the contract doesn't let a child's page open it.
+  const live = createLive({
+    up: () => {
+      set({ live: true });
+      void queryClient.invalidateQueries();
+    },
+    down: () => {
+      set({ live: false });
+      void check();
+    },
+    heard,
+    changed: (topic) => {
+      if (topic === 'household' || topic === 'credentials') void check();
+      for (const shown of shownIn[topic] ?? [undefined]) {
+        void queryClient.invalidateQueries({ queryKey: shown ? ['display', shown] : [] });
+      }
+    },
+  });
+  const hangUp = () => {
+    live.stop();
+    set({ live: false });
+  };
+
   /** Deletes the saved day and the held ticks: their pairing is over. */
   const forget = () => {
+    hangUp();
     save(undefined);
     counted = [];
     queryClient.clear();
@@ -103,11 +146,13 @@ export function createDevice(place: Place, queryClient: QueryClient) {
     onlineManager.setOnline(true);
     if (status === 'offline') void queryClient.invalidateQueries({}, { cancelRefetch: false });
     checkTries = 0;
-    checkTimer = setTimeout(() => void check(), RECHECK_MS);
+    checkTimer = setTimeout(() => void check(), RECHECK_MS); // with a live connection too, so a pairing's end is never missed
+    if (place === 'display') live.start();
     void sendAll();
   }
 
   function away() {
+    hangUp();
     if (state.status === 'starting') restore(queryClient, saved);
     if (state.status !== 'offline') {
       if (saved) save(saved); // with the time of the last answer
@@ -183,7 +228,7 @@ export function createDevice(place: Place, queryClient: QueryClient) {
     async onResponse({ response }: { response: Response }) {
       if (!(await answered(response)) || response.status === 401) recheck();
       else {
-        if (saved) saved = { ...saved, reachedAt: Date.now() };
+        heard();
         if (state.status === 'offline') recheck();
       }
       return undefined;
@@ -214,6 +259,7 @@ export function createDevice(place: Place, queryClient: QueryClient) {
       recheck();
       return () => {
         running = false;
+        live.stop();
         clearTimeout(checkTimer);
         clearTimeout(sendTimer);
         client.eject(watch);
