@@ -30,6 +30,7 @@ const LEFT_OUT = {
   "entry.undoes": "an ID",
   "finish.child": "the child it is listed with",
   house: "when the house last asked, and whether parents were told that it stopped",
+  "household.asked": "a hash of what the operator made it from",
   job: "what is to be done next",
   key_rule: "which rules a learning app's key may use, by their IDs",
   "learning_award.event": "the app's ID",

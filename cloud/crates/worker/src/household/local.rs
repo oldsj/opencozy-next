@@ -11,10 +11,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-pub const STEPS: &[&str] = &["
+pub const STEPS: &[&str] = &[
+    "
     CREATE TABLE clock (one INTEGER PRIMARY KEY CHECK (one = 1), seconds INTEGER NOT NULL) STRICT;
     INSERT INTO clock (one, seconds) VALUES (1, 0);
-"];
+",
+    "
+    -- Whether backups do.
+    ALTER TABLE clock ADD COLUMN crashes INTEGER NOT NULL DEFAULT 0;
+",
+];
 
 /// Asked by `local/world.mjs`, straight at the object. No request from outside gets here.
 #[derive(Serialize, Deserialize)]
@@ -172,6 +178,15 @@ impl Household {
             Call::Crash => self.once(crash).await,
             Call::Rows(sql) => Ok(self.store.rows::<Value>(&sql, json!({}))?.into()),
         }
+    }
+}
+
+#[expect(clippy::panic, reason = "a test needs a crash")]
+pub fn may_crash(store: &Store) -> Result<(), Fault> {
+    let sql = "SELECT CAST(crashes AS TEXT) AS json FROM clock";
+    match store.one(sql, json!({}))? {
+        Some(1) => panic!("in the backup"),
+        _ => Ok(()),
     }
 }
 

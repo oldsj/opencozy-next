@@ -17,7 +17,7 @@ use crate::{
 };
 use api::{
     requests::{AdultsChange, AdultsRead, Request as Wanted},
-    types::{Adult, ListAdultsAnswer},
+    types::{Adult, AdultEdit, ListAdultsAnswer},
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -35,11 +35,7 @@ pub fn read(look: &Look, caller: &Caller, wanted: AdultsRead) -> Result<Answer, 
 pub fn change(change: &Change, caller: &Caller, wanted: AdultsChange) -> Result<Answer, Fault> {
     match wanted {
         AdultsChange::AddAdult { body } => {
-            if adults(change, caller, None)?.len() >= MOST_ADULTS {
-                let words = format!("A household can have at most {MOST_ADULTS} parents.");
-                return refuse(409, "too_many_adults", words);
-            }
-            let id = add(change, &body.name, &body.email)?;
+            let id = add_later(change, &body)?;
             created(&adult(change, caller, id)?)
         }
         AdultsChange::UpdateAdult { adult_id, body } => {
@@ -72,6 +68,15 @@ pub fn change(change: &Change, caller: &Caller, wanted: AdultsChange) -> Result<
     }
 }
 
+/// One more in a family that exists. The address has to be claimed before.
+pub fn add_later(change: &Change, new: &AdultEdit) -> Result<Uuid, Fault> {
+    if addresses(change)?.len() >= MOST_ADULTS {
+        let words = format!("A household can have at most {MOST_ADULTS} parents.");
+        return refuse(409, "too_many_adults", words);
+    }
+    add(change, &new.name, &new.email)
+}
+
 /// From now on whoever has this address can sign in, unless another household has them (`claim`).
 pub fn add(change: &Change, name: &str, address: &str) -> Result<Uuid, Fault> {
     let id = change.new_id()?;
@@ -101,18 +106,23 @@ pub fn remove(change: &Change, id: Uuid) -> Result<(), Fault> {
     Ok(())
 }
 
-/// Makes sure that the address this request brings is no other household's, and keeps it for this one.
-/// Only the Directory can say, so this waits, and comes before the change.
-pub async fn claim(household: &Household, wanted: &Wanted) -> Result<(), Fault> {
+/// The same for the address that this request brings, if it brings one.
+pub async fn claim_for(household: &Household, wanted: &Wanted) -> Result<(), Fault> {
     let Wanted::AdultsChange(
         AdultsChange::AddAdult { body } | AdultsChange::UpdateAdult { body, .. },
     ) = wanted
     else {
         return Ok(());
     };
+    claim(household, &body.email).await
+}
+
+/// Makes sure that this address is no other household's, and keeps it for this one. Only the Directory can
+/// say, so this waits, and comes before the change.
+pub async fn claim(household: &Household, address: &str) -> Result<(), Fault> {
     let call = directory::Call::Claim {
         household: people::id(&household.store)?,
-        door: must(door::of_address(&household.env, &body.email))?,
+        door: must(door::of_address(&household.env, address))?,
         lasts: CLAIM_S,
     };
     match objects::directory(&household.env, &call).await? {
@@ -154,7 +164,7 @@ fn shut_out(change: &Change, id: Uuid, address: &str) -> Result<(), Fault> {
 /// Every parent who hasn't been removed: their ID and address.
 pub fn addresses(look: &Look) -> Result<Vec<(Uuid, String)>, Fault> {
     look.rows(
-        "SELECT json_array(id, email) AS json FROM adult WHERE removed IS NULL",
+        "SELECT json_array(id, email) AS json FROM adult WHERE removed IS NULL ORDER BY rowid",
         json!({}),
     )
 }

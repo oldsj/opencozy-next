@@ -37,6 +37,11 @@ pub const STEPS: &[&str] = &["
 ", "
     -- The backup that this object was filled from.
     ALTER TABLE backup ADD COLUMN source TEXT;
+", "
+    -- Not when one failed: a crash can't note that. When the last one worked, or this object got the family.
+    ALTER TABLE backup DROP COLUMN failing;
+    ALTER TABLE backup ADD COLUMN worked INTEGER NOT NULL DEFAULT 0;
+    UPDATE backup SET worked = unixepoch();
 "];
 
 /// What seals a backup, and nothing else.
@@ -46,8 +51,8 @@ pub const FORMAT: u32 = 1;
 /// Everybody is asleep, and no clock change skips it in most places.
 const AT: &str = "03:00";
 const KEEP_S: i64 = 30 * 24 * 60 * 60;
-/// The job tries again by itself. From 3 AM on this is 9 AM: time to tell somebody.
-const PATIENCE_S: i64 = 6 * 60 * 60;
+/// The job tries again by itself. After two nights without one it is time to tell somebody, at 9 AM.
+const PATIENCE_S: i64 = (2 * 24 + 6) * 60 * 60;
 /// How much is sealed at a time, and how many rows are read at a time.
 const PIECE: usize = 1 << 20;
 const ROWS: usize = 500;
@@ -75,25 +80,25 @@ pub fn bucket(env: &Env) -> worker::Result<Bucket> {
 
 /// Tonight's, and when the next one is due.
 pub async fn nightly(household: &Household) -> Result<(), Fault> {
-    let done = write(household).await;
+    write(household).await?;
     household.change(&household.now()?, |change| {
-        if done.is_ok() {
-            change.run("UPDATE backup SET failing = NULL, told = 0", json!({}))?;
-            return change.later(Kind::Backup, "", next(change.now)?);
+        change.later(Kind::Backup, "", next(change.now)?)
+    })
+}
+
+/// Tells the parents, once, when none has worked for too long. Every alarm asks this before its jobs, so it
+/// doesn't matter how the backup ends.
+pub fn overdue(household: &Household) -> Result<(), Fault> {
+    household.change(&household.now()?, |change| {
+        let late: Vec<bool> = change.returning(
+            "UPDATE backup SET told = 1 WHERE told = 0 AND worked <= ?1->>'since' RETURNING 'true' AS json",
+            json!({"since": change.now.at.0 - PATIENCE_S}),
+        )?;
+        match late.is_empty() {
+            true => Ok(()),
+            false => push::parents(change, What::BackupFailed),
         }
-        let too_long: Option<bool> = change
-            .returning(
-                "UPDATE backup SET failing = coalesce(failing, ?1->>'now'), told = coalesce(failing <= ?1->>'since', 0)
-                 WHERE told = 0 RETURNING iif(told, 'true', 'false') AS json",
-                json!({"now": change.now.at.0, "since": change.now.at.0 - PATIENCE_S}),
-            )?
-            .pop();
-        match too_long {
-            Some(true) => push::parents(change, What::BackupFailed),
-            _ => Ok(()),
-        }
-    })?;
-    done.map(|_| ())
+    })
 }
 
 fn next(now: &Now) -> Result<Moment, Fault> {
@@ -105,6 +110,8 @@ fn next(now: &Now) -> Result<Moment, Fault> {
 /// Writes one now, and throws away those that are too old. Its name.
 pub async fn write(household: &Household) -> Result<String, Fault> {
     let now = household.now()?.at;
+    #[cfg(feature = "local")]
+    super::local::may_crash(&household.store)?;
     let family = people::id(&household.store)?;
     let name = |at: Moment| Ok::<_, Fault>(format!("{family}/{}", time(at)?));
     let new = name(now)?;
@@ -125,6 +132,10 @@ pub async fn write(household: &Household) -> Result<String, Fault> {
         .custom_metadata([("object".to_owned(), object)])
         .execute()
         .await?;
+    household.store.run(
+        "UPDATE backup SET worked = ?1->>'now', told = 0",
+        json!({"now": now.0}),
+    )?;
     // Only now, with a new one there. If this fails, it is tomorrow's to do.
     let _ = throw_away(&bucket, &format!("{family}/"), &name(now + -KEEP_S)?).await;
     Ok(new)
