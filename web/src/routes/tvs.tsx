@@ -25,6 +25,7 @@ import {
 import { $api, errorMessage, useAttempts } from '../api/client';
 import { useFamilyTime } from '../offline/clock';
 import { EditError } from './edit-error';
+import { GiveTime } from './screen-time';
 import {
   clockSkew,
   endReasonLabel,
@@ -178,12 +179,14 @@ export function TvsPage() {
   const create = $api.useMutation('post', '/tvs', { onSuccess: refresh });
   const update = $api.useMutation('put', '/tvs/{tvId}', { onSuccess: refresh });
   const remove = $api.useMutation('delete', '/tvs/{tvId}', { onSettled: refresh });
+  const grant = $api.useMutation('post', '/children/{childId}/screen-time/grant', { onSettled: refresh });
 
   const [editing, setEditing] = useState<TvForm | null>(null);
   const [removing, setRemoving] = useState<TvState | null>(null);
   const [opening, setOpening] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [duration, setDuration] = useState<OpenDuration>('1h');
+  const [giving, setGiving] = useState<TvChild | null>(null);
 
   const list = tvs.data?.tvs ?? [];
   const kids = tvs.data?.children ?? [];
@@ -226,6 +229,14 @@ export function TvsPage() {
           });
         },
       },
+    );
+  };
+
+  const give = (child: TvChild, minutes: number) => {
+    const k = keyed(`grant:${child.childId}:${String(minutes)}`);
+    grant.mutate(
+      { params: { ...k.params, path: { childId: child.childId } }, body: { minutes, target: 'tv' } },
+      { ...k.settled, onSuccess: () => { setGiving(null); } },
     );
   };
 
@@ -314,13 +325,29 @@ export function TvsPage() {
       </Section>
 
       {kids.length > 0 && list.length > 0 && (
-        <Section title="TV time" description="Earned with rewards, or given under Rewards.">
+        <Section title="TV time" description="Earned with rewards, or given here.">
           <List aria-label="TV time">
             {kids.map((k) => (
-              <ListRow key={k.childId} title={k.name} meta={k.hours && !k.hours.open && k.hours.opensAt ? `Screen time starts at ${time(k.hours.opensAt)}` : undefined}
-                trailing={<Tag tone={k.tvSecondsRemaining > 0 ? 'info' : 'neutral'}>{minutesLabel(k.tvSecondsRemaining)}</Tag>} />
+              <ListRow key={k.childId} stackOnNarrow title={k.name} meta={k.hours && !k.hours.open && k.hours.opensAt ? `Screen time starts at ${time(k.hours.opensAt)}` : undefined}
+                trailing={
+                  <>
+                    <Tag tone={k.tvSecondsRemaining > 0 ? 'info' : 'neutral'}>{minutesLabel(k.tvSecondsRemaining)}</Tag>
+                    <Button aria-label={`Give ${k.name} TV time`} onClick={() => { grant.reset(); setGiving(k); }}>Give time…</Button>
+                  </>
+                } />
             ))}
           </List>
+          {giving && (
+            <GiveTime
+              open
+              tv
+              name={giving.name}
+              pending={grant.isPending}
+              error={grant.error}
+              onClose={() => { setGiving(null); }}
+              onGive={(minutes) => { give(giving, minutes); }}
+            />
+          )}
         </Section>
       )}
 
