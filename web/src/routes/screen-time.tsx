@@ -177,7 +177,7 @@ function ChildScreenTime({ child }: { child: Child }) {
 
       <GiveTime
         open={giving}
-        child={child}
+        name={child.name}
         pending={grant.isPending}
         error={grant.error}
         onClose={() => { setGiving(false); }}
@@ -215,16 +215,19 @@ function ChildScreenTime({ child }: { child: Child }) {
   );
 }
 
-function GiveTime({
+/** `tv`: TV time, which only starts when the child watches. */
+export function GiveTime({
   open,
-  child,
+  name,
+  tv = false,
   pending,
   error,
   onClose,
   onGive,
 }: {
   open: boolean;
-  child: Child;
+  name: string;
+  tv?: boolean;
   pending: boolean;
   error: unknown;
   onClose: () => void;
@@ -236,8 +239,8 @@ function GiveTime({
     <Sheet
       open={open}
       onClose={onClose}
-      title={`Give ${child.name} iPad time`}
-      description="It goes into the bank for them to start, or starts now."
+      title={`Give ${name} ${tv ? 'TV' : 'iPad'} time`}
+      description={tv ? 'It’s added to their TV time. If they’re watching now, they can watch longer.' : 'It goes into the bank for them to start, or starts now.'}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -250,7 +253,7 @@ function GiveTime({
       <div className="flex flex-col gap-4">
         {error ? <Notice tone="error">{errorMessage(error)}</Notice> : null}
         <SegmentedControl label="How long" value={minutes} onChange={setMinutes} options={giveMinutes.map((m) => ({ value: m, label: minutesLabel(Number(m)) }))} />
-        <Checkbox label="Start now" hint="Unlocks the iPad straight away, within allowed hours." checked={startNow} onChange={(e) => { setStartNow(e.target.checked); }} />
+        {!tv && <Checkbox label="Start now" hint="Unlocks the iPad straight away, within allowed hours." checked={startNow} onChange={(e) => { setStartNow(e.target.checked); }} />}
       </div>
     </Sheet>
   );

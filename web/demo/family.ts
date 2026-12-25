@@ -639,6 +639,8 @@ on('post', '/children/{childId}/screen-time/spend', ({ path, body }) => {
 on('post', '/children/{childId}/screen-time/grant', ({ path, body }) => {
   const k = kidOf(path.childId);
   (body.target === 'tv' ? k.tv : k.ipad).push(credit(body.minutes, 'grant'));
+  const session = body.target === 'tv' ? watchingOf(k)?.session : null;
+  if (session?.endsAt) session.endsAt = iso(Date.parse(session.endsAt) + body.minutes * 60_000);
   if (body.startNow) {
     spendFrom(k.ipad, body.minutes * 60);
     run(k, body.minutes * 60, true);
