@@ -87,12 +87,16 @@ pub enum Call {
         store: String,
         doors: Vec<String>,
     },
-    #[cfg(feature = "local")]
+    /// A new household, with no doors yet.
     Make {
         household: Uuid,
         store: String,
         started: bool,
     },
+    /// Its apps use this server from now on, or the one from before again.
+    Started { household: Uuid, started: bool },
+    /// Every household, for the operator.
+    Homes,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -110,6 +114,7 @@ pub enum Reply {
     Home(Home),
     /// It is another household's.
     Taken,
+    Homes(Vec<serde_json::Value>),
     Done,
 }
 
@@ -255,7 +260,6 @@ impl Directory {
                 })?;
                 Ok(Reply::Done)
             }
-            #[cfg(feature = "local")]
             Call::Make {
                 household,
                 store,
@@ -267,6 +271,18 @@ impl Directory {
                 )?;
                 Ok(Reply::Done)
             }
+            Call::Started { household, started } => {
+                self.store.run(
+                    "UPDATE household SET started = ?1->>'started' WHERE id = ?1->>'household'",
+                    json!({"household": household, "started": i64::from(started)}),
+                )?;
+                Ok(Reply::Done)
+            }
+            Call::Homes => Ok(Reply::Homes(self.store.rows(
+                "SELECT json_object('household', id, 'object', store, 'started', json(iif(started, 'true', 'false'))) AS json
+                 FROM household ORDER BY rowid",
+                json!({}),
+            )?)),
         }
     }
 

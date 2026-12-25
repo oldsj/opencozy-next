@@ -16,43 +16,12 @@ use crate::{
     seal::{self, Seal},
     store::Store,
 };
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 /// How much of a table goes into one statement, by the length of its text. SQL takes 2 MB at a time.
 const AT_ONCE: usize = 256 << 10;
-
-#[derive(Serialize, Deserialize)]
-pub enum Call {
-    /// Writes a backup now: its name.
-    BackUp,
-    /// Reads this one into this object, which has to be new. It rests until `TakeOver`.
-    Restore(String),
-    /// This object has the family from now on. Asked again, it goes on where it stopped.
-    TakeOver {
-        /// Goes on although the object from before doesn't answer, or the Directory knows of none.
-        lost: bool,
-        /// Parents who come in again although their address leads nowhere any more.
-        parents: Vec<Uuid>,
-    },
-    /// Another object takes this one's place.
-    Rest,
-    /// Tells the Directory about every door that is open here, for when it has lost some.
-    OpenDoors,
-}
-
-pub async fn answer(household: &Household, call: Call) -> Answer {
-    let done = match call {
-        Call::BackUp => backup::write(household).await.and_then(|name| ok(&name)),
-        Call::Restore(file) => restore(household, &file).await,
-        Call::TakeOver { lost, parents } => take_over(household, lost, &parents).await,
-        Call::Rest => rest(household).await,
-        Call::OpenDoors => open_doors(household).await,
-    };
-    done.unwrap_or_else(Answer::from)
-}
 
 pub fn resting(store: &Store) -> Result<bool, Fault> {
     must(store.one(
@@ -102,7 +71,7 @@ pub fn moved<T>() -> Result<T, Fault> {
     refuse(503, "moved", "Just a moment. Try again.")
 }
 
-async fn restore(household: &Household, name: &str) -> Result<Answer, Fault> {
+pub async fn restore(household: &Household, name: &str) -> Result<Answer, Fault> {
     let family = name
         .split_once('/')
         .and_then(|(family, _)| family.parse().ok());
@@ -117,7 +86,8 @@ async fn restore(household: &Household, name: &str) -> Result<Answer, Fault> {
         let mut lines = Lines::new(Seal::new(&household.env, family, PURPOSE)?, name, &sealed);
         fill(store, family, &mut lines)?;
         // Not before it is asked to: until then the other one still counts.
-        store.run("UPDATE backup SET resting = 1", json!({}))
+        let rest = "UPDATE backup SET resting = 1, source = ?1->>'name'";
+        store.run(rest, json!({"name": name}))
     })?;
     let rows = backup::parts(store)?
         .into_iter()
@@ -135,10 +105,7 @@ async fn restore(household: &Household, name: &str) -> Result<Answer, Fault> {
 
 /// Puts a backup in place of this object's empty tables, and makes sure that it is all there.
 fn fill(store: &Store, family: Uuid, lines: &mut Lines) -> Result<(), Fault> {
-    let there: Option<bool> = store.one("SELECT 'true' AS json FROM household", json!({}))?;
-    if there.is_some() {
-        return refuse(409, "not_empty", "There is a family in this object.");
-    }
+    people::none_yet(store)?;
     let first = must(lines.next()?)?;
     match serde_json::from_str(&first)? {
         Line::Backup {
@@ -291,7 +258,11 @@ fn unreadable<T>() -> Result<T, Fault> {
 }
 
 /// Each step can be done again, and at no moment do both objects answer.
-async fn take_over(household: &Household, lost: bool, parents: &[Uuid]) -> Result<Answer, Fault> {
+pub async fn take_over(
+    household: &Household,
+    lost: bool,
+    parents: &[Uuid],
+) -> Result<Answer, Fault> {
     let me = must(household.state.id().name())?;
     let family = people::id(&household.store)?;
     let env = &household.env;
@@ -306,8 +277,8 @@ async fn take_over(household: &Household, lost: bool, parents: &[Uuid]) -> Resul
                 moved()
             });
             must(trial)??;
-            let call = super::Call::Operator(Call::Rest);
-            let rests: Result<Answer, Fault> = objects::household(env, &before.store, &call).await;
+            let rests: Result<Answer, Fault> =
+                objects::household(env, &before.store, &super::Call::Rest).await;
             if !lost && rests?.status != 204 {
                 return refuse(409, "not_resting", "The one from before didn't stop.");
             }
@@ -333,7 +304,8 @@ async fn take_over(household: &Household, lost: bool, parents: &[Uuid]) -> Resul
     nothing()
 }
 
-async fn rest(household: &Household) -> Result<Answer, Fault> {
+/// Another object of this family takes this one's place.
+pub async fn rest(household: &Household) -> Result<Answer, Fault> {
     stop(household).await?;
     credentials::send_doors(household).await?;
     nothing()
@@ -349,7 +321,7 @@ async fn stop(household: &Household) -> Result<(), Fault> {
     Ok(())
 }
 
-async fn open_doors(household: &Household) -> Result<Answer, Fault> {
+pub async fn open_doors(household: &Household) -> Result<Answer, Fault> {
     let now = people::now(&household.store, household.at()?)?;
     household.change(&now, open_all)?;
     credentials::send_doors(household).await?;
