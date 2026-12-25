@@ -22,8 +22,8 @@ const offlineWorker = (): Plugin => ({
   },
 });
 
-// In development Vite serves the app on :5173 and forwards /api and /signin to the server, so the
-// browser sees one origin, as in production.
+// In development Vite serves the app on :5173 and forwards /api, /signin and the link that opens a child's
+// page to the server, so the browser sees one origin, as in production.
 export default defineConfig({
   plugins: [react(), tailwindcss(), offlineWorker()],
   server: {
@@ -31,7 +31,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': { target: `http://127.0.0.1:${process.env.API_PORT ?? '8080'}`, changeOrigin: true, ws: true },
-      '^/signin(\\?|$)': `http://127.0.0.1:${process.env.API_PORT ?? '8080'}`,
+      '^/(signin|device/session)(\\?|$)': `http://127.0.0.1:${process.env.API_PORT ?? '8080'}`,
     },
   },
   build: {

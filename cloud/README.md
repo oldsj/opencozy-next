@@ -133,7 +133,7 @@ Nobody finds their family without it, and it isn't in the backups. All it knows 
 
 ## What isn't here yet
 
-- Limits on how often somebody may try to sign in, needed before the first deploy. Pairing a wall has one
+- Limits on how often somebody may try to sign in, needed before the first deploy. Pairing has one
   (`limit::tries`).
 - Adding a household, and parents to it. Only tests do it now (`household/local.rs`, `people::add_adult`).
 - The operator's way in. Making a household, `Operator` (above) and the import are asked straight at an object, which
