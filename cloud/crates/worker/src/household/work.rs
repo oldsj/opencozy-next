@@ -1,8 +1,9 @@
 //! What a handler gets to work with: `Look` for reading, `Change` for everything else.
-use super::{jobs, live::Topic};
+use super::{jobs, live::Topic, people};
 use crate::{
     fault::{Fault, must},
     runtime,
+    seal::Seal,
     store::Store,
 };
 use rules::{Moment, Now};
@@ -49,10 +50,6 @@ impl<'a> Look<'a> {
 pub struct Change<'a> {
     look: Look<'a>,
     /// For settings, such as the key for addresses.
-    #[cfg_attr(
-        not(feature = "local"),
-        expect(dead_code, reason = "only tests add parents yet")
-    )]
     pub env: &'a Env,
     effects: RefCell<Effects>,
 }
@@ -114,6 +111,12 @@ impl<'a> Change<'a> {
         let ms = must(u64::try_from(self.now.at.0 * 1000).ok())?;
         let random = runtime::random()?;
         Ok(uuid::Builder::from_unix_timestamp_millis(ms, &random).into_uuid())
+    }
+
+    /// Seals and opens this family's secrets for one purpose.
+    #[allow(dead_code, reason = "the areas with something to seal come one by one")]
+    pub fn seal(&self, purpose: &'static str) -> Result<Seal, Fault> {
+        Seal::new(self.env, people::id(self.look.store)?, purpose)
     }
 
     /// Tells the open screens to fetch this again, once the change is stored.

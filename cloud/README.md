@@ -53,7 +53,9 @@ example. The shared files get one line each, in alphabetical order.
 6. **Jobs.** `change.later(Kind::…, key, when)` has something done at that time; a line for the kind and one in `run`,
    in `jobs.rs`. A handler never waits: whatever asks the outside world is a job. It can run twice, so store what
    it has done. Rows with an end get a `clean`, called from `clean_up`.
-7. **Tests.** A file in `local/things/` that makes one of each of your things and says what a good request looks like.
+7. **Notifications.** `push::parents(change, What::…)` tells the parents, `push::device(change, id)` wakes a child's
+   device. Both only write a job. What is in `Asked` has to be in the inbox.
+8. **Tests.** A file in `local/things/` that makes one of each of your things and says what a good request looks like.
    With it `test/access.test.mjs` asks each of your operations as everybody, from both families. Then
    `test/<area>.test.mjs` for what must hold: money, points, safety, time. `home.pass(seconds)` moves a family's clock.
 
@@ -71,8 +73,8 @@ delete what they have saved), and a command sent again later, also with a child'
 - `await` between reading something and storing what follows from it. Other requests run in between.
 - Let a household rely on the Worker or the Directory for what somebody may do. They only find the way. The one
   thing the Worker checks for it is a sign-in, against Access (`access_token.rs`).
-- Store a token, or a secret as text. Tokens are made by `credentials::issue` and stored as a hash. Nothing here
-  encrypts other secrets yet: the first area with one (a calendar link, a push key) adds that.
+- Store a token, or a secret as text. Tokens are made by `credentials::issue` and stored as a hash. What has to be
+  read again, such as a calendar link, is stored as `change.seal("calendar")?.close_text(&row_id, &link)?` gives it.
 - Put anything behind the feature `local` that a real household could need, or reach it from a request.
 
 ## What isn't here yet
