@@ -48,18 +48,18 @@ const providerLabels: Record<CalendarSource['provider'], string> = { ics: 'Calen
 const colorNames: Record<Color, string> = { rose: 'Rose', sage: 'Sage', sky: 'Sky', butter: 'Butter', lilac: 'Lilac', peach: 'Peach', teal: 'Teal', sand: 'Sand' };
 
 /** A household day (YYYY-MM-DD) as words, with no time zone shift. */
-function dayLabel(date: string, opts: Intl.DateTimeFormatOptions = { weekday: 'long', month: 'short', day: 'numeric' }) {
+export function dayLabel(date: string, opts: Intl.DateTimeFormatOptions = { weekday: 'long', month: 'short', day: 'numeric' }) {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(Date.UTC(y ?? 2000, (m ?? 1) - 1, d ?? 1)).toLocaleDateString(undefined, { ...opts, timeZone: 'UTC' });
 }
 
-function addDays(date: string, days: number) {
+export function addDays(date: string, days: number) {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(Date.UTC(y ?? 2000, (m ?? 1) - 1, (d ?? 1) + days)).toISOString().slice(0, 10);
 }
 
 /** Today in the household's time zone. */
-function todayIn(zone: string) {
+export function todayIn(zone: string) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
 
