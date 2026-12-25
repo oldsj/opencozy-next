@@ -16,13 +16,20 @@ after(() => world.close());
 const bodies = Object.assign({}, ...areas.map((area) => area.bodies));
 const refused = Object.assign({}, ...areas.map((area) => area.refused));
 
-/** A family with one of everything that can be named in a path, and callers of these kinds. */
-async function family(name, kinds = KINDS) {
+/** The names in the contract's paths that each area fills. The first family with everything tells. */
+const fills = new Map();
+/** The areas whose things this operation needs. */
+const needed = ({ id, path }) => areas.filter((area) => area.bodies?.[id] || area.refused?.[id] || fills.get(area).some((name) => path.includes(`{${name}}`)));
+
+/** A family with one of everything that these areas have, and callers of these kinds. */
+async function family(name, kinds = KINDS, from = areas) {
   const home = await world.family({ name, adults: [[`${name} parent`, `${randomUUID()}@example.test`]], children: [`${name} one`, `${name} two`] });
   const [adult, display, ...all] = await Promise.all(["adult", "display", ...kinds].map((kind) => home.as(kind, { scopes: SCOPES })));
   home.callers = Object.fromEntries(all.map((caller) => [caller.kind, caller]));
   const [childId] = home.children;
-  home.ids = Object.assign({ childId }, ...(await Promise.all(areas.map((area) => area.make({ home, adult, display, childId })))));
+  const made = await Promise.all(from.map((area) => area.make({ home, adult, display, childId })));
+  from.forEach((area, n) => fills.set(area, Object.keys(made[n])));
+  home.ids = Object.assign({ childId }, ...made);
   return home;
 }
 
@@ -95,7 +102,8 @@ test("whoever may do something can, and only within the limits", async () => {
       const answer = await ask(operation, shared.callers[kind], shared);
       return assert.deepEqual([answer.status, code(answer)], [501, "not_ready"], what);
     }
-    const home = await family("Own", [kind]); // some of these end the caller's session or archive something
+    // Some of these end the caller's session or archive something, so only those who just read can share a family.
+    const home = operation.method === "GET" ? shared : await family("Own", [kind], needed(operation));
     const caller = home.callers[kind];
     const wrong = overLimit(operation);
     if (wrong) {
