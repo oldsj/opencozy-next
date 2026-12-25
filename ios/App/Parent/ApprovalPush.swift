@@ -1,7 +1,7 @@
 import Foundation
 import UserNotifications
 
-/// The `opencozy` part of an inbox push (internal/push/notification.go): `approval.pending`
+/// The `opencozy` part of an inbox push: `approval.pending`
 /// when something enters the inbox (category APPROVAL, or TIME_REQUEST for "more time"), and the
 /// silent `approval.resolved` when it leaves it anywhere.
 struct ApprovalPush: Equatable, Sendable {
@@ -17,6 +17,10 @@ struct ApprovalPush: Equatable, Sendable {
     /// The item's kind (`completion`, `routine`, `redemption`, `time_request`); nil when resolved.
     var kind: String?
     var pendingCount: Int?
+    /// The server that sent it.
+    var side = ServerSide.new
+    /// The item's version, which the old server wants back with a decision.
+    var version: Int?
 
     init(approvalId: String, event: Event, kind: String? = nil, pendingCount: Int? = nil) {
         self.approvalId = approvalId
@@ -26,8 +30,12 @@ struct ApprovalPush: Equatable, Sendable {
     }
 
     init?(userInfo: [AnyHashable: Any]) {
-        guard let body = userInfo["opencozy"] as? [String: Any],
-              let id = body["itemId"] as? String, !id.isEmpty,
+        guard let body = userInfo["opencozy"] as? [String: Any] else { return nil }
+        if let old = ApprovalPush(old: body) {
+            self = old
+            return
+        }
+        guard let id = body["itemId"] as? String, !id.isEmpty,
               let type = body["type"] as? String else { return nil }
         switch type {
         case "approval.pending": event = .pending

@@ -23,9 +23,8 @@ final class WebShell: NSObject {
         case unreachable
     }
 
-    static let unreachableMessage = "Can't reach OpenCozy. Are you home or on the VPN?"
-
     let origin: URL
+    let side: ServerSide
     private(set) var state: State = .idle
 
     /// A bridge message from the page.
@@ -36,8 +35,11 @@ final class WebShell: NSObject {
     @ObservationIgnored var onRefresh: (() -> Void)?
     /// Set on a kid device: called (and the navigation dropped) when the main frame
     /// reaches `/device/expired`, `/login` or `/signin`, or gets a 401, meaning the child
-    /// session ended. Client-side route changes are caught by watching the URL.
-    @ObservationIgnored var onSignedOut: (() -> Void)?
+    /// session ended. Client-side route changes are caught by watching the URL. On a parent's phone it's
+    /// the same for the web view's own session.
+    @ObservationIgnored var onSignedOut: ((_ page: URL?) -> Void)?
+    /// Set on a parent's phone: called (and the navigation dropped) when the page goes to `/signin`.
+    @ObservationIgnored var onSignIn: ((_ page: URL) -> Void)?
     /// The page now showing, once it's there: after a full load finishes, and on a
     /// client-side route change (`router.push`, which never reaches the navigation
     /// delegate). Never during a load, when the web view may still be on its blank
@@ -49,8 +51,9 @@ final class WebShell: NSObject {
     @ObservationIgnored private var urlObservation: NSKeyValueObservation?
     @ObservationIgnored private var webViewStorage: WKWebView?
 
-    init(origin: URL) {
+    init(origin: URL, side: ServerSide) {
         self.origin = origin
+        self.side = side
     }
 
     var webView: WKWebView {
@@ -103,7 +106,7 @@ final class WebShell: NSObject {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if !webView.isLoading { self.onURLChange(webView.url) }
-                if let onSignedOut = self.onSignedOut, WebPolicy.isSessionEndedPage(webView.url, origin: self.origin) { onSignedOut() }
+                if let onSignedOut = self.onSignedOut, WebPolicy.isSessionEndedPage(webView.url, origin: self.origin) { onSignedOut(webView.url) }
             }
         }
         let refresh = UIRefreshControl()
@@ -116,6 +119,12 @@ final class WebShell: NSObject {
     /// parent-session call. Never handed to page JavaScript.
     func cookies() async -> [HTTPCookie] {
         await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
+    }
+
+    /// Puts the web session's cookie in the web view's store.
+    func signIn(with cookies: [HTTPCookie]) async {
+        let store = webView.configuration.websiteDataStore.httpCookieStore
+        for cookie in cookies { await store.setCookie(cookie) }
     }
 
     private func endRefreshing() {
@@ -157,8 +166,12 @@ extension WebShell: WKNavigationDelegate {
             if let url { openExternally(url) }
             return .cancel
         case .allow:
+            if isMainFrame, let onSignIn, let url, WebPolicy.isSignInPage(url, origin: origin) {
+                onSignIn(url)
+                return .cancel
+            }
             if isMainFrame, let onSignedOut, WebPolicy.isSessionEndedPage(url, origin: origin) {
-                onSignedOut()
+                onSignedOut(url)
                 return .cancel
             }
             if action.targetFrame == nil, let url {
@@ -171,7 +184,7 @@ extension WebShell: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
         if response.isForMainFrame, let onSignedOut, (response.response as? HTTPURLResponse)?.statusCode == 401 {
-            onSignedOut()
+            onSignedOut(nil)
             return .cancel
         }
         return .allow
@@ -281,7 +294,7 @@ struct WebShellView: View {
             case .idle, .loading:
                 ProgressView()
             case .unreachable:
-                UnreachableView(retry: shell.refresh)
+                UnreachableView(side: shell.side, retry: shell.refresh)
             case .ready:
                 EmptyView()
             }
@@ -291,14 +304,14 @@ struct WebShellView: View {
 }
 
 struct UnreachableView: View {
-    var message = WebShell.unreachableMessage
+    var side: ServerSide
     var retry: () -> Void
 
     var body: some View {
         ContentUnavailableView {
-            Label(message, systemImage: "wifi.exclamationmark")
+            Label(side.unreachableMessage, systemImage: "wifi.exclamationmark")
         } description: {
-            Text("OpenCozy only answers on the home network. Connect to Wi-Fi at home or turn on the VPN.")
+            if side == .old { Text("OpenCozy only answers on the home network. Connect to Wi-Fi at home or turn on the VPN.") }
         } actions: {
             Button("Try again", action: retry).buttonStyle(.borderedProminent)
         }

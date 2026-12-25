@@ -44,6 +44,23 @@ struct WebPolicyTests {
         #expect(!WebPolicy.isSessionEndedPage(URL(string: "https://example.com/device/expired"), origin: origin))
     }
 
+    /// Google refuses to sign anyone in inside a web view, so the app stops exactly this page.
+    @Test func theSignInPageIsRecognised() {
+        #expect(WebPolicy.isSignInPage(URL(string: "https://opencozy.example.org/signin?next=%2Fmanage"), origin: origin))
+        #expect(!WebPolicy.isSignInPage(URL(string: "https://opencozy.example.org/login"), origin: origin))
+        #expect(!WebPolicy.isSignInPage(URL(string: "https://example.com/signin"), origin: origin))
+    }
+
+    @Test(arguments: [
+        ("/manage/inbox?kid=1", "https://opencozy.example.org/manage/inbox?kid=1"), ("//evil.example.test", nil), ("/.//evil.example.test", nil),
+        ("https://evil.example.test/", nil), ("manage", nil), ("/api/auth/logout", nil), ("/signin", nil), ("/login?next=/x", nil),
+        ("/manage/../api/x", nil), ("javascript:alert(1)", nil),
+    ] as [(String, String?)])
+    func nextStaysAPathOfThisApp(next: String, opens: String?) {
+        let page = origin.appending(path: "signin").appending(queryItems: [URLQueryItem(name: "next", value: next)])
+        #expect(WebPolicy.next(in: page, origin: origin)?.absoluteString == opens)
+    }
+
     @Test func cancellationsAreNotOffline() {
         #expect(WebShell.isCancellation(NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)))
         #expect(WebShell.isCancellation(NSError(domain: "WebKitErrorDomain", code: 102)))
@@ -172,12 +189,12 @@ final class CapturingProtocol: URLProtocol, @unchecked Sendable {
 }
 
 @MainActor
-struct KidWebSessionTests {
+struct WebSessionLoopTests {
     final class Clock { var now = Date(timeIntervalSince1970: 1_800_000_000) }
     final class Log { var loaded: [URL] = []; var exchanges = 0 }
 
-    private func session(clock: Clock = Clock(), log: Log, result: @escaping () throws -> URL) -> KidWebSession {
-        KidWebSession(now: { clock.now }, exchange: {
+    private func session(clock: Clock = Clock(), log: Log, result: @escaping () throws -> URL) -> WebSession {
+        WebSession(now: { clock.now }, exchange: {
             log.exchanges += 1
             return try result()
         }, load: { log.loaded.append($0) })
@@ -212,12 +229,12 @@ struct KidWebSessionTests {
             await session.signIn()
             clock.now += 5
         }
-        #expect(log.exchanges == KidWebSession.maxExchanges)
-        #expect(session.state == .failed(KidWebSession.loopMessage))
+        #expect(log.exchanges == WebSession.maxExchanges)
+        #expect(session.state == .failed(WebSession.loopMessage))
         // Try again (a person tapping) is allowed.
         await session.signIn(userInitiated: true)
         #expect(session.state == .signedIn)
-        #expect(log.exchanges == KidWebSession.maxExchanges + 1)
+        #expect(log.exchanges == WebSession.maxExchanges + 1)
     }
 
     @Test func offlineAndMissingEndpointAreExplained() async {
@@ -227,45 +244,7 @@ struct KidWebSessionTests {
 
         let old = session(log: Log()) { throw APIError.server(status: 404, message: "Not found.") }
         await old.signIn()
-        #expect(old.state == .failed(KidWebSession.unsupportedMessage))
-    }
-}
-
-@MainActor
-struct ParentShellTests {
-    private func model() -> ParentModel {
-        let unique = UUID().uuidString
-        let store = ParentStore(keychain: Keychain(service: "org.opencozy.tests.\(unique)"), defaultsSuite: "org.opencozy.tests.\(unique)")
-        return ParentModel(store: store, makeAPI: { _, t in FakeParentAPI(server: FakeParentServer(approvals: []), token: t) }, notifier: .none,
-                           webData: WebDataGate(defaults: UserDefaults(suiteName: "org.opencozy.tests.\(unique)")!, clear: {}))
-    }
-
-    @Test func connectNeedsAnHTTPSAddress() {
-        let model = model()
-        #expect(!model.connect("http://192.0.2.10:3000"))
-        #expect(model.origin == nil)
-        #expect(model.connect("https://opencozy.example.org/manage"))
-        #expect(model.origin == URL(string: "https://opencozy.example.org"))
-        #expect(model.store.baseURL == model.origin)
-    }
-
-    @Test func notificationsSignInUsesTheConnectedServer() async {
-        let model = model()
-        model.connect("https://opencozy.example.org")
-        #expect(await model.signIn(server: model.origin!.absoluteString, email: "parent@example.org", password: "correct horse", deviceName: "Phone"))
-        #expect(model.isSignedIn)
-        // Another server drops this phone's notification session.
-        model.connect("https://other.example.org")
-        #expect(!model.isSignedIn)
-    }
-
-    @Test func disconnectForgetsTheServerAndSession() async {
-        let model = model()
-        model.connect("https://opencozy.example.org")
-        _ = await model.signIn(server: "https://opencozy.example.org", email: "parent@example.org", password: "correct horse", deviceName: "Phone")
-        await model.disconnect()
-        #expect(model.origin == nil)
-        #expect(!model.isSignedIn)
+        #expect(old.state == .failed(WebSession.unsupportedMessage))
     }
 }
 
@@ -300,16 +279,15 @@ struct WebHandoffTests {
         let store = ParentStore(keychain: Keychain(service: "org.opencozy.tests.\(unique)"), defaultsSuite: "org.opencozy.tests.\(unique)")
         let model = ParentModel(store: store, makeAPI: { _, t in FakeParentAPI(server: FakeParentServer(approvals: []), token: t) }, notifier: .none,
                                 webData: WebDataGate(defaults: UserDefaults(suiteName: "org.opencozy.tests.\(unique)")!, clear: {}))
-        model.connect("https://opencozy.example.org")
+        model.stores.baseURL = URL(string: "https://opencozy.example.org")
         return model
     }
 
     private static let minted = Data(#"""
     { "token": "ocp_from_web",
-      "session": { "id": "s2", "adultId": "a", "adultName": "Alex", "name": "Example phone", "createdAt": "2026-11-07T10:00:00.000Z",
-                   "expiresAt": "2027-02-05T10:00:00.000Z", "lastUsedAt": null, "pushRegistered": false, "current": true },
-      "me": { "adult": { "id": "a", "email": "alex@example.test", "name": "Alex" },
-              "household": { "id": "h", "name": "The Example House", "timeZone": "Europe/Amsterdam" } } }
+      "session": { "id": "s2", "deviceName": "Example phone", "createdAt": "2026-11-07T10:00:00.000Z",
+                   "expiresAt": "2027-02-05T10:00:00.000Z", "lastUsedAt": null },
+      "household": { "id": "h", "name": "The Example House" } }
     """#.utf8)
 
     @Test func mintsTheNotificationSessionFromTheWebCookie() async {
@@ -326,7 +304,7 @@ struct WebHandoffTests {
         #expect(model.household?.name == "The Example House")
     }
 
-    @Test(arguments: [(401, ParentModel.WebHandoff.notSignedIn), (403, .notSignedIn), (404, .unsupported), (405, .unsupported), (500, .failed)])
+    @Test(arguments: [(401, ParentModel.WebHandoff.notSignedIn), (403, .notSignedIn), (404, .failed), (500, .failed)])
     func failuresStayQuiet(status: Int, expected: ParentModel.WebHandoff) async {
         let model = model()
         let result = await model.enableFromWebSession(deviceName: "Phone") { _ in (status, Data(#"{"error":"Unauthorized."}"#.utf8)) }
@@ -350,7 +328,7 @@ struct WebHandoffTests {
 
     @Test func skipsWhenAlreadyOn() async {
         let model = model()
-        _ = await model.signIn(server: "https://opencozy.example.org", email: "parent@example.org", password: "correct horse", deviceName: "Phone")
+        model.stores.token = "ocp_test"
         var called = false
         let result = await model.enableFromWebSession(deviceName: "Phone") { _ in called = true; return (201, Self.minted) }
         #expect(result == .skipped)
@@ -358,7 +336,7 @@ struct WebHandoffTests {
         #expect(model.store.token == "ocp_test")
     }
 
-    @Test func stopNotificationsKeepsThemOffUntilManualSignIn() async {
+    @Test func stopNotificationsKeepsThemOffUntilTurnedOnHere() async {
         let model = model()
         _ = await model.enableFromWebSession(deviceName: "Phone") { _ in (201, Self.minted) }
         await model.stopNotifications()
@@ -367,9 +345,8 @@ struct WebHandoffTests {
         let again = await model.enableFromWebSession(deviceName: "Phone") { _ in called = true; return (201, Self.minted) }
         #expect(again == .skipped)
         #expect(!called)
-        // Signing in from the bell sheet turns the automatic path back on.
-        _ = await model.signIn(server: "https://opencozy.example.org", email: "parent@example.org", password: "correct horse", deviceName: "Phone")
-        #expect(!model.store.webHandoffOff)
+        model.allowNotifications()
+        #expect(await model.enableFromWebSession(deviceName: "Phone") { _ in (201, Self.minted) } == .enabled)
     }
 
     @Test func noServerNoCall() async {
@@ -442,7 +419,7 @@ struct WebDataGateTests {
 }
 
 struct WebCookiesTests {
-    let url = URL(string: "https://opencozy.example.org/api/phone/sessions/web")!
+    let url = URL(string: "https://opencozy.example.org/api/parent-sessions")!
 
     private func cookie(_ name: String, domain: String = "opencozy.example.org", path: String = "/", secure: Bool = true,
                         expires: Date? = nil) -> HTTPCookie {
@@ -458,13 +435,13 @@ struct WebCookiesTests {
                        cookie("parent-domain", domain: ".example.org")]
         let names = Set(WebCookies.matching(cookies, url: url).map(\.name))
         #expect(names == ["__Secure-better-auth.session_token", "parent-domain"])
-        #expect(WebCookies.matching([cookie("s")], url: URL(string: "http://opencozy.example.org/api/phone/sessions/web")!).isEmpty)
+        #expect(WebCookies.matching([cookie("s")], url: URL(string: "http://opencozy.example.org/api/parent-sessions")!).isEmpty)
     }
 
     @Test func refusesWhenADeviceCookieIsPresent() {
         #expect(WebCookies.parentHeader([cookie("__Secure-better-auth.session_token"), cookie("__Host-opencozy-device")], url: url) == nil)
         #expect(WebCookies.parentHeader([cookie("better-auth.session_token", secure: false), cookie("opencozy-device", secure: false)],
-                                        url: URL(string: "http://localhost:8765/api/phone/sessions/web")!.replacingHost("localhost")) == nil)
+                                        url: URL(string: "http://localhost:8765/api/parent-sessions")!.replacingHost("localhost")) == nil)
         #expect(WebCookies.parentHeader([], url: url) == nil)
         #expect(WebCookies.parentHeader([cookie("__Secure-better-auth.session_token")], url: url)
                 == "__Secure-better-auth.session_token=v-__Secure-better-auth.session_token")
@@ -473,7 +450,7 @@ struct WebCookiesTests {
     @Test func mintRequestIsNativeWithCookieAndOrigin() throws {
         let request = try ParentSessionMint.request(origin: URL(string: "https://opencozy.example.org")!, cookie: "a=b", deviceName: "Example phone")
         #expect(request.httpMethod == "POST")
-        #expect(request.url?.absoluteString == "https://opencozy.example.org/api/phone/sessions/web")
+        #expect(request.url?.absoluteString == "https://opencozy.example.org/api/parent-sessions")
         #expect(request.value(forHTTPHeaderField: "Cookie") == "a=b")
         #expect(request.value(forHTTPHeaderField: "Origin") == "https://opencozy.example.org")
         #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")

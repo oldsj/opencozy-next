@@ -1,8 +1,8 @@
 # Parent phones (design §3 and §8). The iOS parent app signs in through `/signin?for=app`, swaps the
 # one-time code it gets for an `ocp_` bearer session (`POST /phone/sessions`) for 90 days, one per
 # phone. It registers the phone's APNs token on that session to hear about things waiting for a
-# parent. Adults see and sign out phones in Manage. A kid device registers its own APNs token with
-# a signed request.
+# parent. Its web view gets a web session of its own from that phone session (`webSession`). Adults
+# see and sign out phones in Manage. A kid device registers its own APNs token with a signed request.
 signIn:
   post:
     operationId: phoneSignIn
@@ -86,6 +86,49 @@ self:
         $ref: common.yaml#/responses/Unauthorized
       '403':
         $ref: common.yaml#/responses/Forbidden
+      default:
+        $ref: common.yaml#/responses/Error
+webSession:
+  post:
+    operationId: createPhoneWebSession
+    summary: Sign the app's web view in as this phone's adult
+    description: |
+      Google signs nobody in inside an app's web view, so the web view gets its session from the
+      phone's. The app sends this request itself, not the page, and puts the `__Host-session` cookie
+      from `Set-Cookie` in its web view. The cookie is in that header only, never in a body, and the
+      answer has `Cache-Control: no-store`.
+
+      The web session is an adult session like the one from `/signin?next=`, with these differences:
+
+      - **It belongs to the phone session.** It ends when that one does: signed out, removed in
+        Manage, replaced or expired. It never lives longer than it. One per phone: a second call
+        ends the first web session.
+      - **Signing out of it (`POST /auth/logout`) signs the phone out too.** Otherwise the app would
+        sign the web view straight back in.
+      - **Its `signedInAt` is the phone's own**, the time of `POST /phone/sessions`, never the time
+        of this call. So a stolen phone token doesn't pass `x-recent-auth`.
+
+      When the page goes to `/signin?next=<path>`, for a recent sign-in, the app stops that page. It
+      signs in again with `/signin?for=app` in the system's sheet, gets a new phone session, signs the
+      one before out, calls this again and opens `next`. When the page goes to `/login`, the app
+      calls this again and opens `next`; a 401 here means that the phone has to sign in again.
+    tags: [phones]
+    x-actors: [phone]
+    x-body-limit: 64
+    responses:
+      '204':
+        description: The web session's cookie
+        headers:
+          Set-Cookie:
+            $ref: common.yaml#/headers/SetSession
+          Cache-Control:
+            $ref: common.yaml#/headers/NoStore
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '429':
+        $ref: common.yaml#/responses/TooManyRequests
       default:
         $ref: common.yaml#/responses/Error
 phonePush:

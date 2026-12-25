@@ -27,6 +27,7 @@ final class StandInServer: @unchecked Sendable {
         static func error(_ status: Int, _ code: String) -> Answer {
             Answer(status: status, body: #"{"error":{"code":"\#(code)","message":"Said by OpenCozy."}}"#)
         }
+        static func redirect(to url: URL) -> Answer { Answer(status: 302, body: "", headers: ["Location": url.absoluteString]) }
         /// Someone else's page.
         static func page(_ status: Int) -> Answer {
             Answer(status: status, body: "<!DOCTYPE html><title>Error</title>", headers: ["Content-Type": "text/html"])
@@ -94,6 +95,11 @@ final class StandInProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         let response = HTTPURLResponse(url: url, statusCode: answer.status, httpVersion: "HTTP/1.1", headerFields: answer.headers)!
+        if let next = answer.headers["Location"].flatMap(URL.init(string:)) {
+            var follow = request
+            follow.url = next
+            client?.urlProtocol(self, wasRedirectedTo: follow, redirectResponse: response)
+        }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(answer.body.utf8))
         client?.urlProtocolDidFinishLoading(self)

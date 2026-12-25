@@ -87,7 +87,7 @@ struct ResolvedPushTests {
         let unique = UUID().uuidString
         let store = ParentStore(keychain: Keychain(service: "org.opencozy.tests.\(unique)"), defaultsSuite: "org.opencozy.tests.\(unique)")
         let model = ParentModel(store: store, makeAPI: { _, t in FakeParentAPI(server: server, token: t) }, notifier: log.notifier)
-        _ = await model.signIn(server: "https://opencozy.example.org", email: "parent@example.org", password: "correct horse", deviceName: "Test phone")
+        _ = await model.signIn(at: URL(string: "https://opencozy.example.org")!, sheet: FakeParentAPI.sheet)
         return (model, server)
     }
 
@@ -147,7 +147,7 @@ struct ResolvedPushTests {
         #expect(outcome == .failed)
         #expect(log.removed.isEmpty)
         #expect(log.posted.map(\.title) == [ParentModel.notSentTitle])
-        #expect(log.posted.first?.body == ParentModel.unreachableMessage)
+        #expect(log.posted.first?.body == ServerSide.new.unreachableMessage)
     }
 }
 

@@ -1948,8 +1948,8 @@ pub struct ListRedemptionsQuery {
 pub struct Me {
     pub adult: MeAdult,
     pub household: Household,
-    /// When the adult last came through `/signin` in this session (for a phone, when it signed
-    /// in). Operations with `x-recent-auth` need it to be at most 10 minutes ago.
+    /// When the adult last came through `/signin` in this session (for a phone and its web view,
+    /// when the phone signed in). Operations with `x-recent-auth` need it to be at most 10 minutes ago.
     #[serde(rename = "signedInAt")]
     pub signed_in_at: Timestamp,
 }
