@@ -160,8 +160,9 @@ had there, and all of it is kept or nothing (`household/import.rs`).
 1. Make the family, its children with their old IDs: from `family.json`, out of an earlier backup. Something nearly always
    waits in that one, so the tool needs `--leave-waiting` there. That is fine, because only this file of it is used.
    Parents sign in, and walls and devices are paired. Nothing else works yet, because it hasn't started.
-2. Stop the app from before, at a moment when nothing waits for a parent and no time runs. Then make a backup of it, and
-   [the files](#the-backup-from-before) from that. Never start it again while this one says "started".
+2. In the app from before, parents answer what waits for them, and give each one-time chore that isn't done yet a date
+   after this day. Stop it when no time runs. Then make a backup of it, and [the files](#the-backup-from-before) from
+   that, and go on the same day. Never start it again while this one says "started".
 3. `<object> "BackUp"`. This one is the way to a second try: it has the family without the data.
 4. `<object> try-import @/somewhere/private/move.jsonl` says how it would go, and keeps nothing. Then the same with `import`.
 5. `<object> {"Started": true}`.
@@ -191,9 +192,16 @@ $ cd cloud && node operator/old.mjs /somewhere/private/backup.sql "2026-03-09 20
 ```
 
 - The backup is what `pg_dump` writes as plain text. From another format: `pg_restore -f backup.sql backup.dump`.
-- The time is when it was made. By that it knows what still ran.
+- The time is when it was made. By that it knows what still ran, so with a wrong one it can miss iPad time that a child
+  still had. It refuses one that is later than now, or earlier than the newest thing in the backup. It shows both, and
+  when the last iPad time ends: check them.
 - What waits for a parent, and time that runs, doesn't come along. It counts those first and writes nothing. It is better
   to settle them in the old app and make a new backup. `--leave-waiting` goes on without them.
+- One-time chores for the day of the move or earlier that aren't paid are among those. In the old app they stay on the
+  wall until somebody does them. Here a chore is for its one day, and nothing before the first day counts. So give them a
+  later date in the old app, or go on and do it here: `report.txt` names them. "Chores" has those of the last 14 days,
+  and an older one has to be added again.
+- What else stays behind has a line with its count, such as who watched a TV when. None of that holds points or time.
 - The new folder gets `family.json`, `move.jsonl` and `report.txt`, which only you can read. In the report is what every
   child has, to compare with the old app, and which TV gets which number, for the house. The screen shows only counts.
 - It stops at a table or a column that it doesn't know, or when the old app's tables are at another step.
