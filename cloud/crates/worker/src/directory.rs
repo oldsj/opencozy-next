@@ -67,8 +67,12 @@ pub enum Call {
         door: String,
         lasts: i64,
     },
-    /// Doors that a household opened or closed. Sending them again changes nothing.
-    Doors { household: Uuid, doors: Vec<Door> },
+    /// Doors that a household opened or closed, if this object still has it. Sending them again changes nothing.
+    Doors {
+        household: Uuid,
+        store: String,
+        doors: Vec<Door>,
+    },
     /// A wall screen waits behind this door for a parent to enter the code.
     Wait {
         door: String,
@@ -87,7 +91,7 @@ pub enum Call {
         store: String,
         doors: Vec<String>,
     },
-    /// A new household, with no doors yet.
+    /// A new household, with no doors yet: `Made`. Asked again before it has any, it keeps its first ID.
     Make {
         household: Uuid,
         store: String,
@@ -114,6 +118,9 @@ pub enum Reply {
     Home(Home),
     /// It is another household's.
     Taken,
+    /// Another object has this household now.
+    Moved,
+    Made(Uuid),
     Homes(Vec<serde_json::Value>),
     Done,
 }
@@ -207,14 +214,18 @@ impl Directory {
                 )?;
                 Ok(ours.map_or(Reply::Taken, |_| Reply::Done))
             }
-            Call::Doors { household, doors } => {
-                self.store
-                    .together(|| self.change_doors(household, &doors))?;
+            Call::Doors {
+                household,
+                store,
+                doors,
+            } => {
+                let work = || self.change_doors(household, &store, &doors);
+                let reply = self.store.together(work)?;
                 self.store.run(
                     "DELETE FROM door WHERE until < ?1->>'now'",
                     json!({"now": now}),
                 )?;
-                Ok(Reply::Done)
+                Ok(reply)
             }
             Call::Wait {
                 door,
@@ -267,11 +278,14 @@ impl Directory {
                 store,
                 started,
             } => {
-                self.store.run(
-                    "INSERT INTO household (id, store, started) VALUES (?1->>'id', ?1->>'store', ?1->>'started')",
+                let id = self.store.one(
+                    "INSERT INTO household (id, store, started) VALUES (?1->>'id', ?1->>'store', ?1->>'started')
+                     ON CONFLICT (store) DO UPDATE SET store = excluded.store
+                     WHERE started = 0 AND NOT EXISTS (SELECT 1 FROM door WHERE door.household = household.id)
+                     RETURNING json_quote(id) AS json",
                     json!({"id": household, "store": store, "started": i64::from(started)}),
                 )?;
-                Ok(Reply::Done)
+                Ok(id.map_or(Reply::Taken, Reply::Made))
             }
             Call::Started { household, started } => {
                 self.store.run(
@@ -288,12 +302,16 @@ impl Directory {
         }
     }
 
-    fn change_doors(&self, household: Uuid, doors: &[Door]) -> Result<(), Fault> {
-        let last: Option<i64> = self.store.one(
-            "SELECT CAST(doors AS TEXT) AS json FROM household WHERE id = ?1->>'household'",
+    fn change_doors(&self, household: Uuid, store: &str, doors: &[Door]) -> Result<Reply, Fault> {
+        let known: Option<(String, i64)> = self.store.one(
+            "SELECT json_array(store, doors) AS json FROM household WHERE id = ?1->>'household'",
             json!({"household": household}),
         )?;
-        let last = must(last)?;
+        let (home, last) = must(known)?;
+        // The numbers of an object that was given up as lost would hide the changes of the one that has it now.
+        if home != store {
+            return Ok(Reply::Moved);
+        }
         for door in doors.iter().filter(|door| door.number > last) {
             let sql = if door.open {
                 // An address is a parent in one household only. The first keeps it.
@@ -317,7 +335,7 @@ impl Directory {
                 json!({"household": household, "number": door.number}),
             )?;
         }
-        Ok(())
+        Ok(Reply::Done)
     }
 
     fn find(&self, door: &str, now: i64) -> Result<Reply, Fault> {

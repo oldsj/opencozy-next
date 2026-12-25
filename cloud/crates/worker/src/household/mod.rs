@@ -394,7 +394,7 @@ impl Household {
             api::find(&asked.method, &asked.path)
         {
             let (operation, parameters, _) = self.admit(asked, &self.now()?)?;
-            adults::claim(self, &wanted(asked, operation, &parameters)?).await?;
+            adults::claim_for(self, &wanted(asked, operation, &parameters)?).await?;
         }
         // From here to the end of `decide` nothing waits, so nothing else happens in this household
         // between the check and the change. Whoever was in before `claim` can be out by now.

@@ -91,10 +91,12 @@ pub async fn run_due(household: &Household) -> Result<(), Fault> {
     if restore::stopped(household).await? {
         return Ok(());
     }
+    let _ = backup::overdue(household); // it has logged why, and the jobs don't wait for it
     for _ in 0..AT_ONCE {
         let Some((job, again)) = take(household)? else {
             break;
         };
+        household.storage().sync().await?; // or a crash would undo that it was put off
         if run(household, job.kind, &job.key).await.is_ok() {
             let _ = household.store.run(
                 // Unless it has put itself off in the meantime.
