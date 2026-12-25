@@ -9,7 +9,9 @@
 //!
 //! The house turns the TVs on, so a child's time needs it to be in touch. It can't start while the
 //! house is silent. If the house goes silent later, the session ends when its last answer has run out
-//! and the TV is closed at the latest, and the rest of the time stays banked.
+//! and the TV is closed at the latest, and the rest of the time stays banked. A session that someone
+//! ends costs what was used until then, though the house may keep the TV on until its last answer
+//! runs out.
 //!
 //! A session's end is worked out from what is stored, so reading never writes. Changes start with
 //! `settle`, which ends what is over at the moment it ended, however late that is.
@@ -25,7 +27,8 @@ use crate::{Asked, HOUSE_SECONDS, Moment, Now, REMIND_AFTER, Refusal};
 pub const PARENTS_MAX: i64 = 4 * 60 * 60;
 
 /// How long before a session ends the house takes the TV off the network. Streaming apps play on
-/// from what they have loaded for about this long.
+/// from what they have loaded for about this long. A child with no more than this can't start: the TV
+/// would stay off while they pay.
 pub const EARLY_CUT: i64 = 60;
 
 /// After how long without a question the house counts as out of touch. It asks every few seconds, so
@@ -293,7 +296,7 @@ impl Tvs {
                 .iter()
                 .find(|v| v.child == child)
                 .ok_or(Refusal::NotFound)?;
-            if viewer.bank.left() == 0 {
+            if viewer.bank.left() <= EARLY_CUT {
                 return Err(Refusal::NoTvTime);
             }
             hours_end = match viewer.hours.map(|hours| hours.status(now)) {
@@ -301,6 +304,9 @@ impl Tvs {
                     return Err(Refusal::OutsideHours {
                         opens: now.when(opens),
                     });
+                }
+                Some(HoursNow::Open { closes }) if closes - now.at <= EARLY_CUT => {
+                    return Err(Refusal::NoTvTime);
                 }
                 Some(HoursNow::Open { closes }) => Some(closes),
                 None => None,

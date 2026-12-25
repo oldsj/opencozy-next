@@ -287,7 +287,7 @@ function tvList(which = tvs): S['TvList'] {
     tvs: which.map(tvState),
     children: live().map((k) => {
       const hours = hoursNow(k) ?? null;
-      const canWatch = tvLeft(k) > 0 && (hours?.open ?? true);
+      const canWatch = tvLeft(k) > 60 && (hours?.open ?? true);
       return { childId: k.id, name: k.name, color: k.color, tvSecondsRemaining: tvLeft(k), watchingTvId: watchingOf(k)?.id ?? null, hours, canWatch, canStartOwn: canWatch && !watchingOf(k) };
     }),
   };
@@ -799,6 +799,6 @@ on('post', '/children/{childId}/tv/credits/{creditId}/forfeit', ({ path }) => {
 });
 on('post', '/children/{childId}/tv/watch', ({ path, body }) => {
   const k = kidOf(path.childId);
-  if (tvLeft(k) <= 0 || watchingOf(k)) return refuse(409, 'no_tv_time', 'No TV time left to use.');
+  if (tvLeft(k) <= 60 || watchingOf(k)) return refuse(409, 'no_tv_time', 'Not enough TV time left. It takes more than a minute to start.');
   return ok(watch(tvOf(body.tvId), k));
 });

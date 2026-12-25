@@ -21,7 +21,9 @@ use rules::day::{
 use rules::ipad::{Choice, End, Ended, Ipad, TimeRequest, Unlock};
 use rules::points::{Entry, Kind, Points};
 use rules::rewards::{self, Redemption, Reward, Screen, ScreenTime, redeem};
-use rules::tv::{HOUSE_SILENT_AFTER, OpenFor, Power, Session, Tv, Tvs, Viewer, Watcher, Why};
+use rules::tv::{
+    EARLY_CUT, HOUSE_SILENT_AFTER, OpenFor, Power, Session, Tv, Tvs, Viewer, Watcher, Why,
+};
 use rules::{By, HOUSE_SECONDS, Moment, Now, Refusal};
 use uuid::Uuid;
 
@@ -849,4 +851,21 @@ fn a_question_as_the_last_answer_runs_out_is_too_late() {
     };
     assert_eq!(ended.why, Why::HouseSilent);
     assert_eq!(ended.session.charged, HOUSE_SECONDS);
+}
+
+/// The house keeps the last minute back, so with less the TV would stay off while the child pays.
+#[test]
+fn a_minute_of_tv_time_is_too_little_to_start() {
+    let family = Family::new(Moment(1_793_400_000), "America/New_York");
+    let start = |seconds| {
+        let mut tvs = family.tvs.clone();
+        let viewer = &mut tvs.viewers[0];
+        viewer.bank = Bank::default();
+        viewer.bank.add(id(1, 1), None, seconds).unwrap();
+        let (tv, child) = (tvs.tvs[0].id, viewer.child);
+        tvs.start(tv, Watcher::Child(child), id(1, 2), &family.now)?;
+        Ok(tvs.house_answer(&family.now).len())
+    };
+    assert_eq!(start(EARLY_CUT), Err(Refusal::NoTvTime));
+    assert_eq!(start(EARLY_CUT + 1), Ok(1));
 }
