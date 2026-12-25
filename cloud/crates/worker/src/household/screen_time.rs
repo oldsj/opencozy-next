@@ -11,7 +11,7 @@ use super::{
     live::Topic,
     not_ready, people,
     push::{self, What},
-    wakes,
+    wakes, web_filter,
     work::{Change, Look, timestamp},
 };
 use crate::{
@@ -95,7 +95,8 @@ pub const STEPS: &[&str] = &["
 pub fn read(look: &Look, _: &Caller, wanted: ScreentimeRead) -> Result<Answer, Fault> {
     match wanted {
         ScreentimeRead::GetScreenTime { child_id } => ok(&shown(look, child_id)?),
-        ScreentimeRead::GetGamesAllowances | ScreentimeRead::GetWebFilter => not_ready(),
+        ScreentimeRead::GetWebFilter => ok(&web_filter::lists(look)?),
+        ScreentimeRead::GetGamesAllowances => not_ready(),
     }
 }
 
@@ -171,7 +172,7 @@ pub fn change(change: &Change, caller: &Caller, wanted: ScreentimeChange) -> Res
             locked(change, Some(caller), child)?;
             nothing()
         }
-        ScreentimeChange::SetWebFilter { .. } => not_ready(),
+        ScreentimeChange::SetWebFilter { body } => web_filter::set(change, &body),
     }
 }
 

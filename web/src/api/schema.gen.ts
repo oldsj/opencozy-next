@@ -1229,11 +1229,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The household's blocked websites */
+        /**
+         * The household's blocked websites
+         * @description For the parents who write them, and for the house, which blocks them on its network.
+         */
         get: operations["getWebFilter"];
         /**
          * Replace the household's blocked websites
-         * @description Names are tidied (spaces, capitals, a trailing dot and repeats go) and sorted. 422 `invalid_domain` for anything that isn't a website name like example.com, `too_many_domains` past 500 on a list, `on_both_lists` for a name on both. iPads apply them at their next sync; the router at its next ask.
+         * @description Names are tidied (spaces, capitals, a trailing dot and repeats go) and sorted. 422 `invalid_domain` for anything that isn't a website name like example.com, `on_both_lists` for a name on both. iPads apply them at their next sync; the house at its next question.
          */
         put: operations["setWebFilter"];
         post?: never;
@@ -1251,8 +1254,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The router's games gate
-         * @description Which of the credential's children have iPad time running now, and for how many more seconds: at most 300, so a router that loses the server blocks games again within five minutes. Children with none are left out. Nothing is spent here.
+         * Whose games the house may let through now
+         * @description Which of the credential's children have iPad time running now, and for how many more seconds: at most 300, so a house that loses the server blocks games again within five minutes. Children with none are left out. Nothing is spent here.
          */
         get: operations["getGamesAllowances"];
         put?: never;

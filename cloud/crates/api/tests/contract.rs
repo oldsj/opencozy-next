@@ -244,7 +244,10 @@ fn a_house_key_can_do_nothing_else() {
             &[Operation::TvAllowances, Operation::ReportTvAttempts],
         ),
         ("tv:report", &[Operation::ReportTvPower]),
-        ("games:gate", &[Operation::GetGamesAllowances]),
+        (
+            "games:gate",
+            &[Operation::GetGamesAllowances, Operation::GetWebFilter],
+        ),
         ("home:report", &[Operation::ReportHomeTiles]),
         ("calendar:report", &[Operation::ReplaceHouseEvents]),
     ];
