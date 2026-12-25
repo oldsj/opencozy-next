@@ -140,7 +140,10 @@ impl<'a> Change<'a> {
 
     /// Tells the open screens to fetch this again, once the change is stored.
     pub fn tell(&self, topic: Topic, child: Option<Uuid>) {
-        self.effects.borrow_mut().told.push((topic, child));
+        let mut effects = self.effects.borrow_mut();
+        if !effects.told.contains(&(topic, child)) {
+            effects.told.push((topic, child));
+        }
     }
 
     /// This credential opens nothing any more, so its live updates end too.

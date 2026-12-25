@@ -65,10 +65,12 @@ example. The shared files get one line each, in alphabetical order.
    by a parent's answer, say `Answered`. `local/outside/apple.mjs` stands in for Apple in tests and keeps what was sent.
 8. **Export.** A parent can download everything: a list in `export.rs` with your columns, or a line in
    `test/export.test.mjs` with the reason why one stays out.
-9. **Tests.** A file in `local/things/` that makes one of each of your things and says what a good request looks like.
+9. **Import.** If families had the same in the app from before, it comes along: [What an area adds](#what-an-area-adds).
+   Otherwise your tables go into the list in `test/import.test.mjs`, with the reason.
+10. **Tests.** A file in `local/things/` that makes one of each of your things and says what a good request looks like.
    With it `test/access.test.mjs` asks each of your operations as everybody, from both families. Then
    `test/<area>.test.mjs` for what must hold: money, points, safety, time. `home.pass(seconds)` moves a family's clock.
-10. **`make dev`.** What each made-up family should have to look at goes into `dev` in the same file in `local/things/`. A
+11. **`make dev`.** What each made-up family should have to look at goes into `dev` in the same file in `local/things/`. A
    service that the Worker asks outside is played by a file in `local/outside/`, with its `address` and `answer(request)`;
    nothing else is reached, from the tests either. Both folders are read whole, so there is no list to add to.
 
@@ -116,17 +118,76 @@ It needs `npx wrangler login`, or `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TO
 | --- | --- |
 | `families`, `backups` | What there is, and in which object. No names |
 | `new {"Make": …}` | A new family, not started. It has a `name`, a `zone` (`America/New_York`), `parents` (each a `name` and an `email`) and `children` (each a `name`, and if they had one in the app from before, that `id`; also a `color`) |
+| `<object> try-import @…`, `<object> import @…` | [The import](#the-import) |
 | `<object> {"Started": true}` | Its apps use this server from now on. With `false` they go back to the one from before; the Worker takes up to a minute to notice, so start that one after it |
 | `<object> "Who"` | Which family is in it, and from which backup |
 | `<object> "BackUp"`, `new {"Restore": …}`, `<object> {"TakeOver": …}`, `<object> "OpenDoors"` | [Backups](#backups) |
 
 - `@` and a path instead of the question reads it from a file. Real names belong there, and the file outside of every Git
   repository; the script refuses it otherwise.
-- `Restore`, `TakeOver` and `{"Started": false}` say which family and which backup they are about, and want the family's
-  ID on the next line.
+- `import`, `Restore`, `TakeOver` and `{"Started": false}` say which family and which backup they are about, and want the
+  family's ID on the next line.
 - When the lines come from a file or a program, the first refusal ends it.
 - Later parents are added in the app (`household/adults.rs`). Access has a list of addresses of its own, so theirs goes in
   there too.
+
+## The import
+
+For a family that had the app from before. [The operator](#the-operator) fills their household with a file of what they
+had there, and all of it is kept or nothing (`household/import.rs`).
+
+1. Make the family, its children with their old IDs. Parents sign in, and walls and devices are paired. Nothing else
+   works yet, because it hasn't started.
+2. Stop the app from before, at a moment when nothing waits for a parent and no time runs. Make the file from a backup
+   of it that is newer than that. Never start it again while this one says "started".
+3. `<object> "BackUp"`. This one is the way to a second try: it has the family without the data.
+4. `<object> try-import @/somewhere/private/move.jsonl` says how it would go, and keeps nothing. Then the same with `import`.
+5. `<object> {"Started": true}`.
+
+It answers how many lines of each kind it took, and `match`: every child has the points, the iPad seconds and the TV
+seconds of the file's last line. If not, it says `no match` and for how many children. A line that it refuses it calls
+by its number. It never says what is in it.
+
+The next day is then the household's first. Nothing dated earlier can be ticked, approved or paid here, late or not,
+because it may have been paid there. A parent can still take back what was. What a learning app sends has no date, only
+an ID, and the IDs that were paid come along. So one that is sent again isn't paid again, and a new one counts at once.
+
+### The file
+
+JSON, one object per line, `{"<kind>": {…}}`, at most 16 MB: that is some 25,000 finished chores. A line comes after
+those that it names. A kind or a field that isn't here is refused, so nothing gets lost without a word. Times are UTC
+(`2026-03-09T12:00:00Z`) and never later than now, days are `2026-03-09`, IDs are the old ones, and what there isn't is
+`null`. `archived` is a time, but for rules and recipes just `true` or `false`.
+
+| Kind | |
+| --- | --- |
+| `move` | The first line: `format`, which is 1 |
+| `parent` | `id`, any text, and `email`. In `by` below the `id` says who decided. If no parent here has the address, `by` stays empty, and the answer counts those |
+| `lockMessage` | What a locked iPad says: just the text |
+| `blockedSites` | `gamePortals`, always blocked, and `games`, blocked while no iPad time runs: the names, as in the contract |
+| `child` | `id`, `created`, `archived`. The child has to be in the household |
+| `hours` | `child`, `schoolNights` and `weekends`, each `["15:00", "19:00"]` |
+| `reward` | `id`, `title`, `cost`, `target` (`ipad` or `tv`) and `minutes` for screen time, `created`, `archived`, `version` |
+| `redemption` | `id`, `reward`, `child`, `title`, `cost`, `target`, `minutes`, `at`, `fulfilled`, `cancelled`, `version`. One of the two times has to be there: what still waits doesn't come along |
+| `task` | `id`, `kind` (`chore` or `routine`), `child`, `title`, `points`, `days` (Sunday 1, Monday 2, Tuesday 4, up to Saturday 64, added together) or 0 and a `date`, `steps` (`id`, `title`), `created`, `archived`, `version` |
+| `day` | A task on one day: `task`, `day`, `child`, `points`, `ticked` (steps), `reason` if it was sent back, and `finishes`: `id`, `title`, `points`, `at`, `approved`, `decided`, `by`. A `finish` that was approved has the ID of its points |
+| `entry` | A change of points, oldest first: `id`, `child`, `kind` (`award`, `reversal`, `spend`, `refund`), `points` (below 0 for a reversal and a spend), `for` (`{"day": {"task": …, "day": …}}`, `{"redemption": …}` or `{"learningAward": …}`), `title`, `by`, `at`. Each has to be what `rules::points` would make of it |
+| `awardRule` | What an activity in a learning app is worth, also an archived one: `id`, `activity`, `points`, `dailyLimit`, `archived`, `version` |
+| `learningLink` | `child`, `provider`, `account`, `at` |
+| `learningAward` | What was paid for something done there, also if it was taken back: `id`, `event` (the app's ID for it, a UUID), `child`, `rule`, `ruleVersion`, `points`, `day`, `provider`, `account`, `activity` |
+| `time` | Banked time: `child`, `screen` (`ipad` or `tv`), `seconds`. It arrives as a gift from nobody |
+| `recipe` | `id`, `title`, `servings`, `ingredients`, `steps`, `archived`, `version` |
+| `meal` | `id`, `date`, `slot`, `recipe`, `version` |
+| `tv` | `id`, `number` (the house calls it `tv-` and this: from 1, in the order they were made), `name`, `room`, `hours` when it is simply online, as in the contract, `created` |
+| `view` | `id`, `name`, `cards` as in the contract, `version` |
+| `totals` | The last line, a list with every child of the household once: `child`, `points`, `ipad`, `tv` |
+
+### What an area adds
+
+A kind of line in `Line` and what `Import::line` does with it, your tables in `FILLED`, and a row above. Points only
+through `points::bring`, time only through `bank::changed`. `test/import.test.mjs` asks about every table that is neither
+filled nor in its list. Points for something else need another `Source`, and a check in `nothing_is_loose`. A refusal's
+words can't quote what is in the file.
 
 ## Backups
 
@@ -175,5 +236,4 @@ Nobody finds their family without it, and it isn't in the backups. All it knows 
 
 ## What isn't here yet
 
-- The import. A household that hasn't started answers 409 `not_started` to all but `/started` and what is in
-  `BEFORE_THE_START` (`front.rs`), so the import has to go in there.
+- What reads a backup of the app from before and writes the file for [the import](#the-import).

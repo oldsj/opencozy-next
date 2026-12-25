@@ -49,7 +49,7 @@ pub async fn stopped(household: &Household) -> Result<bool, Fault> {
     Ok(true)
 }
 
-async fn home(household: &Household, family: Uuid) -> Result<Option<Home>, Fault> {
+pub async fn home(household: &Household, family: Uuid) -> Result<Option<Home>, Fault> {
     let call = directory::Call::Home(family);
     match objects::directory(&household.env, &call).await? {
         directory::Reply::Home(home) => Ok(Some(home)),

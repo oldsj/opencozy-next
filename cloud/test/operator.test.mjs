@@ -42,11 +42,12 @@ async function session(questions, settings = {}) {
   return { said, error };
 }
 
-const file = (family) => {
-  const path = join(mkdtempSync(join(tmpdir(), "opencozy-family-")), "family.json");
-  writeFileSync(path, JSON.stringify({ Make: family }, null, 2));
+const outside = (text) => {
+  const path = join(mkdtempSync(join(tmpdir(), "opencozy-family-")), "file");
+  writeFileSync(path, text);
   return `@${path}`;
 };
+const file = (family) => outside(JSON.stringify({ Make: family }, null, 2));
 const robin = crypto.randomUUID();
 const maple = { name: "Maple House", zone: "America/New_York", parents: [{ name: "Olive", email: "Olive@Example.test" }], children: [{ id: robin, name: "Robin" }, { name: "Wren", color: "lilac" }] };
 
@@ -59,6 +60,13 @@ test("the operator makes a family, starts it, and moves it to another object", a
     const object = where.split(" ").at(-1);
     const { household, parents, children } = JSON.parse(made.slice(4));
     assert.deepEqual([parents.length, children[0], children.length], [1, robin, 2]);
+
+    const totals = children.map((child) => ({ child, points: 0, ipad: 0, tv: child === robin ? 90 : 0 }));
+    const lines = [{ move: { format: 1 } }, { time: { child: robin, screen: "tv", seconds: 90 } }, { totals }];
+    const moves = outside(lines.map((line) => `${JSON.stringify(line)}\n`).join(""));
+    assert.match((await ask(`${object} try-import ${moves}`))[0], /^200 .*"kept":false.*"match":true/);
+    assert.match((await ask(`${object} import ${moves}`))[0], /gets what is in the file, once/);
+    assert.match((await ask(household))[0], /^200 .*"kept":true.*"match":true/);
 
     const enters = async () => (await world.signIn(token("olive@example.test"))).headers.get("Set-Cookie").split(";")[0];
     const get = (path, Cookie) => world.send("GET", `/api${path}`, { headers: { Cookie } });

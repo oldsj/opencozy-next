@@ -26,8 +26,8 @@ export async function operate({ lines, say, deploy, remove, goOn = false, minute
   await remove({ leftOver: true });
   try {
     const send = await deploy({ KEY_HASH: createHash("sha256").update(key).digest("hex"), UNTIL: Date.now() + minutes * 60_000 });
-    const ask = async (path, call) => {
-      const answer = await send(path, { ...(call !== undefined && { method: "POST", body: JSON.stringify(call) }), headers: { Authorization: key } });
+    const ask = async (path, body) => {
+      const answer = await send(path, { ...(body !== undefined && { method: "POST", body }), headers: { Authorization: key } });
       if (!answer.ok) throw new Error(`it answered ${answer.status}`);
       return answer.json();
     };
@@ -57,15 +57,19 @@ async function question(line, { ask, next, say }) {
   }
   const [, where, what] = /^(\S+)\s+(.+)$/.exec(line) ?? [];
   if (!what) throw new Error('write "families", "backups", or an object and what to ask it.');
-  const call = what.startsWith("@") ? await privately(what.slice(1)) : read(what);
+  const [, trying, file] = /^(try-)?import\s+@(.+)$/.exec(what) ?? [];
+  const from = file ?? (what.startsWith("@") ? what.slice(1) : undefined);
+  const body = from === undefined ? what : await privately(from);
+  const call = file === undefined ? read(body) : { Import: !trying };
   const object = where === "new" ? randomUUID() : where;
   if (where === "new") say(`The new object is ${object}`);
-  const warning = await undoable(call, () => ask(`/ask/${object}`, "Who"));
+  const warning = await undoable(call, () => ask(`/ask/${object}`, '"Who"'));
   if (warning) {
     say(`${warning.says} Type the family's ID to go on.`);
     if ((await next()) !== warning.family) throw new Error("that isn't its ID. Nothing was changed.");
   }
-  const { status, json } = await ask(`/ask/${object}`, call);
+  const path = file === undefined ? `/ask/${object}` : `/import/${object}/${trying ? "try" : "keep"}`;
+  const { status, json } = await ask(path, body);
   say(`${status}${json ? ` ${json}` : ""}`);
   return status < 300;
 }
@@ -74,11 +78,12 @@ async function question(line, { ask, next, say }) {
 async function undoable(call, who) {
   const when = (backup) => new Date(backup.split("/")[1]).toLocaleString("en-US", { dateStyle: "full", timeStyle: "long" });
   if (call.Restore) return { family: call.Restore.split("/")[0], says: `This brings back family ${call.Restore.split("/")[0]} as it was on ${when(call.Restore)}.` };
-  if (!call.TakeOver && call.Started !== false) return undefined;
+  if (!call.TakeOver && !call.Import && call.Started !== false) return undefined;
   const { status, json } = await who();
   if (status !== 200) throw new Error("there is no family in that object.");
   const { household: family, backup } = JSON.parse(json);
   const from = backup ? `which was filled with the backup from ${when(backup)}` : "which was never filled with a backup";
+  if (call.Import) return { family, says: `Family ${family} gets what is in the file, once. It is in this object, ${from}.` };
   if (!call.TakeOver) return { family, says: `Family ${family} goes back to the app from before. What it did here stays in this object, ${from}.` };
   return { family, says: `Family ${family} is in this object from now on, ${from}. What came later elsewhere is lost.` };
 }
@@ -97,7 +102,7 @@ async function privately(path) {
   let git = !relative(await realpath(here("../..")), file).startsWith("..");
   for (let folder = dirname(file); !git && folder !== dirname(folder); folder = dirname(folder)) git = existsSync(join(folder, ".git"));
   if (git) throw new Error("that file is in a Git repository. Put it somewhere else.");
-  return read(await readFile(file, "utf8"));
+  return readFile(file, "utf8");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
