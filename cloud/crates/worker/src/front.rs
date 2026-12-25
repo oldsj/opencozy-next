@@ -6,7 +6,7 @@ use crate::{
     door::{self, Shown},
     fault::{Fault, not_found, refuse, refused},
     household::{self, Asked, NOT_READY, not_ready, sign_in_first},
-    objects, pairing,
+    limit, objects, pairing,
     runtime::{hash, now_ms, read},
     signin::session_cookie,
 };
@@ -231,6 +231,7 @@ impl Public<'_> {
                 nothing()
             }
             Wanted::PhonesChange(PhonesChange::PhoneSignIn { body }) => {
+                limit::tries(request, env).await?;
                 let code = door::of_code(&body.code);
                 let Some(leads) = leads(env, code.clone()).await? else {
                     return Err(household::sessions::bad_code());

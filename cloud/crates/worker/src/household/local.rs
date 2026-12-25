@@ -1,7 +1,8 @@
 //! What tests and `make dev` need and no installation has: made-up families, a clock that can be
 //! moved, and a look into the tables. None of it is in the build that ships; a test makes sure.
 use super::{
-    Household, credentials, credentials::New, displays, jobs, people, sessions, work::Change,
+    Household, adults, credentials, credentials::New, displays, jobs, people, sessions,
+    work::Change,
 };
 use crate::{directory, fault::Fault, objects, store::Store};
 use api::access::Kind;
@@ -39,6 +40,7 @@ pub enum Call {
         name: String,
         public_key: Option<String>,
     },
+    /// Also the only one, which the app refuses.
     RemoveAdult(Uuid),
     /// So many seconds go by.
     Pass(i64),
@@ -77,7 +79,7 @@ impl Household {
                 zone,
                 first_day,
                 started,
-                adults,
+                adults: parents,
                 children,
             } => {
                 let id = uuid::Builder::from_random_bytes(crate::runtime::random()?).into_uuid();
@@ -94,13 +96,12 @@ impl Household {
                 )?;
                 let made = self
                     .once(|change| {
-                        let adult = |(name, email): &(String, String)| {
-                            people::add_adult(change, name, email)
-                        };
+                        let adult =
+                            |(name, email): &(String, String)| adults::add(change, name, email);
                         let child = |name: &String| people::add_child(change, name, None);
                         Ok(Made {
                             household: id,
-                            adults: adults.iter().map(adult).collect::<Result<_, _>>()?,
+                            adults: parents.iter().map(adult).collect::<Result<_, _>>()?,
                             children: children.iter().map(child).collect::<Result<_, _>>()?,
                         })
                     })
@@ -134,8 +135,7 @@ impl Household {
                 Ok(serde_json::to_value(issued)?)
             }
             Call::RemoveAdult(adult) => {
-                self.once(|change: &Change| people::remove_adult(change, adult))
-                    .await?;
+                self.once(|change| adults::remove(change, adult)).await?;
                 Ok(Value::Null)
             }
             Call::Pass(seconds) => {

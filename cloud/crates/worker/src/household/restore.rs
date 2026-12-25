@@ -2,7 +2,7 @@
 //! of it, and from then on the old one refuses everything. The operator asks for this, past the Worker:
 //! no request leads here.
 use super::{
-    AREAS, Household,
+    AREAS, Household, adults,
     backup::{self, FORMAT, Line, PURPOSE},
     credentials, jobs, people,
     work::Change,
@@ -358,7 +358,7 @@ async fn open_doors(household: &Household) -> Result<Answer, Fault> {
 
 fn open_all(change: &Change) -> Result<(), Fault> {
     credentials::open_all(change)?;
-    for (_, address) in people::adults(change)? {
+    for (_, address) in adults::addresses(change)? {
         let door = must(door::of_address(change.env, &address))?;
         credentials::open_door(change, &door, None)?;
     }
@@ -377,17 +377,17 @@ fn still_open(change: &Change, open: &[String], parents: &[Uuid]) -> Result<Vec<
         }
     }
     let mut again = Vec::new();
-    for (id, address) in people::adults(change)? {
+    for (id, address) in adults::addresses(change)? {
         let door = must(door::of_address(change.env, &address))?;
         if open.contains(&door) {
             stay.push(door);
         } else if parents.contains(&id) {
             again.push(door);
         } else {
-            people::remove_adult(change, id)?;
+            adults::remove(change, id)?;
         }
     }
-    if people::adults(change)?.is_empty() {
+    if adults::addresses(change)?.is_empty() {
         return refuse(409, "no_parent", "No parent could come in.");
     }
     // A code that waited that night may have been used since. One line per table that has any.

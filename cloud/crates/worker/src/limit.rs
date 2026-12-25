@@ -6,7 +6,8 @@ use crate::{
 };
 use worker::{Env, Request};
 
-/// For guesses and for asking whether a code was entered. A waiting wall asks 20 times a minute.
+/// For guesses, for signing in, and for asking whether a code was entered. A waiting wall asks 20 times
+/// a minute. Signing in needs no lower number: nobody guesses a token from Access or 32 random bytes.
 pub async fn tries(request: &Request, env: &Env) -> Result<(), Fault> {
     let key = door::network(request, env)?;
     if env.rate_limiter("TRIES")?.limit(key).await?.success {
