@@ -31,6 +31,7 @@ mod today;
 mod tvs;
 mod views;
 mod wakes;
+mod web_filter;
 mod work;
 
 use crate::{
@@ -82,6 +83,7 @@ const AREAS: &[Area] = &[
     ("tiles", tiles::STEPS),
     ("tvs", tvs::STEPS),
     ("views", views::STEPS),
+    ("web_filter", web_filter::STEPS),
 ];
 
 /// Answers a GET. One line per tag of the contract.
@@ -158,8 +160,6 @@ pub const NOT_READY: &[Operation] = &[
     // mcp
     Operation::CallMcp,
     // screentime
-    Operation::GetWebFilter,
-    Operation::SetWebFilter,
     Operation::GetGamesAllowances,
 ];
 
