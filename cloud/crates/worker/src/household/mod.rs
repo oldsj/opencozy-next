@@ -5,6 +5,7 @@ mod bank;
 mod chores;
 mod commands;
 mod credentials;
+pub mod devices;
 pub mod displays;
 mod inbox;
 mod jobs;
@@ -18,6 +19,7 @@ mod push;
 mod restore;
 mod rewards;
 pub mod sessions;
+mod tiles;
 mod today;
 mod views;
 mod work;
@@ -34,7 +36,8 @@ use crate::{
 use api::{
     Found, Invalid, Operation, Parameters,
     access::{Refused, Rule},
-    requests::{DevicesChange, Request as Wanted},
+    requests::Request as Wanted,
+    types::DevicePairRequest,
 };
 use credentials::Caller;
 pub use restore::moved;
@@ -54,6 +57,8 @@ const AREAS: &[Area] = &[
     ("chores", chores::STEPS),
     ("commands", commands::STEPS),
     ("credentials", credentials::STEPS),
+    ("devices", devices::STEPS),
+    ("displays", displays::STEPS),
     ("jobs", jobs::STEPS),
     #[cfg(feature = "local")]
     ("local", local::STEPS),
@@ -62,6 +67,7 @@ const AREAS: &[Area] = &[
     ("push", push::STEPS),
     ("rewards", rewards::STEPS),
     ("sessions", sessions::STEPS),
+    ("tiles", tiles::STEPS),
     ("views", views::STEPS),
 ];
 
@@ -72,6 +78,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
         Wanted::ChildrenRead(wanted) => people::read_children(look, caller, wanted),
         Wanted::ChoresRead(wanted) => chores::read(look, caller, wanted),
         Wanted::CredentialsRead(wanted) => keys::read(look, caller, wanted),
+        Wanted::DevicesRead(wanted) => devices::read(look, caller, wanted),
         Wanted::DisplaysRead(wanted) => displays::read(look, caller, wanted),
         Wanted::HouseholdRead(wanted) => people::read_household(look, caller, wanted),
         Wanted::InboxRead(wanted) => inbox::read(look, caller, wanted),
@@ -79,6 +86,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
         Wanted::PhonesRead(wanted) => sessions::read(look, caller, wanted),
         Wanted::PointsRead(wanted) => points::read(look, caller, wanted),
         Wanted::RewardsRead(wanted) => rewards::read(look, caller, wanted),
+        Wanted::TilesRead(wanted) => tiles::read(look, caller, wanted),
         Wanted::TodayRead(wanted) => today::read(look, caller, wanted),
         Wanted::ViewsRead(wanted) => views::read(look, caller, wanted),
         _ => not_ready(),
@@ -91,18 +99,14 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
         Wanted::ChildrenChange(wanted) => people::change_children(change, caller, wanted),
         Wanted::ChoresChange(wanted) => chores::change(change, caller, wanted),
         Wanted::CredentialsChange(wanted) => keys::change(change, caller, wanted),
-        Wanted::DevicesChange(DevicesChange::RegisterDevicePush { body }) => {
-            push::register(change, caller, &body)
-        }
-        Wanted::DevicesChange(DevicesChange::UnregisterDevicePush) => {
-            push::unregister(change, caller)
-        }
+        Wanted::DevicesChange(wanted) => devices::change(change, caller, wanted),
         Wanted::DisplaysChange(wanted) => displays::change(change, caller, wanted),
         Wanted::HouseholdChange(wanted) => people::change_household(change, caller, wanted),
         Wanted::InboxChange(wanted) => inbox::change(change, caller, wanted),
         Wanted::PhonesChange(wanted) => sessions::change(change, caller, wanted),
         Wanted::PointsChange(wanted) => points::change(change, caller, wanted),
         Wanted::RewardsChange(wanted) => rewards::change(change, caller, wanted),
+        Wanted::TilesChange(wanted) => tiles::change(change, caller, wanted),
         Wanted::TodayChange(wanted) => today::change(change, caller, wanted),
         Wanted::ViewsChange(wanted) => views::change(change, caller, wanted),
         _ => not_ready(),
@@ -128,16 +132,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::FollowGoogleCalendar,
     Operation::AddHouseCalendar,
     Operation::ReplaceHouseEvents,
-    // devices
-    Operation::ListDevices,
-    Operation::CreateDevicePairing,
-    Operation::SetLockMessage,
-    Operation::UpdateDevice,
-    Operation::RevokeDevice,
-    Operation::GetDevice,
-    Operation::PairDevice,
-    Operation::CreateDeviceWebSession,
-    Operation::GetDeviceWebSession,
     // learning
     Operation::ListAwardRules,
     Operation::CreateAwardRule,
@@ -156,8 +150,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::CreateRecipe,
     Operation::GetRecipe,
     Operation::UpdateRecipe,
-    // phones
-    Operation::CreatePhoneWebSession,
     // screentime
     Operation::GetScreenTime,
     Operation::SpendScreenTime,
@@ -171,12 +163,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::GetWebFilter,
     Operation::SetWebFilter,
     Operation::GetGamesAllowances,
-    // tiles
-    Operation::ListHomeTiles,
-    Operation::AllowHomeTile,
-    Operation::UpdateHomeTile,
-    Operation::RemoveHomeTile,
-    Operation::ReportHomeTiles,
     // tvs
     Operation::ListTvs,
     Operation::CreateTv,
@@ -218,6 +204,10 @@ pub enum Call {
         challenge: String,
         name: String,
     },
+    /// A child's new device has an offer to be paired: `Answer`.
+    Pair(DevicePairRequest),
+    /// A device's link to its child's page: the token of that page, or nothing if the link is over.
+    OpenPage(String),
     /// A wall waits behind this door: `Answer` once it is one of the family's.
     Claim(String),
     /// The session behind this door ends: `Answer`.
@@ -241,6 +231,8 @@ pub struct Asked {
     pub shown: Shown,
     /// For `createDisplay`: the door of the wall that shows this code, as the Directory knows it.
     pub wall: Option<String>,
+    /// From a wall's browser: its network, as a keyed hash.
+    pub network: Option<String>,
 }
 
 #[durable_object]
@@ -289,6 +281,13 @@ impl DurableObject for Household {
             } => {
                 let swap = |change: &Change| sessions::swap(change, &code, &challenge, &name);
                 objects::answer(self.once(swap).await)
+            }
+            Call::Pair(wanted) => {
+                let answer = devices::pair(self, &wanted).await;
+                objects::answer(Ok(answer.unwrap_or_else(Answer::from)))
+            }
+            Call::OpenPage(door) => {
+                objects::answer(self.once(|change| devices::open_page(change, &door)).await)
             }
             Call::Claim(door) => {
                 let now = self.now();
@@ -426,7 +425,9 @@ impl Household {
         // Nothing waits between the check and the open socket, or the credential could end unnoticed.
         let now = self.now()?;
         let (_, _, caller) = self.admit(asked, &now)?;
-        live::open(&self.state, &caller, now.at)
+        let socket = live::open(&self.state, &caller, now.at);
+        self.settle().await; // parents may have to hear about the wall's network
+        socket
     }
 
     /// Who asks for what, if they may.
@@ -437,6 +438,7 @@ impl Household {
         let look = Look::new(&self.store, now);
         let caller = credentials::find(&self.store, now, asked)?.ok_or_else(sign_in_first)?;
         allowed(&look, operation.rule(), &parameters, &caller)?;
+        displays::notice_network(self, now, &caller, asked)?;
         Ok((operation, parameters, caller))
     }
 

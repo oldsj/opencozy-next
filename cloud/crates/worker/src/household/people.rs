@@ -13,7 +13,6 @@ use crate::{
     store::Store,
 };
 use api::{
-    access::Kind,
     requests::{AuthRead, ChildrenChange, ChildrenRead, HouseholdChange, HouseholdRead},
     types::{Child, Household, ListChildrenAnswer, Me, MeAdult, ProfileColor},
 };
@@ -143,7 +142,7 @@ pub fn me(look: &Look, adult: Uuid, signed_in: i64) -> Result<Me, Fault> {
     })
 }
 
-fn household(look: &Look) -> Result<Household, Fault> {
+pub fn household(look: &Look) -> Result<Household, Fault> {
     must(look.one(
         "SELECT json_object('id', id, 'name', name, 'timeZone', zone, 'version', version) AS json FROM household",
         json!({}),
@@ -295,7 +294,6 @@ pub fn remove_adult(change: &Change, adult: Uuid) -> Result<(), Fault> {
         "DELETE FROM code WHERE adult = ?1->>'id'",
         json!({"id": adult}),
     )?;
-    let theirs = [Kind::Adult, Kind::Phone, Kind::Assistant];
-    credentials::remove(change, &theirs, &adult.to_string())?;
+    credentials::remove_all_of(change, adult)?;
     Ok(())
 }

@@ -133,8 +133,8 @@ Nobody finds their family without it, and it isn't in the backups. All it knows 
 
 ## What isn't here yet
 
-- Limits on how often somebody may try to sign in, needed before the first deploy. Pairing a wall has one, and so do
-  tokens that the Worker doesn't remember (`limit.rs`).
+- Limits on how often somebody may try to sign in, needed before the first deploy. Pairing has one, and so do tokens that
+  the Worker doesn't remember (`limit.rs`).
 - Adding a household, and parents to it. Only tests do it now (`household/local.rs`, `people::add_adult`).
 - The operator's way in. Making a household, `Operator` (above) and the import are asked straight at an object, which
   only a program that holds the binding can do. Tests do it with `world.object`.
