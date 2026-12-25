@@ -3,4 +3,6 @@
 .env
 *.local
 .DS_Store
+# Wrangler's cache, wherever it is started. It says where the computer is.
+.wrangler/
 coverage.out
