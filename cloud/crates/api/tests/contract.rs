@@ -233,3 +233,38 @@ fn a_query_has_limits_too() {
     assert_eq!(find("GET", "/children/a/b/c"), Found::Nothing);
     assert_eq!(find("PUT", "/children"), Found::OtherMethod);
 }
+
+/// Each key of the house has one permission. Whoever finds one can do what it is for, ask whose it is,
+/// and nothing else.
+#[test]
+fn a_house_key_can_do_nothing_else() {
+    let keys: [(&str, &[Operation]); 5] = [
+        (
+            "tv:gate",
+            &[Operation::TvAllowances, Operation::ReportTvAttempts],
+        ),
+        ("tv:report", &[Operation::ReportTvPower]),
+        ("games:gate", &[Operation::GetGamesAllowances]),
+        ("home:report", &[Operation::ReportHomeTiles]),
+        ("calendar:report", &[Operation::ReplaceHouseEvents]),
+    ];
+    for (scope, own) in keys {
+        for operation in Operation::ALL {
+            let rule = operation.rule();
+            let harmless = [Operation::GetOwnCredential, Operation::GetStarted];
+            let allowed =
+                rule.is_public() || harmless.contains(operation) || own.contains(operation);
+            let expected = if allowed {
+                Ok(())
+            } else {
+                Err(Refused::NotAllowed)
+            };
+            let asked = rule.allows(Some(Caller {
+                kind: Kind::Service,
+                scopes: &[scope.to_owned()],
+                signed_in_recently: true,
+            }));
+            assert_eq!(asked, expected, "{operation:?} with {scope}");
+        }
+    }
+}
