@@ -34,6 +34,9 @@ pub const STEPS: &[&str] = &["
         resting INTEGER NOT NULL DEFAULT 0 CHECK (resting IN (0, 1))
     ) STRICT;
     INSERT INTO backup (one) VALUES (1);
+", "
+    -- The backup that this object was filled from.
+    ALTER TABLE backup ADD COLUMN source TEXT;
 "];
 
 /// What seals a backup, and nothing else.

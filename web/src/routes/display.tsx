@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { AppFrame, Notice, PageHeader, useSurface } from '@app/design';
 
 import { client } from '../api/client';
+import { FamilyZone } from '../offline/clock';
 import { DeviceProvider, useDevice } from '../offline/on-device';
 import { CantReach } from '../offline/notices';
 import { TodayBoard } from './today';
@@ -22,7 +23,7 @@ export function DisplayPage() {
 
 function Display() {
   const { status, who, paired } = useDevice();
-  if (who) return <TodayBoard key={who.household.id} household={who.household} />;
+  if (who) return <FamilyZone value={who.household.timeZone}><TodayBoard key={who.household.id} household={who.household} /></FamilyZone>;
   if (status === 'ended') return <Pairing onPaired={paired} />;
   return status === 'offline' ? <CantReach /> : null;
 }

@@ -6,7 +6,7 @@ import { readdirSync } from "node:fs";
 import { after, test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import * as apple from "../local/outside/apple.mjs";
-import { here, start, token } from "../local/world.mjs";
+import { caller, here, start, token } from "../local/world.mjs";
 
 const world = await start();
 after(() => world.close());
@@ -59,6 +59,7 @@ test("a family comes back as it was, in one place only, and without those who we
     SELECT 'old-' || n, 'chore', '${childId}', 'Bücher ' || n || hex(randomblob(60)), 9007199254740993, 1, '2026-01-01', '[]', 1, 1 FROM n`);
   const device = await home.as("device");
   const page = await home.as("device-web", { device: device.id });
+  const view = caller(world, { kind: "adult", secret: /=([^;]+)/.exec((await lost.post("/phone/web-session")).headers.get("Set-Cookie"))[1] });
   const [door] = await home.rows(`SELECT json_quote(door) AS json FROM credential WHERE id = '${device.id}'`);
   await home.rows(`INSERT INTO code (door, adult, challenge, until) VALUES ('a code that waits', '${home.adults[0]}', '', 9999999999)`);
   const history = await adult.get(`/children/${childId}/history`);
@@ -75,7 +76,7 @@ test("a family comes back as it was, in one place only, and without those who we
   const [old, store] = [home.store, crypto.randomUUID()];
   assert.equal((await operator(store, { Restore: file })).status, 200);
   const there = await tables(store);
-  assert.deepEqual(there.backup, ["[1,1,null,0,1]"], "it rests");
+  assert.deepEqual(there.backup, [JSON.stringify([1, 1, null, 0, 1, file])], "it rests");
   assert.deepEqual({ ...there, backup: before.backup }, before);
   await assert.rejects(world.object("HOUSEHOLD", store, { SignOut: "x" }), /410/);
   assert.equal((await phone.get("/children")).status, 200, "the old one still answers");
@@ -93,11 +94,26 @@ test("a family comes back as it was, in one place only, and without those who we
   const again = await adult.post(`/today/chores/${chore.id}/complete`, {}, { key: command });
   assert.deepEqual([again.headers.get("Idempotent-Replayed"), again.text], ["true", paid.text]);
   assert.deepEqual([(await phone.get("/children")).status, (await display.get("/household")).status], [200, 403]);
-  for (const out of [lost, wall, key, device, page]) assert.equal((await out.get("/children")).status, 401, out.kind);
+  for (const out of [lost, view, wall, key, device, page]) assert.equal((await out.get("/children")).status, 401, out.kind);
   assert.deepEqual((await tables(store)).code, []);
   const enters = async (email) => (await world.signIn(token(email))).headers.get("Location");
   assert.deepEqual([await enters("olive@example.test"), await enters("basil@example.test")], ["/", "/login?error=no_adult"]);
   assert.equal((await operator(store, over)).status, 204, "asked twice");
+
+  // The old one, resting or back after it was given up as lost, has nothing to say any more: neither its old
+  // copy as the newest backup, nor the door of a wall that was removed since.
+  assert.equal((await adult.send("DELETE", `/displays/${display.id}`)).status, 204);
+  const known = async () => [await files(home), await world.object("DIRECTORY", "directory", { Home: home.household })];
+  const now = await known();
+  for (const resting of [1, 0]) {
+    for (const call of ["BackUp", "OpenDoors", { Started: false }]) {
+      await home.rows(`UPDATE backup SET resting = ${resting}`);
+      assert.equal((await operator(old, call)).code, "moved", JSON.stringify([resting, call]));
+    }
+  }
+  assert.deepEqual(await known(), now);
+  await assert.rejects(operator(store, "Rest"), /500/, "only another object can ask that");
+  assert.equal((await adult.get("/children")).status, 200);
 
   // Only the new one makes backups, and the way back is the same way.
   home.store = store;
@@ -105,6 +121,7 @@ test("a family comes back as it was, in one place only, and without those who we
   await until("a backup of the new one", async () => (await files(home)).length === 2);
   assert.equal((await operator(old, over)).status, 204);
   await until("the old one", async () => (await adult.get("/children")).status === 200);
+  assert.equal((await display.get("/household")).status, 401, "a wall that was removed at the other one");
   await assert.rejects(world.object("HOUSEHOLD", store, { SignOut: "x" }), /410/);
 });
 

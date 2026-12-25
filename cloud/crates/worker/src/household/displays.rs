@@ -1,7 +1,9 @@
 //! Wall screens: which ones there are, and what they may show. How one waits for its code to be entered is
 //! in `pairing.rs`.
 use super::{
+    Asked, Household,
     credentials::{self, Caller, New},
+    push::{self, What},
     views,
     work::{Change, Look},
 };
@@ -14,13 +16,80 @@ use api::{
     requests::{DisplaysChange, DisplaysRead},
     types::{Display, DisplaySession, NewDisplay},
 };
+use rules::Now;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 /// Browsers keep no cookie for longer.
 pub const LASTS_S: i64 = 400 * 24 * 60 * 60;
+/// So long after it was paired, a wall's networks are taken as its home's: IPv4 and IPv6 count as two.
+const SETTLES_S: i64 = 60 * 60;
+const DAY_S: i64 = 24 * 60 * 60;
+/// So many networks are remembered for each wall, the last ones it used.
+const NETWORKS: i64 = 8;
 /// What every wall may show.
 const TODAY: &str = "today";
+
+pub const STEPS: &[&str] = &["
+    -- Where each wall has been. It says whether a network is another one, and nothing about which.
+    CREATE TABLE wall_network (
+        wall TEXT NOT NULL REFERENCES credential (id) ON DELETE CASCADE,
+        network TEXT NOT NULL, -- a keyed hash
+        used INTEGER NOT NULL, -- the day it was last used, in seconds
+        PRIMARY KEY (wall, network)
+    ) STRICT;
+"];
+
+/// Parents hear when a wall turns up on a network where it hasn't been: somebody may have taken it.
+pub fn notice_network(
+    household: &Household,
+    now: &Now,
+    caller: &Caller,
+    asked: &Asked,
+) -> Result<(), Fault> {
+    let Some(network) = asked.network.as_deref().filter(|_| caller.is_wall()) else {
+        return Ok(());
+    };
+    #[derive(Deserialize)]
+    struct Before {
+        /// Whether the wall was here today. `None` if it never was.
+        today: Option<bool>,
+        settled: bool,
+    }
+    let day = now.at.0 - now.at.0.rem_euclid(DAY_S);
+    let at =
+        json!({"wall": caller.id, "network": network, "day": day, "settles": now.at.0 - SETTLES_S});
+    let before: Option<Before> = Look::new(&household.store, now).one(
+        "SELECT json_object(
+            'today', json((SELECT iif(used >= ?1->>'day', 'true', 'false') FROM wall_network
+                WHERE wall = credential.id AND network = ?1->>'network')),
+            'settled', json(iif(created <= ?1->>'settles', 'true', 'false'))) AS json
+         FROM credential WHERE id = ?1->>'wall'",
+        at.clone(),
+    )?;
+    let Some(before) = before.filter(|before| before.today != Some(true)) else {
+        return Ok(());
+    };
+    household.change(now, |change| {
+        change.run(
+            "INSERT INTO wall_network (wall, network, used)
+             VALUES (?1->>'wall', ?1->>'network', ?1->>'day')
+             ON CONFLICT (wall, network) DO UPDATE SET used = excluded.used",
+            at,
+        )?;
+        change.run(
+            "DELETE FROM wall_network WHERE wall = ?1->>'wall' AND network NOT IN (
+                SELECT network FROM wall_network WHERE wall = ?1->>'wall'
+                ORDER BY used DESC, rowid DESC LIMIT ?1->>'most')",
+            json!({"wall": caller.id, "most": NETWORKS}),
+        )?;
+        if before.today.is_none() && before.settled {
+            push::parents(change, What::WallMoved(caller.id))?;
+        }
+        Ok(())
+    })
+}
 
 pub fn read(look: &Look, caller: &Caller, wanted: DisplaysRead) -> Result<Answer, Fault> {
     match wanted {

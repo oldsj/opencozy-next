@@ -24,17 +24,24 @@ export interface ScreenState {
 }
 
 /** What is running, queued and banked at `now` (ms since the epoch, on the server's clock). */
-export function screenState(st: Pick<ScreenTime, 'windows' | 'bankedSeconds' | 'unlockedUntil'>, now: number): ScreenState {
+export function screenState(st: Pick<ScreenTime, 'windows' | 'bankedSeconds' | 'unlockedUntil' | 'ending'>, now: number): ScreenState {
   const until = st.unlockedUntil ? Date.parse(st.unlockedUntil) : 0;
   const runningSeconds = Math.max(0, Math.ceil((until - now) / 1000));
   let queued = 0;
   for (const w of st.windows) {
+    if (w.id === st.ending?.window) break; // a parent ended this one, and those behind it
     const start = Date.parse(w.startsAt);
     const end = Date.parse(w.endsAt);
     // Windows that start after the current run are queued: each counts in full.
     if (start >= Math.max(until, now)) queued += end - start;
   }
   return { runningSeconds, queuedSeconds: Math.round(queued / 1000), bankedMinutes: Math.floor(st.bankedSeconds / 60) };
+}
+
+/** What comes back once the iPad has locked, after a parent ended the time: "25 min come back then". */
+export function comesBack(ending: NonNullable<ScreenTime['ending']>): string | null {
+  const minutes = Math.floor(ending.refundSeconds / 60);
+  return minutes > 0 ? `${minutesLabel(minutes)} ${minutes === 1 ? 'comes' : 'come'} back then` : null;
 }
 
 /** "45 min", "1 hr 30 min", "2 hr". */
