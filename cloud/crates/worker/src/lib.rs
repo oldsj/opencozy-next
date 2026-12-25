@@ -8,6 +8,7 @@ mod device_page;
 mod directory;
 mod door;
 mod fault;
+mod feed;
 mod front;
 mod household;
 mod limit;
