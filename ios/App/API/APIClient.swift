@@ -231,8 +231,8 @@ struct APITransport: Sendable {
         self.session = session
     }
 
-    init(baseURL: URL, token: String?, session: URLSession = .shared) {
-        self.init(baseURL: baseURL, auth: token.map(Auth.bearer) ?? .none, session: session)
+    init(baseURL: URL, token: String?, side: ServerSide = .new, session: URLSession = .shared) {
+        self.init(baseURL: baseURL, auth: token.map(Auth.bearer) ?? .none, side: side, session: session)
     }
 
     func get<T: Decodable>(_ path: String, as type: T.Type) async throws -> T {
@@ -254,6 +254,23 @@ struct APITransport: Sendable {
     /// Returns the body and the local time the response arrived.
     func send(_ method: String, _ path: String, query: [URLQueryItem] = [], body: (any Encodable)? = nil,
               headers: [String: String] = [:]) async throws -> (Data, Date) {
+        let req = try request(method, path, query: query, body: body, headers: headers)
+        guard case .device(let signer) = auth else { return try await perform(req).checked() }
+        let first = try await perform(signed(req, signer))
+        // OpenCozy's 401 may only mean our clock is off. If the server's Date header
+        // disagrees by more than 30 s, correct the offset and retry once with a
+        // fresh nonce and timestamp.
+        if first.status == 401, first.error?.isRefusal == true, let serverNow = first.serverDate,
+           abs(serverNow.timeIntervalSince(signer.clock.now(local: first.receivedAt))) > 30 {
+            signer.clock.observe(serverTime: serverNow, receivedAt: first.receivedAt)
+            return try await perform(signed(req, signer)).checked()
+        }
+        return try first.checked()
+    }
+
+    /// Without a device's signature, which is made for each try.
+    private func request(_ method: String, _ path: String, query: [URLQueryItem] = [], body: (any Encodable)? = nil,
+                         headers: [String: String] = [:]) throws -> URLRequest {
         var url = baseURL.appending(path: "api/\(path)")
         if !query.isEmpty { url.append(queryItems: query) }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
@@ -265,24 +282,8 @@ struct APITransport: Sendable {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONEncoder().encode(body)
         }
-        switch auth {
-        case .none:
-            return try await perform(req).checked()
-        case .bearer(let token):
-            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            return try await perform(req).checked()
-        case .device(let signer):
-            let first = try await perform(signed(req, signer))
-            // OpenCozy's 401 may only mean our clock is off. If the server's Date header
-            // disagrees by more than 30 s, correct the offset and retry once with a
-            // fresh nonce and timestamp.
-            if first.status == 401, first.error?.isRefusal == true, let serverNow = first.serverDate,
-               abs(serverNow.timeIntervalSince(signer.clock.now(local: first.receivedAt))) > 30 {
-                signer.clock.observe(serverTime: serverNow, receivedAt: first.receivedAt)
-                return try await perform(signed(req, signer)).checked()
-            }
-            return try first.checked()
-        }
+        if case .bearer(let token) = auth { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        return req
     }
 
     private func signed(_ request: URLRequest, _ signer: DeviceRequestSigner) throws -> URLRequest {
@@ -291,12 +292,20 @@ struct APITransport: Sendable {
         return copy
     }
 
+    /// The cookies an answer sets. Nothing in the app keeps or sends them by itself.
+    func cookies(_ method: String, _ path: String, body: any Encodable) async throws -> [HTTPCookie] {
+        let reply = try await perform(request(method, path, body: body))
+        _ = try reply.checked()
+        return reply.cookies
+    }
+
     private struct Reply {
         var data: Data
         var status: Int
         var receivedAt: Date
         var serverDate: Date?
         var side: ServerSide
+        var cookies: [HTTPCookie]
 
         /// Nil for a 2xx.
         var error: APIError? {
@@ -315,14 +324,14 @@ struct APITransport: Sendable {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: req)
+            (data, response) = try await session.answer(to: req)
         } catch {
             throw APIError.transport(error.localizedDescription)
         }
         let receivedAt = Date()
         guard let http = response as? HTTPURLResponse else { throw APIError.transport("No HTTP response") }
         let serverDate = http.value(forHTTPHeaderField: "Date").flatMap(DeviceClock.parseHTTPDate)
-        return Reply(data: data, status: http.statusCode, receivedAt: receivedAt, serverDate: serverDate, side: side)
+        return Reply(data: data, status: http.statusCode, receivedAt: receivedAt, serverDate: serverDate, side: side, cookies: http.cookies)
     }
 
     static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
@@ -366,7 +375,7 @@ struct APITransport: Sendable {
 enum BaseURL {
     /// Normalises a server origin: requires https and a host, drops any path, query
     /// or trailing slash. Plain http is accepted only for this machine (a local dev
-    /// server on the simulator), so a pairing token or parent password never crosses
+    /// server on the simulator), so a pairing token or a sign-in never crosses
     /// the network in cleartext.
     static func parse(_ text: String) -> URL? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -384,4 +393,27 @@ enum BaseURL {
     }
 
     static let loopbackHosts: Set<String> = ["localhost", "127.0.0.1", "::1", "[::1]"]
+}
+
+extension URLSession {
+    /// The answer of the server that was asked. A redirect counts as the answer: following it would
+    /// take the request, and a bearer token with it, wherever it points. Cookies are neither sent nor
+    /// kept; only the web view has any.
+    func answer(to request: URLRequest) async throws -> (Data, URLResponse) {
+        var request = request
+        request.httpShouldHandleCookies = false
+        return try await data(for: request, delegate: NoRedirects())
+    }
+
+    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? { nil }
+    }
+}
+
+private extension HTTPURLResponse {
+    var cookies: [HTTPCookie] {
+        guard let url, let headers = allHeaderFields as? [String: String] else { return [] }
+        return HTTPCookie.cookies(withResponseHeaderFields: headers, for: url)
+    }
 }

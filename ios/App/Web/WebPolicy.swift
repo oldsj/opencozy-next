@@ -47,6 +47,22 @@ enum WebPolicy {
         return ["/device/expired", "/login", "/signin"].contains { path == $0 || path.hasPrefix($0 + "/") }
     }
 
+    /// `/signin`, where Google asks who it is. It refuses to do that inside a web view.
+    static func isSignInPage(_ url: URL?, origin: URL) -> Bool {
+        guard let url, isSameOrigin(url, origin) else { return false }
+        return url.path(percentEncoded: false) == "/signin"
+    }
+
+    /// Where `/signin?next=` or `/login?next=` goes on to: a path of this app. Never another site, the
+    /// API or the sign-in itself.
+    static func next(in url: URL?, origin: URL) -> URL? {
+        guard let url, let next = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "next" })?.value,
+              next.hasPrefix("/"), let target = URL(string: next, relativeTo: origin)?.absoluteURL, isSameOrigin(target, origin) else { return nil }
+        let path = target.path(percentEncoded: false)
+        guard !path.contains("//"), !path.contains("/."), !["api", "signin", "login"].contains(path.split(separator: "/").first) else { return nil }
+        return target
+    }
+
     private struct Origin: Equatable {
         var scheme: String
         var host: String
@@ -59,27 +75,6 @@ enum WebPolicy {
             self.host = host
             self.port = url.port ?? (scheme == "https" ? 443 : 80)
         }
-    }
-}
-
-/// When the parent web view should try `POST /api/phone/sessions/web`: on the first
-/// page that isn't the sign-in page (the cookie may survive from last time), and
-/// each time the page leaves `/login` (the web sign-in just finished). Not on
-/// every navigation, so a signed-out web view doesn't call it repeatedly.
-struct WebSignInWatcher {
-    let origin: URL
-    private var sawPage = false
-    private var onLogin = false
-
-    init(origin: URL) { self.origin = origin }
-
-    mutating func shouldTry(after url: URL?) -> Bool {
-        guard let url, WebPolicy.isSameOrigin(url, origin) else { return false }
-        let path = url.path(percentEncoded: false)
-        let isLogin = path == "/login" || path.hasPrefix("/login/")
-        defer { onLogin = isLogin; if !isLogin { sawPage = true } }
-        if isLogin { return false }
-        return !sawPage || onLogin
     }
 }
 

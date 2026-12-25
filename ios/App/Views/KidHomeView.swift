@@ -11,7 +11,7 @@ struct KidHomeView: View {
     @Environment(AppModel.self) private var model
     var openParent: () -> Void
     @State private var shell: WebShell?
-    @State private var session: KidWebSession?
+    @State private var session: WebSession?
 
     var body: some View {
         content
@@ -28,7 +28,7 @@ struct KidHomeView: View {
         case .signedIn:
             if let shell { WebShellView(shell: shell) }
         case .unreachable:
-            UnreachableView { Task { await session?.signIn(userInitiated: true) } }
+            UnreachableView(side: model.side) { Task { await session?.signIn(userInitiated: true) } }
         case .failed(let message):
             ContentUnavailableView {
                 Label("Can't open OpenCozy", systemImage: "exclamationmark.triangle")
@@ -65,10 +65,10 @@ struct KidHomeView: View {
         // Before the first exchange for this pairing: wipe any adult (or other
         // device's) cookies, which the server would otherwise prefer.
         await WebDataGate.shared.prepare(for: .kid(deviceId: deviceId, origin: origin))
-        let shell = WebShell(origin: origin)
-        let session = KidWebSession(exchange: { try await model.webSessionURL() }, load: { [weak shell] in shell?.load($0) })
+        let shell = WebShell(origin: origin, side: model.side)
+        let session = WebSession(exchange: { try await model.webSessionURL() }, load: { [weak shell] in shell?.load($0) })
         // Weak captures: the shell owns these closures.
-        shell.onSignedOut = { [weak session] in Task { await session?.signIn() } }
+        shell.onSignedOut = { [weak session] _ in Task { await session?.signIn() } }
         shell.onMessage = { message in
             switch message {
             case .screenTimeChanged: Task { await model.refresh() }

@@ -16,10 +16,9 @@ The OpenCozy server is the source of truth for the unlock window, the device's c
 > ends time early it locks and then says so (`POST /api/device/screen-time/locked`). Blocked
 > websites come with the screen-time answer once slice 8b is served. It registers its APNs
 > token at `PUT /api/device/push` and syncs on every push (slice 11).
-> The parent's device still uses the frozen Go server's sign-in
-> (`internal/api/openapi.yaml`; `api/src/phones.yaml` has the new one): it signs in with a password or passkey
-> (`/api/phone/sessions[/passkey]`), or from the web view's own sign-in
-> (`/api/phone/sessions/web`, so the parent signs in once), keeps an `ocp_` phone session, and
+> The parent's device signs in through `/signin` in the system's sheet, swaps the code for an `ocp_`
+> phone session (`POST /api/phone/sessions`), signs its web view in with that
+> (`POST /api/phone/web-session`), and
 > registers its APNs token (`PUT /api/phone/session/push`). Notification actions approve, reject
 > (`/api/inbox/{id}/approve|reject`) and answer a request for more time
 > (`/api/inbox/{id}/answer`), with an `Idempotency-Key` of
@@ -33,9 +32,9 @@ The OpenCozy server is the source of truth for the unlock window, the device's c
 | `project.yml` | XcodeGen spec, the source of truth. The generated `OpenCozy.xcodeproj` is gitignored. |
 | `Config/OpenCozy.xcconfig` | Placeholder bundle ID, App Group and web host. Includes `Config/Local.xcconfig` if it exists. |
 | `App/` | Role choice, kid home (web view plus the Parent button), parent PIN and setup, API client. |
-| `App/Web/` | The web view shell: navigation policy, the `opencozy` bridge, the offline state, the kid web-session exchange. |
+| `App/Web/` | The web view shell: navigation policy, the `opencozy` bridge, the offline state, the web view's own session. |
 | `App/Pairing/` | Secure Enclave device key, request signing, QR scanner, pairing UI. |
-| `App/Parent/` | Parent role: server address, the web view, the notification session (password or passkey), push payloads and notification actions. |
+| `App/Parent/` | Parent role: server address, sign-in, the web view, push payloads and notification actions. |
 | `Shared/` | Unlock state in the App Group, shield logic, schedule planning. Compiled into the app and all three extensions. |
 | `Monitor/` | DeviceActivityMonitor extension. Re-applies the shield when a window ends. |
 | `ShieldConfiguration/` | Custom shield: "*App* is locked", the household's lock message (Manage → Devices), when screen time starts, and the banked time or where an ask for more time stands, from the last sync (`Shared/ShieldText.swift`; the words match the kid view). |
@@ -84,7 +83,7 @@ OPENCOZY_APP_GROUP = group.com.yourdomain.opencozy
 OPENCOZY_WEB_HOST = opencozy.yourdomain.example
 ```
 
-Set `OPENCOZY_WEB_HOST` to the canonical host *after* any host rename. It's the passkey relying party, and passkeys enrolled under an old host stop working.
+Set `OPENCOZY_WEB_HOST` to the old server's host. It's only for passkeys in the old server's web app, and goes with it.
 
 Then regenerate the project. The extensions use `$(OPENCOZY_BUNDLE_ID).monitor`, `.shield-configuration` and `.shield-action`.
 
@@ -92,7 +91,7 @@ Capabilities:
 - **Family Controls** on all four targets.
 - **App Groups** on the app and the monitor, with the same group.
 - **Push Notifications** on the app. There's no setting for the push environment. At runtime the app reads `aps-environment` from its embedded provisioning profile and sends that with its push token: `development` for Xcode installs (the server uses APNs' sandbox host), `production` for ad-hoc. TestFlight and App Store installs have no embedded profile and always report `production`.
-- **Associated Domains** on the app: `webcredentials:$(OPENCOZY_WEB_HOST)?mode=developer`, for parent passkeys. See [Passkeys on a LAN-only server](#passkeys-on-a-lan-only-server).
+- **Associated Domains** on the app: `webcredentials:$(OPENCOZY_WEB_HOST)?mode=developer`, for passkeys in the old server's web app. See [Passkeys on the old server](#passkeys-on-the-old-server).
 
 With automatic signing, Xcode registers the IDs.
 
@@ -133,11 +132,13 @@ hand: Product → Archive, then Distribute App → TestFlight & App Store. The a
 question is asked.
 
 Installed over the old app's build, with the same bundle ID and App Group, the app keeps the old
-app's pairing, app choices and PIN. See [Moving from the old server](#moving-from-the-old-server).
+app's pairing, app choices and PIN, and a parent phone's session. See [Moving from the old server](#moving-from-the-old-server).
 
-### Passkeys on a LAN-only server
+### Passkeys on the old server
 
-Normally Apple's CDN fetches `/.well-known/apple-app-site-association` from the internet and hands it to the device. OpenCozy only answers on the home network, so the CDN can never reach it. Instead, `?mode=developer` makes a **development-signed** install fetch the file straight from the server, over the home network or VPN. Nothing needs to be exposed publicly.
+The new server has none: adults sign in with Google. This is for a phone that still uses the old one.
+
+Normally Apple's CDN fetches `/.well-known/apple-app-site-association` from the internet and hands it to the device. The old server only answers on the home network, so the CDN can never reach it. Instead, `?mode=developer` makes a **development-signed** install fetch the file straight from the server, over the home network or VPN. Nothing needs to be exposed publicly.
 
 On each parent phone that will use a passkey:
 1. Turn on **Settings → Privacy & Security → Developer Mode**, and restart when asked. The switch appears after Xcode has installed an app on the phone once.
@@ -173,19 +174,35 @@ This app replaces the one that spoke to the previous server, and is installed ov
 - **Which one it uses** (`App/API/ServerInCharge.swift`). While it knows both, every sync also asks the new server `GET /api/started`, without waiting for the answer. It changes over when it hears `true`, and back when it hears `false`. An error, a time-out or any other page changes nothing. Time that is running runs on through the change, until the other server has answered.
 - **By hand:** **Parent setup → Old and new OpenCozy**, behind the PIN. That choice holds until the new server says something else than it did last.
 
-**Forget pairing** forgets both. When the old server is retired, `OldServer.swift` and everything named `old` can go.
+**Forget pairing** forgets both.
+
+A parent's phone does the same with its two sessions:
+
+- **The old session** stays, and the web view keeps the old web app's sign-in, also through a change of server.
+- **The new one** is added in the **…** menu with **Connect the new OpenCozy…**.
+- **By hand:** **… → Use the new OpenCozy…**.
+- A notification from the server that isn't in use can't be decided. The phone says so.
+
+When the old server is retired, `OldServer.swift` and everything named `old` can go.
 
 ## Setting up a parent's device
 
 1. **Install** the app and choose **A parent's device**.
-2. **Connect.** Enter the OpenCozy address (https). The web app opens; sign in there as usual, with a passkey or email and password. The web session is the normal cookie session and survives relaunches.
-3. **Turn on notifications.** Sign in to OpenCozy in the app, then allow notifications when asked. Lock-screen actions can't use the web view's cookie, so the phone keeps its own parent session for push: a per-device token in the Keychain only, which expires after 90 days. The app gets it without a second sign-in: on the first page after launch, and each time the web view leaves `/login`, it sends `POST /api/phone/sessions/web` with body `{ deviceName }` (it needs a sign-in within the last 10 minutes). The app sends it natively, not from the page: it reads the web view's cookies from `WKHTTPCookieStore` (HttpOnly included), sends them with the canonical `Origin`, and the token never reaches page JavaScript. It refuses to send if a kid device web-session cookie is in the jar. A 401 or 403 (not signed in on the web), a 404 or 405 (an older server) or a network failure is silent. The manual sign-in under the bell (top right), with a passkey or email and password, remains the fallback. The request carries no `Sec-Fetch-*` headers. The server refuses this endpoint with 403 `use_the_app` when `Sec-Fetch-Site` is present and not `none`: browsers set it on every request a page makes and script can't remove it, so a page (an XSS, a bad dependency) can't mint a phone token. **Stop notifications** in the same sheet removes the session and keeps web sign-ins from turning it back on until you sign in there again. The same applies when an adult revokes the phone: the next request with its token gets 401 (checked at launch and on every foreground), and the app clears the token and stops minting automatically, across relaunches, until someone signs in from the bell sheet. The session is named after the phone's own name when iOS provides it. Without Apple's user-assigned-device-name entitlement, iOS only says "iPhone", so the app suggests the model and the date instead, for example "iPhone (iPhone17,3), 7 Nov 2026". You can change it under the bell. Another adult can revoke it through the API (`DELETE /api/phones/{id}`); the Manage screen for that is still to come (BOARD.md).
+2. **Connect.** Enter the OpenCozy address (https). The app asks it `GET /api/started` without a credential: the new server answers its own 401, the old one a 404.
+3. **Sign in** with Google, in the system's sheet (`App/Parent/PhoneSignIn.swift`), then allow notifications.
+   - The app makes up a text and opens `/signin?for=app&challenge=<its SHA-256>`. The sheet ends at `opencozy://signin?code=…`, and `POST /api/phone/sessions` swaps the code and the text for this phone's `ocp_` session. The token is in the Keychain only and lasts 90 days. It goes to that server only: the app's requests follow no redirects.
+   - Google signs nobody in inside a web view, so the web view never opens `/signin`. The app gets it a session of its own (`POST /api/phone/web-session`) and puts the `__Host-session` cookie in its store. The page's JavaScript sees neither the cookie nor the token.
+   - When the page goes to `/signin?next=…`, for a sensitive change, the app stops that, shows the sheet, and opens `next` with the new session. The phone's session before is signed out. When the page goes to `/login`, because the web session ended, the app makes a new one, at most three in two minutes.
+   - **Sign out** is under the bell, or in the web app; either ends both. An adult can also remove the phone in Manage. The next request then gets OpenCozy's own 401, and the app asks to sign in.
+   - The session is named after the phone. Without Apple's user-assigned-device-name entitlement, iOS only says "iPhone", so the app suggests the model and the date instead, for example "iPhone (iPhone17,3), 7 Nov 2026".
+
+   On the **old server**, sign in on its web page. The app then gets this phone's session for notifications by itself (`POST /api/parent-sessions` with the web view's cookie, sent natively, so the token never enters the page). **Stop notifications** under the bell removes it, and so does an adult who revokes the phone. After that it stays off until **Turn on notifications** is tapped there.
 4. **Approve.**
    - In the app, the inbox is the web app's.
    - From a notification, **Approve** and **Reject** run in the background without unlocking, including from an Apple Watch. If one doesn't go through, a follow-up notification says why.
    - Both parents share one inbox, and the first decision wins. A stale action is answered with an **Already handled** notification.
    - When an item is settled elsewhere, the server sends a background push. The app removes that item's notification from the lock screen and updates the badge, so a stale Approve or Reject can't be tapped later. Apple throttles background pushes, so this is best effort.
-   - The server is LAN-only. Away from home without the VPN, the app says **Can't reach OpenCozy. Are you home or on the VPN?** with **Try again**.
+   - The old server is LAN-only. Away from home without the VPN, the app says **Can't reach OpenCozy. Are you home or on the VPN?** with **Try again**.
 
 ## How it works
 
@@ -194,9 +211,9 @@ This app replaces the one that spoke to the previous server, and is installed ov
 - **One origin.** The web view loads only the paired (kid) or connected (parent) origin: same scheme, host and port. A link elsewhere opens in Safari; `mailto:` and `tel:` go to the system; frames from other origins and anything else are dropped. `target=_blank` and `window.open` follow the same rules in the same web view. JavaScript `alert`, `confirm` and `prompt` show native alerts, so the web app's confirmations work.
 - **Cookies persist** in the default website data store, shared by the app's web views.
 - **Web data never crosses roles.** The server prefers an adult cookie over the kid device's, so a parent sign-in left in the store would make the kid web view act as the adult. The app wipes every cookie and all storage (`removeData(ofTypes: allWebsiteDataTypes())`):
-  - at once, when the role changes, on unpair, when the server refuses the device (its own 401/403), and when a parent phone changes server;
+  - at once, when the role changes, on unpair, when the server refuses the device (its own 401/403), and when a parent phone signs out or forgets its servers;
   - before any web view loads for a different owner than last time (kid device ID and server, or parent and server). A stamp in `UserDefaults` makes this hold across crashes and relaunches. On a kid device this runs before the first exchange of each pairing.
-- **Parent home:** a parent phone opens `/manage/inbox`; signed out, that page offers sign-in.
+- **Parent home:** a parent phone opens `/manage/inbox`. Signed out, the app asks to sign in (on the old server, that page does).
 - **Web Inspector** is off in every build unless `SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) OPENCOZY_WEB_INSPECTOR` is in `Config/Local.xcconfig`. Household installs are Xcode Debug builds, so `DEBUG` alone doesn't enable it.
 - **Offline:** a page that can't load shows **Can't reach OpenCozy. Are you home or on the VPN?** with **Try again**. Pull to refresh reloads.
 - **User agent:** the app appends `OpenCozy-iOS`, so the web app can tell it's in the app.
@@ -279,8 +296,8 @@ Family Controls tokens are opaque. In the app and the monitor extension, an app 
 - **Clock and time-zone changes.** Clock jumps, reboots and time-zone changes are detected whenever the app or the extension runs, and they lock. Apple doesn't document whether DeviceActivity honours `.timeZone` in schedule components, so this needs a device check. If it doesn't and the clock is set back while the app is closed, the end callback can still arrive late. So the app also turns on **Set Automatically** for the date and time and keeps it on (`dateAndTime.requireAutomaticDateAndTime`) once apps are chosen and the server has said anything about this child's time, on every reconcile. Unpairing, or OpenCozy's refusal, lifts that again; the chosen apps stay locked. Check on a device that the switch is on and can't be turned off.
 - **Opaque tokens.** The picker's selection is a set of opaque tokens that only work on this device. It's stored in the App Group, never sent to the server, and has to be chosen again on each device.
 - **Opening OpenCozy from the shield.** `ShieldActionResponse.openParentalControlsApp` needs iOS 26.5. On older versions, the shield shows only **OK**.
-- **Simulator.** The simulator can't do real child authorization or shielding. Authorization, shields and DeviceActivity callbacks have to be tested on a real device with a child account. Push notifications, passkeys (in the web view and natively) and the camera scanner also need a real device.
+- **Simulator.** The simulator can't do real child authorization or shielding. Authorization, shields and DeviceActivity callbacks have to be tested on a real device with a child account. Push notifications, passkeys in the old web app and the camera scanner also need a real device.
 
 ## Tests
 
-`Tests/Support/FixtureAPI.swift` holds fictional data for the tests. `AppModel(preview:)` skips every Family Controls call. Parent-mode tests inject a fake `ParentAPI`. The web view's rules (`WebPolicy`, `ShellMessage`, `KidWebSession`) are plain types tested without WebKit.
+`Tests/Support/FixtureAPI.swift` holds fictional data for the tests. `AppModel(preview:)` skips every Family Controls call. `Tests/Support/StandInServer.swift` answers the app's own HTTP clients without a network, and plays both servers in the tests for the move. Other parent-mode tests inject a fake `ParentAPI`. The web view's rules (`WebPolicy`, `ShellMessage`, `WebSession`) are plain types tested without WebKit.

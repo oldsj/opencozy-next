@@ -32,6 +32,8 @@ info:
     - In the iOS app, `/signin?for=app&challenge=<hash>`: redirects to `opencozy://signin?code=…`.
       `challenge` is the SHA-256 of the app's `verifier`, base64url, 43 characters.
       `POST /phone/sessions` swaps the code and the verifier for a session.
+      The app's web view gets its own session from that one (`POST /phone/web-session`) and never
+      opens `/signin` itself.
     - A failure redirects to `/login?error=<code>`, or in the iOS app to
       `opencozy://signin?error=<code>`: `no_adult` (no adult here has that email), `sign_in_failed`
       (Access's answer was missing, wrong or too old) or `kid_device` (a child's device: the request
@@ -135,6 +137,8 @@ paths:
     $ref: phones.yaml#/signIn
   /phone/session:
     $ref: phones.yaml#/self
+  /phone/web-session:
+    $ref: phones.yaml#/webSession
   /phone/session/push:
     $ref: phones.yaml#/phonePush
   /phones:

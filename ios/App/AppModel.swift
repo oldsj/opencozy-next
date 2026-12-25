@@ -88,11 +88,7 @@ final class AppModel {
     /// The server this device follows: the only one it knows, or the one in charge.
     var side: ServerSide {
         _ = pairingRevision
-        switch (pairings.on(.old).isKnown, pairings.on(.new).isKnown) {
-        case (true, true): return pairings.inCharge.side
-        case (false, true): return .new
-        default: return .old
-        }
+        return pairings.inCharge.side(old: pairings.on(.old).isKnown, new: pairings.on(.new).isKnown)
     }
 
     /// The pairing with that server.

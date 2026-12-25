@@ -94,6 +94,7 @@ pub enum Operation {
     RegisterPhonePush,
     UnregisterPhonePush,
     PhoneSignIn,
+    CreatePhoneWebSession,
     ListPhoneSessions,
     RevokePhoneSession,
     ReversePoints,
@@ -223,6 +224,7 @@ impl Operation {
         Self::RegisterPhonePush,
         Self::UnregisterPhonePush,
         Self::PhoneSignIn,
+        Self::CreatePhoneWebSession,
         Self::ListPhoneSessions,
         Self::RevokePhoneSession,
         Self::ReversePoints,
@@ -1386,6 +1388,19 @@ impl Operation {
                 recorded: false,
                 body_limit: 1024,
             },
+            Self::CreatePhoneWebSession => &Rule {
+                id: "createPhoneWebSession",
+                method: "POST",
+                path: "/phone/web-session",
+                actors: &[Kind::Phone],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: false,
+                recorded: false,
+                body_limit: 64,
+            },
             Self::ListPhoneSessions => &Rule {
                 id: "listPhoneSessions",
                 method: "GET",
@@ -2265,6 +2280,7 @@ pub enum PhonesChange {
     RegisterPhonePush { body: PushRegistration },
     UnregisterPhonePush,
     PhoneSignIn { body: PhoneSignInBody },
+    CreatePhoneWebSession,
     RevokePhoneSession { phone_session_id: Uuid },
     SetPushMute { body: SetPushMuteBody },
 }
@@ -2731,6 +2747,9 @@ pub fn read(
         Operation::PhoneSignIn => Request::PhonesChange(PhonesChange::PhoneSignIn {
             body: from_body(body)?,
         }),
+        Operation::CreatePhoneWebSession => {
+            Request::PhonesChange(PhonesChange::CreatePhoneWebSession)
+        }
         Operation::ListPhoneSessions => Request::PhonesRead(PhonesRead::ListPhoneSessions),
         Operation::RevokePhoneSession => Request::PhonesChange(PhonesChange::RevokePhoneSession {
             phone_session_id: parameters.read("phoneSessionId")?,

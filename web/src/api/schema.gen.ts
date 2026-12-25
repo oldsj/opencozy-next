@@ -13,7 +13,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sign out and end the session */
+        /**
+         * Sign out and end the session
+         * @description A parent phone's web view has a session that belongs to the phone's (`POST /phone/web-session`). Signing out of it signs the phone out too.
+         */
         post: operations["logout"];
         delete?: never;
         options?: never;
@@ -473,6 +476,44 @@ export interface paths {
         post?: never;
         /** Sign this phone out; its token stops working and it gets no more pushes */
         delete: operations["phoneSignOut"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/phone/web-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign the app's web view in as this phone's adult
+         * @description Google signs nobody in inside an app's web view, so the web view gets its session from the
+         *     phone's. The app sends this request itself, not the page, and puts the `__Host-session` cookie
+         *     from `Set-Cookie` in its web view. The cookie is in that header only, never in a body, and the
+         *     answer has `Cache-Control: no-store`.
+         *
+         *     The web session is an adult session like the one from `/signin?next=`, with these differences:
+         *
+         *     - **It belongs to the phone session.** It ends when that one does: signed out, removed in
+         *       Manage, replaced or expired. It never lives longer than it. One per phone: a second call
+         *       ends the first web session.
+         *     - **Signing out of it (`POST /auth/logout`) signs the phone out too.** Otherwise the app would
+         *       sign the web view straight back in.
+         *     - **Its `signedInAt` is the phone's own**, the time of `POST /phone/sessions`, never the time
+         *       of this call. So a stolen phone token doesn't pass `x-recent-auth`.
+         *
+         *     When the page goes to `/signin?next=<path>`, for a recent sign-in, the app stops that page. It
+         *     signs in again with `/signin?for=app` in the system's sheet, gets a new phone session, signs the
+         *     one before out, calls this again and opens `next`. When the page goes to `/login`, the app
+         *     calls this again and opens `next`; a 401 here means that the phone has to sign in again.
+         */
+        post: operations["createPhoneWebSession"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2009,8 +2050,8 @@ export interface components {
             household: components["schemas"]["Household"];
             /**
              * Format: date-time
-             * @description When the adult last came through `/signin` in this session (for a phone, when it signed
-             *     in). Operations with `x-recent-auth` need it to be at most 10 minutes ago.
+             * @description When the adult last came through `/signin` in this session (for a phone and its web view,
+             *     when the phone signed in). Operations with `x-recent-auth` need it to be at most 10 minutes ago.
              */
             signedInAt: string;
         };
@@ -3268,6 +3309,8 @@ export interface components {
     headers: {
         /** @description Sets or clears the __Host-session cookie */
         SetSession: string;
+        /** @description Always `no-store` */
+        NoStore: "no-store";
     };
     pathItems: never;
 }
@@ -4358,6 +4401,30 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createPhoneWebSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The web session's cookie */
+            204: {
+                headers: {
+                    "Set-Cookie": components["headers"]["SetSession"];
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };
     };

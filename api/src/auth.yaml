@@ -4,6 +4,9 @@ logout:
   post:
     operationId: logout
     summary: Sign out and end the session
+    description: >
+      A parent phone's web view has a session that belongs to the phone's (`POST /phone/web-session`).
+      Signing out of it signs the phone out too.
     tags: [auth]
     x-actors: [public]
     x-body-limit: 1
@@ -58,5 +61,5 @@ schemas:
         type: string
         format: date-time
         description: |
-          When the adult last came through `/signin` in this session (for a phone, when it signed
-          in). Operations with `x-recent-auth` need it to be at most 10 minutes ago.
+          When the adult last came through `/signin` in this session (for a phone and its web view,
+          when the phone signed in). Operations with `x-recent-auth` need it to be at most 10 minutes ago.
