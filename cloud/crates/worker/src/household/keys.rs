@@ -2,7 +2,7 @@
 //! parent. A key is shown once and works until a parent removes it.
 use super::{
     credentials::{self, Caller, New},
-    people,
+    learning, people,
     work::{Change, Look},
 };
 use crate::{
@@ -51,7 +51,8 @@ fn keys(look: &Look, only: Option<Uuid>) -> Result<Vec<Credential>, Fault> {
     look.rows(
         "SELECT json_object('id', id, 'kind', kind, 'name', name, 'scopes', json(scopes),
             'allChildren', json(iif(children IS NULL, 'true', 'false')),
-            'childIds', json(coalesce(children, '[]')), 'awardRuleIds', json('[]'),
+            'childIds', json(coalesce(children, '[]')), 'awardRuleIds',
+            json((SELECT json_group_array(rule) FROM key_rule WHERE key_rule.credential = credential.id)),
             'createdAt', strftime('%FT%TZ', created, 'unixepoch')) AS json
          FROM credential WHERE kind IN ('service', 'assistant') AND id = coalesce(?1->>'only', id)
          ORDER BY created, rowid",
@@ -81,14 +82,22 @@ fn create(change: &Change, caller: &Caller, body: &CreateCredentialBody) -> Resu
         let words = "A key for the house does one thing. Make another one for the rest.";
         return refuse(400, "one_permission", words);
     }
-    // Award rules come with the points for learning. Until then a key for those has none to name.
-    let names_rules = body
-        .award_rule_ids
-        .as_ref()
-        .is_some_and(|ids| !ids.is_empty());
-    if names_rules || body.scopes.iter().any(|scope| scope == "learning:award") {
-        let words = "A learning key needs an award rule, and there are none yet.";
+    let rules = body.award_rule_ids.as_deref().unwrap_or_default();
+    let learning = body.scopes.iter().any(|scope| scope == "learning:award");
+    let nobody = !body.all_children && body.child_ids.as_ref().is_none_or(Vec::is_empty);
+    if learning == rules.is_empty() || learning && nobody {
+        let words = if learning {
+            "A key for learning needs at least one child and one award rule."
+        } else {
+            "Award rules are only for a key for learning."
+        };
         return refuse(400, "invalid_rules", words);
+    }
+    for rule in rules {
+        if !learning::is_live(change, *rule)? {
+            let words = "One of the award rules is archived or not in this household.";
+            return refuse(400, "invalid_rules", words);
+        }
     }
 
     let named = body.child_ids.as_deref().unwrap_or_default();
@@ -119,6 +128,7 @@ fn create(change: &Change, caller: &Caller, body: &CreateCredentialBody) -> Resu
             public_key: None,
         },
     )?;
+    learning::give_rules(change, id, rules)?;
     let credential = key(change, id)?;
     created(&CreateCredentialAnswer { credential, secret })
 }
