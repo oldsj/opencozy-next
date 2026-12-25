@@ -14,6 +14,9 @@ import { address } from "./things/displays.mjs";
 
 export { token } from "./outside/access.mjs";
 
+// Wrangler would look up where this machine is and keep the answer in a file. Nothing here needs it.
+process.env.CLOUDFLARE_CF_FETCH_ENABLED = "false";
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 export const shipped = experimental_readRawConfig({ config: `${root}wrangler.jsonc` }).rawConfig;
 export const SITE = "https://opencozy.example.test";
