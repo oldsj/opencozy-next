@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useState, type SyntheticEvent } from 'react';
 import { Tv } from 'lucide-react';
 
@@ -16,6 +16,8 @@ import {
   ListRow,
   Notice,
   PageHeader,
+  Panel,
+  ProfileAvatar,
   Section,
   SegmentedControl,
   Sheet,
@@ -25,9 +27,10 @@ import {
 import { $api, errorMessage, useAttempts } from '../api/client';
 import { useFamilyTime } from '../offline/clock';
 import { EditError } from './edit-error';
-import { GiveTime } from './screen-time';
+import { BankedTime, GiveTime } from './screen-time';
 import {
   clockSkew,
+  creditsNow,
   endReasonLabel,
   fromWeekdays,
   minutesLabel,
@@ -48,6 +51,9 @@ import {
 } from './tv';
 
 const tvsKey = { queryKey: ['get', '/tvs'] };
+/** The TVs, their last sessions and each child's TV time, after a change. */
+const refreshTvs = (queryClient: QueryClient) =>
+  Promise.all([tvsKey, { queryKey: ['get', '/tvs/history'] }, { queryKey: ['get', '/children/{childId}/tv'] }].map((key) => queryClient.invalidateQueries(key)));
 
 /** Every TV and the children's TV time, refreshed, with the server's clock. */
 export function useTvs() {
@@ -59,7 +65,7 @@ export function useTvs() {
 /** Turning off a TV someone is watching, from the TVs page or the overview. */
 export function useTurnOff() {
   const queryClient = useQueryClient();
-  const refresh = () => Promise.all([queryClient.invalidateQueries(tvsKey), queryClient.invalidateQueries({ queryKey: ['get', '/tvs/history'] })]);
+  const refresh = () => refreshTvs(queryClient);
   // The key is kept until the server answers: a tap retried after a lost answer is the same command.
   const attempts = useAttempts();
   const end = $api.useMutation('post', '/tvs/{tvId}/session/end', { onSettled: refresh });
@@ -167,7 +173,7 @@ export function TvsPage() {
   const queryClient = useQueryClient();
   const { tvs, skew } = useTvs();
   const history = $api.useQuery('get', '/tvs/history', {}, { refetchInterval: 60_000 });
-  const refresh = () => Promise.all([queryClient.invalidateQueries(tvsKey), queryClient.invalidateQueries({ queryKey: ['get', '/tvs/history'] })]);
+  const refresh = () => refreshTvs(queryClient);
   // Each action keeps its key until the server answers: a tap retried after a lost answer (+1 hr
   // above all) is the same command, not a second one.
   const attempts = useAttempts();
@@ -179,14 +185,12 @@ export function TvsPage() {
   const create = $api.useMutation('post', '/tvs', { onSuccess: refresh });
   const update = $api.useMutation('put', '/tvs/{tvId}', { onSuccess: refresh });
   const remove = $api.useMutation('delete', '/tvs/{tvId}', { onSettled: refresh });
-  const grant = $api.useMutation('post', '/children/{childId}/screen-time/grant', { onSettled: refresh });
 
   const [editing, setEditing] = useState<TvForm | null>(null);
   const [removing, setRemoving] = useState<TvState | null>(null);
   const [opening, setOpening] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [duration, setDuration] = useState<OpenDuration>('1h');
-  const [giving, setGiving] = useState<TvChild | null>(null);
 
   const list = tvs.data?.tvs ?? [];
   const kids = tvs.data?.children ?? [];
@@ -229,14 +233,6 @@ export function TvsPage() {
           });
         },
       },
-    );
-  };
-
-  const give = (child: TvChild, minutes: number) => {
-    const k = keyed(`grant:${child.childId}:${String(minutes)}`);
-    grant.mutate(
-      { params: { ...k.params, path: { childId: child.childId } }, body: { minutes, target: 'tv' } },
-      { ...k.settled, onSuccess: () => { setGiving(null); } },
     );
   };
 
@@ -326,28 +322,9 @@ export function TvsPage() {
 
       {kids.length > 0 && list.length > 0 && (
         <Section title="TV time" description="Earned with rewards, or given here.">
-          <List aria-label="TV time">
-            {kids.map((k) => (
-              <ListRow key={k.childId} stackOnNarrow title={k.name} meta={k.hours && !k.hours.open && k.hours.opensAt ? `Screen time starts at ${time(k.hours.opensAt)}` : undefined}
-                trailing={
-                  <>
-                    <Tag tone={k.tvSecondsRemaining > 0 ? 'info' : 'neutral'}>{minutesLabel(k.tvSecondsRemaining)}</Tag>
-                    <Button aria-label={`Give ${k.name} TV time`} onClick={() => { grant.reset(); setGiving(k); }}>Give time…</Button>
-                  </>
-                } />
-            ))}
-          </List>
-          {giving && (
-            <GiveTime
-              open
-              tv
-              name={giving.name}
-              pending={grant.isPending}
-              error={grant.error}
-              onClose={() => { setGiving(null); }}
-              onGive={(minutes) => { give(giving, minutes); }}
-            />
-          )}
+          {kids.map((k) => (
+            <ChildTvTime key={k.childId} child={k} />
+          ))}
         </Section>
       )}
 
@@ -480,5 +457,59 @@ export function TvsPage() {
         }}
       />
     </>
+  );
+}
+
+/** One child's TV time, where it came from, and giving or taking it back: as for the iPad on the Screen time page. */
+function ChildTvTime({ child }: { child: TvChild }) {
+  const time = useFamilyTime();
+  const queryClient = useQueryClient();
+  const refresh = () => refreshTvs(queryClient);
+  const path = { childId: child.childId };
+  const query = $api.useQuery('get', '/children/{childId}/tv', { params: { path } }, { refetchInterval: TV_REFRESH_MS });
+  const grant = $api.useMutation('post', '/children/{childId}/screen-time/grant', { onSettled: refresh });
+  const forfeit = $api.useMutation('post', '/children/{childId}/tv/credits/{creditId}/forfeit', { onSettled: refresh });
+  const attempts = useAttempts();
+  const [giving, setGiving] = useState(false);
+
+  const give = (minutes: number) => {
+    const attempt = `grant:${String(minutes)}`;
+    grant.mutate(
+      { params: { ...attempts.params(attempt), path }, body: { minutes, target: 'tv' } },
+      { onSettled: attempts.settleIfAnswered(attempt), onSuccess: () => { setGiving(false); } },
+    );
+  };
+  const takeBack = (creditId: string, done: () => void) => {
+    const attempt = `forfeit:${creditId}`;
+    forfeit.mutate({ params: { ...attempts.params(attempt), path: { ...path, creditId } }, body: {} }, { onSettled: attempts.settleIfAnswered(attempt), onSuccess: done });
+  };
+
+  return (
+    <Panel
+      heading={
+        <span className="flex items-center gap-3">
+          <ProfileAvatar name={child.name} color={child.color} size="small" aria-hidden="true" />
+          {child.name}
+          <Tag tone={child.tvSecondsRemaining > 0 ? 'info' : 'neutral'}>{minutesLabel(child.tvSecondsRemaining)}</Tag>
+        </span>
+      }
+      aria-label={`${child.name}’s TV time`}
+    >
+      <div className="flex flex-col gap-5">
+        {child.hours && !child.hours.open && child.hours.opensAt && <p className="m-0 text-muted-foreground">Screen time starts at {time(child.hours.opensAt)}</p>}
+        {query.isError && <Notice tone="error">{errorMessage(query.error)}</Notice>}
+        <div>
+          <Button aria-label={`Give ${child.name} TV time`} onClick={() => { grant.reset(); setGiving(true); }}>Give time…</Button>
+        </div>
+        <BankedTime
+          name={child.name}
+          credits={query.data ? creditsNow(query.data) : []}
+          inUse="If they’re watching now, the TV goes offline once nothing is left."
+          forfeit={forfeit}
+          onTakeBack={takeBack}
+        />
+      </div>
+      <GiveTime open={giving} tv name={child.name} pending={grant.isPending} error={grant.error} onClose={() => { setGiving(false); }} onGive={give} />
+    </Panel>
   );
 }

@@ -7,6 +7,7 @@ import type { components } from '../api/schema.gen';
 export type TvList = components['schemas']['TvList'];
 export type TvState = components['schemas']['TvState'];
 export type TvChild = components['schemas']['TvChild'];
+export type ChildTv = components['schemas']['ChildTv'];
 export type TvSession = components['schemas']['TvSession'];
 export type TvPrompt = components['schemas']['TvPrompt'];
 export type OpenHours = components['schemas']['OpenHours'];
@@ -27,6 +28,16 @@ export function minutesLabel(seconds: number): string {
   const m = minutes % 60;
   if (!h) return `${String(m)} min`;
   return m ? `${String(h)} hr ${String(m)} min` : `${String(h)} hr`;
+}
+
+/** What is left of each credit now. A running session is charged when it ends, oldest credit first. */
+export function creditsNow({ credits, secondsRemaining }: Pick<ChildTv, 'credits' | 'secondsRemaining'>): ChildTv['credits'] {
+  let watched = credits.reduce((sum, c) => sum + c.seconds - c.usedSeconds, 0) - secondsRemaining;
+  return credits.flatMap((c) => {
+    const usedSeconds = Math.min(c.seconds, c.usedSeconds + watched);
+    watched -= usedSeconds - c.usedSeconds;
+    return usedSeconds < c.seconds ? [{ ...c, usedSeconds }] : [];
+  });
 }
 
 /** How far the server's clock is ahead of this one, from a response's serverTime. */
