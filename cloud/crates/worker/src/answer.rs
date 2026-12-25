@@ -35,6 +35,11 @@ pub fn waiting(value: &impl Serialize) -> Result<Answer, Fault> {
     with(202, value)
 }
 
+/// What is JSON already.
+pub fn text(json: String) -> Answer {
+    plain(200, Some(json))
+}
+
 pub fn nothing() -> Result<Answer, Fault> {
     Ok(plain(204, None))
 }
