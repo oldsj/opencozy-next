@@ -341,11 +341,8 @@ fn file(all: &[Operation]) -> String {
     for one in all {
         let _ = writeln!(code, "{},", one.id);
     }
-    let _ = write!(
-        code,
-        "}}\n\nimpl Operation {{\npub const ALL: [Self; {}] = [\n",
-        all.len()
-    );
+    // Without their number, two branches that each add one can be merged.
+    code += "}\n\nimpl Operation {\npub const ALL: &'static [Self] = &[\n";
     for one in all {
         let _ = writeln!(code, "Self::{},", one.id);
     }
