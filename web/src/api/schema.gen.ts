@@ -1692,7 +1692,8 @@ export interface paths {
          * @description Deletes the account's token and stops following its calendars, with their events and who
          *     they were for. The server then asks Google to revoke the token, and tries for a day. Google
          *     revokes the whole grant, so the same Google account connected in another household on this
-         *     server has to be connected again there.
+         *     server has to be connected again there. Removing the adult who connected an account last
+         *     disconnects it in the same way.
          */
         delete: operations["disconnectGoogle"];
         options?: never;

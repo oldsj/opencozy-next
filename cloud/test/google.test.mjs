@@ -109,7 +109,9 @@ test("a calendar shows its times, without what is private, and nobody ever sees 
 
   const [token] = tokenOf(email);
   const stored = JSON.stringify([await home.everything(), await home.rows("SELECT json_array(kind, key) AS json FROM job"), await home.rows("SELECT json_array(answer) AS json FROM command")]);
-  const said = JSON.stringify([await home.accounts(), await home.followed(), events, (await adult.get("/export")).body]);
+  const { status: exported, body: everything } = await adult.get("/household/export");
+  assert.deepEqual([exported, everything.googleAccounts.map((one) => one.email)], [200, [email]]);
+  const said = JSON.stringify([await home.accounts(), await home.followed(), events, everything]);
   const log = world.log().join("\n");
   for (const text of [stored, said, log]) {
     assert.ok(!text.includes(token) && !text.includes("ya29.") && !text.includes("secret"), "a secret got out");
@@ -174,4 +176,22 @@ test("a parent who disconnects takes the permission back, also when Google hears
   await until(() => tokenOf(email).length === 0);
   assert.equal((await home.accounts()).length, 10);
   assert.equal(outcome(await connect(adult, `3.${email}`)).google, "connected", "one that is already there");
+});
+
+test("a parent who is removed takes along what they connected, unless another parent has taken it over", async () => {
+  const home = await family();
+  const { adult, email } = home;
+  const [, ashId] = home.adults;
+  const ash = await home.as("adult", { adult: ashId });
+  const taken = `taken.${email}`;
+  for (const one of [email, taken]) {
+    const { connection } = outcome(await connect(ash, one));
+    assert.equal((await home.follow(connection, one)).status, 201);
+  }
+  assert.equal(outcome(await connect(adult, taken)).google, "connected");
+  assert.equal((await adult.send("DELETE", `/adults/${ashId}`)).status, 204);
+  assert.deepEqual((await home.accounts()).map((one) => one.email), [taken]);
+  assert.equal((await home.followed()).length, 1);
+  await until(() => tokenOf(email).length === 0);
+  assert.ok(tokenOf(taken).length > 0, "this one is somebody else's now");
 });

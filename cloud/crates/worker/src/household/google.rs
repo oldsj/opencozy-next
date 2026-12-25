@@ -47,6 +47,7 @@ pub const STEPS: &[&str] = &["
         id TEXT PRIMARY KEY,
         who TEXT NOT NULL UNIQUE, -- Google's ID for it
         email TEXT NOT NULL,
+        adult TEXT NOT NULL REFERENCES adult (id), -- who connected it last: it goes when they are removed
         token TEXT NOT NULL, -- sealed: it opens the account's calendars
         refused INTEGER NOT NULL DEFAULT 0 CHECK (refused IN (0, 1)), -- Google doesn't take the token any more
         version INTEGER NOT NULL DEFAULT 1,
@@ -182,9 +183,9 @@ pub async fn answer(household: &Household, asked: &Asked) -> Result<Answer, Faul
     };
     // Other calls ran while Google thought about it, and whoever asked can be out by now.
     let now = household.now()?;
-    household.admit(asked, &now)?;
+    let (.., caller) = household.admit(asked, &now)?;
     household.change(&now, |change| match heard {
-        Heard::Back(Ok(account)) => keep(change, &account),
+        Heard::Back(Ok(account)) => keep(change, &caller, &account),
         Heard::Back(Err(why)) => Ok(Answer {
             code: Some(why.into()),
             ..onward(format!("/calendars?google={why}"))
@@ -206,7 +207,8 @@ pub async fn answer(household: &Household, asked: &Asked) -> Result<Answer, Faul
 
 /// A parent said yes on Google's page. For an account that is already here, its new token takes the place of
 /// the old one, and its calendars are read again at once.
-fn keep(change: &Change, account: &google::Account) -> Result<Answer, Fault> {
+fn keep(change: &Change, caller: &Caller, account: &google::Account) -> Result<Answer, Fault> {
+    let adult = must(caller.adult)?;
     let known: Option<Uuid> = change.one(
         "SELECT json_quote(id) AS json FROM google_account WHERE who = ?1->>'who'",
         json!({"who": account.who}),
@@ -225,12 +227,13 @@ fn keep(change: &Change, account: &google::Account) -> Result<Answer, Fault> {
         return Ok(onward("/calendars?google=too_many".into()));
     }
     change.run(
-        "INSERT INTO google_account (id, who, email, token, created)
-         VALUES (?1->>'id', ?1->>'who', ?1->>'email', ?1->>'token', ?1->>'now')
-         ON CONFLICT DO UPDATE SET email = excluded.email, token = excluded.token, refused = 0,
-            version = version + 1",
+        "INSERT INTO google_account (id, who, email, adult, token, created)
+         VALUES (?1->>'id', ?1->>'who', ?1->>'email', ?1->>'adult', ?1->>'token', ?1->>'now')
+         ON CONFLICT DO UPDATE SET email = excluded.email, adult = excluded.adult, token = excluded.token,
+            refused = 0, version = version + 1",
         json!({
-            "id": id, "who": account.who, "email": account.email, "token": token, "now": change.now.at.0,
+            "id": id, "who": account.who, "email": account.email, "adult": adult, "token": token,
+            "now": change.now.at.0,
         }),
     )?;
     let calendars: Vec<Uuid> = change.rows(
@@ -261,6 +264,15 @@ fn disconnect(change: &Change, id: Uuid) -> Result<(), Fault> {
     }
     change.tell(Topic::Calendar, None);
     Ok(())
+}
+
+/// What a parent connected is their own permission, so it goes with them.
+pub fn disconnect_all_of(change: &Change, adult: Uuid) -> Result<(), Fault> {
+    let theirs: Vec<Uuid> = change.rows(
+        "SELECT json_quote(id) AS json FROM google_account WHERE adult = ?1->>'adult'",
+        json!({"adult": adult}),
+    )?;
+    theirs.into_iter().try_for_each(|id| disconnect(change, id))
 }
 
 fn leave_later(change: &Change, id: Uuid, who: &str, sealed: &str) -> Result<(), Fault> {
