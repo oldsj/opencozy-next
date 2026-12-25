@@ -118,7 +118,8 @@ struct LockTests {
 
         let sent = Self.confirmations(server)
         #expect(sent.map { $0.json as? [String: String] } == Array(repeating: ["window": Self.window], count: 4))
-        #expect(Set(sent.map { $0.headers["Idempotency-Key"] }).count == 1)
+        // It names the device, because a child's other iPad confirms the same window.
+        #expect(Set(sent.map { $0.headers["Idempotency-Key"] }) == ["locked:\(StandInServer.deviceId):\(Self.window)"])
     }
 
     /// An answer means "heard", not "banked": the window may have been over by then. The iPad asks
