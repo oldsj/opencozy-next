@@ -2,11 +2,12 @@
 //! in `pairing.rs`.
 use super::{
     credentials::{self, Caller, New},
+    views,
     work::{Change, Look},
 };
 use crate::{
     answer::{Answer, created, nothing, ok},
-    fault::{Fault, must, not_found, refused},
+    fault::{Fault, not_found, refused},
 };
 use api::{
     access::Kind,
@@ -25,7 +26,7 @@ pub fn read(look: &Look, caller: &Caller, wanted: DisplaysRead) -> Result<Answer
     match wanted {
         DisplaysRead::ListDisplays => ok(&displays(look, None)?),
         DisplaysRead::GetDisplaySession => ok(&DisplaySession {
-            cards: None,
+            cards: views::cards(look, caller)?,
             scopes: serde_json::from_value(json!(caller.scopes))?,
         }),
     }
@@ -68,7 +69,7 @@ fn pair(change: &Change, caller: &Caller, new: &NewDisplay) -> Result<Answer, Fa
         }
     }
     let id = change.new_id()?;
-    let display = New {
+    let new = New {
         kind: Kind::Display,
         adult: None,
         device: None,
@@ -78,8 +79,8 @@ fn pair(change: &Change, caller: &Caller, new: &NewDisplay) -> Result<Answer, Fa
         lasts: Some(LASTS_S),
         public_key: None,
     };
-    credentials::add(change, id, &display, door)?;
-    created(&must(displays(change, Some(id))?.pop())?)
+    credentials::add(change, id, &new, door)?;
+    created(&display(change, id)?)
 }
 
 /// What a wall hears when its code has been entered, or nothing if this isn't one of ours any more.
@@ -98,15 +99,20 @@ fn of_door(look: &Look, door: &str) -> Result<Option<Uuid>, Fault> {
     )
 }
 
+pub fn display(look: &Look, id: Uuid) -> Result<Display, Fault> {
+    displays(look, Some(id))?.pop().ok_or_else(not_found)
+}
+
 /// One of them or all, oldest first.
 fn displays(look: &Look, only: Option<Uuid>) -> Result<Vec<Display>, Fault> {
     look.rows(
-        "SELECT json_object('id', id, 'name', name, 'scopes', json(scopes),
+        // `json_patch` leaves out what is null.
+        "SELECT json_patch('{}', json_object('id', id, 'name', name, 'scopes', json(scopes), 'viewId', view,
             'createdAt', strftime('%FT%TZ', created, 'unixepoch'),
-            'expiresAt', strftime('%FT%TZ', until, 'unixepoch')) AS json
-         FROM credential
+            'expiresAt', strftime('%FT%TZ', until, 'unixepoch'))) AS json
+         FROM credential LEFT JOIN wall_view ON wall_view.wall = credential.id
          WHERE kind = 'display' AND until > ?1->>'now' AND id = coalesce(?1->>'only', id)
-         ORDER BY created, rowid",
+         ORDER BY created, credential.rowid",
         json!({"only": only, "now": look.now.at.0}),
     )
 }

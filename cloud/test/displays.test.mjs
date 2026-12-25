@@ -48,6 +48,25 @@ test("a wall gets in with a parent's yes, may do what it was given, and is out a
   assert.equal(code(await adult.post("/displays", { code: screen.code, name: "Again", scopes: ["today"] })), "no_such_code");
 });
 
+test("a view shows no wall more than it may see, and is gone from the walls when it is removed", async () => {
+  const home = await family("Maple House");
+  const adult = await home.as("adult");
+  const wall = await home.as("display", { scopes: ["today", "meals"] });
+  const cards = ["tvs", "meals", "today", "home"].map((kind) => ({ kind, size: "half" }));
+  const { id: viewId } = await adult.made("/views", { name: "Kitchen", cards });
+  const shows = async () => (await wall.get("/display/session")).body.cards;
+  assert.equal(await shows(), undefined);
+  assert.equal((await adult.send("PUT", `/displays/${wall.id}/view`, { viewId })).body.viewId, viewId);
+  assert.deepEqual(await shows(), [cards[1], cards[2]]);
+  await adult.send("PUT", `/views/${viewId}`, { name: "Kitchen", cards: [cards[0]], expectedVersion: 1 });
+  assert.deepEqual(await shows(), []);
+  assert.equal((await wall.get("/tvs/display")).status, 403);
+
+  assert.equal((await adult.send("DELETE", `/views/${viewId}`)).status, 204);
+  assert.equal(await shows(), undefined);
+  assert.equal((await adult.get("/displays")).body[0].viewId, undefined);
+});
+
 test("a code entered by two families at once lets the wall into one of them", async () => {
   const homes = await Promise.all([family("Maple House"), family("Harbor House")]);
   const adults = await Promise.all(homes.map((home) => home.as("adult")));
