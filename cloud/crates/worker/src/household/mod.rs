@@ -1,10 +1,12 @@
 //! One family: everything it has, in one database that only this object opens. It decides who may do
 //! what, and one call runs at a time. `cloud/README.md` says how to add an area.
+mod adults;
 mod backup;
 mod bank;
 mod chores;
 mod commands;
 mod credentials;
+pub mod devices;
 pub mod displays;
 mod inbox;
 mod jobs;
@@ -19,6 +21,7 @@ mod push;
 mod restore;
 mod rewards;
 pub mod sessions;
+mod tiles;
 mod today;
 mod views;
 mod work;
@@ -35,7 +38,8 @@ use crate::{
 use api::{
     Found, Invalid, Operation, Parameters,
     access::{Refused, Rule},
-    requests::{DevicesChange, Request as Wanted},
+    requests::Request as Wanted,
+    types::DevicePairRequest,
 };
 use credentials::Caller;
 pub use restore::moved;
@@ -55,6 +59,8 @@ const AREAS: &[Area] = &[
     ("chores", chores::STEPS),
     ("commands", commands::STEPS),
     ("credentials", credentials::STEPS),
+    ("devices", devices::STEPS),
+    ("displays", displays::STEPS),
     ("jobs", jobs::STEPS),
     #[cfg(feature = "local")]
     ("local", local::STEPS),
@@ -63,16 +69,19 @@ const AREAS: &[Area] = &[
     ("push", push::STEPS),
     ("rewards", rewards::STEPS),
     ("sessions", sessions::STEPS),
+    ("tiles", tiles::STEPS),
     ("views", views::STEPS),
 ];
 
 /// Answers a GET. One line per tag of the contract.
 fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
     match wanted {
+        Wanted::AdultsRead(wanted) => adults::read(look, caller, wanted),
         Wanted::AuthRead(wanted) => people::read_me(look, caller, wanted),
         Wanted::ChildrenRead(wanted) => people::read_children(look, caller, wanted),
         Wanted::ChoresRead(wanted) => chores::read(look, caller, wanted),
         Wanted::CredentialsRead(wanted) => keys::read(look, caller, wanted),
+        Wanted::DevicesRead(wanted) => devices::read(look, caller, wanted),
         Wanted::DisplaysRead(wanted) => displays::read(look, caller, wanted),
         Wanted::HouseholdRead(wanted) => people::read_household(look, caller, wanted),
         Wanted::InboxRead(wanted) => inbox::read(look, caller, wanted),
@@ -80,6 +89,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
         Wanted::PhonesRead(wanted) => sessions::read(look, caller, wanted),
         Wanted::PointsRead(wanted) => points::read(look, caller, wanted),
         Wanted::RewardsRead(wanted) => rewards::read(look, caller, wanted),
+        Wanted::TilesRead(wanted) => tiles::read(look, caller, wanted),
         Wanted::TodayRead(wanted) => today::read(look, caller, wanted),
         Wanted::ViewsRead(wanted) => views::read(look, caller, wanted),
         _ => not_ready(),
@@ -89,21 +99,18 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
 /// Does everything else. One line per tag of the contract.
 fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
     match wanted {
+        Wanted::AdultsChange(wanted) => adults::change(change, caller, wanted),
         Wanted::ChildrenChange(wanted) => people::change_children(change, caller, wanted),
         Wanted::ChoresChange(wanted) => chores::change(change, caller, wanted),
         Wanted::CredentialsChange(wanted) => keys::change(change, caller, wanted),
-        Wanted::DevicesChange(DevicesChange::RegisterDevicePush { body }) => {
-            push::register(change, caller, &body)
-        }
-        Wanted::DevicesChange(DevicesChange::UnregisterDevicePush) => {
-            push::unregister(change, caller)
-        }
+        Wanted::DevicesChange(wanted) => devices::change(change, caller, wanted),
         Wanted::DisplaysChange(wanted) => displays::change(change, caller, wanted),
         Wanted::HouseholdChange(wanted) => people::change_household(change, caller, wanted),
         Wanted::InboxChange(wanted) => inbox::change(change, caller, wanted),
         Wanted::PhonesChange(wanted) => sessions::change(change, caller, wanted),
         Wanted::PointsChange(wanted) => points::change(change, caller, wanted),
         Wanted::RewardsChange(wanted) => rewards::change(change, caller, wanted),
+        Wanted::TilesChange(wanted) => tiles::change(change, caller, wanted),
         Wanted::TodayChange(wanted) => today::change(change, caller, wanted),
         Wanted::ViewsChange(wanted) => views::change(change, caller, wanted),
         _ => not_ready(),
@@ -129,16 +136,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::FollowGoogleCalendar,
     Operation::AddHouseCalendar,
     Operation::ReplaceHouseEvents,
-    // devices
-    Operation::ListDevices,
-    Operation::CreateDevicePairing,
-    Operation::SetLockMessage,
-    Operation::UpdateDevice,
-    Operation::RevokeDevice,
-    Operation::GetDevice,
-    Operation::PairDevice,
-    Operation::CreateDeviceWebSession,
-    Operation::GetDeviceWebSession,
     // learning
     Operation::ListAwardRules,
     Operation::CreateAwardRule,
@@ -157,8 +154,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::CreateRecipe,
     Operation::GetRecipe,
     Operation::UpdateRecipe,
-    // phones
-    Operation::CreatePhoneWebSession,
     // screentime
     Operation::GetScreenTime,
     Operation::SpendScreenTime,
@@ -172,12 +167,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::GetWebFilter,
     Operation::SetWebFilter,
     Operation::GetGamesAllowances,
-    // tiles
-    Operation::ListHomeTiles,
-    Operation::AllowHomeTile,
-    Operation::UpdateHomeTile,
-    Operation::RemoveHomeTile,
-    Operation::ReportHomeTiles,
     // tvs
     Operation::ListTvs,
     Operation::CreateTv,
@@ -219,6 +208,10 @@ pub enum Call {
         challenge: String,
         name: String,
     },
+    /// A child's new device has an offer to be paired: `Answer`.
+    Pair(DevicePairRequest),
+    /// A device's link to its child's page: the token of that page, or nothing if the link is over.
+    OpenPage(String),
     /// A wall waits behind this door: `Answer` once it is one of the family's.
     Claim(String),
     /// The session behind this door ends: `Answer`.
@@ -244,6 +237,8 @@ pub struct Asked {
     pub shown: Shown,
     /// For `createDisplay`: the door of the wall that shows this code, as the Directory knows it.
     pub wall: Option<String>,
+    /// From a wall's browser: its network, as a keyed hash.
+    pub network: Option<String>,
 }
 
 #[durable_object]
@@ -295,6 +290,13 @@ impl DurableObject for Household {
             } => {
                 let swap = |change: &Change| sessions::swap(change, &code, &challenge, &name);
                 objects::answer(self.once(swap).await)
+            }
+            Call::Pair(wanted) => {
+                let answer = devices::pair(self, &wanted).await;
+                objects::answer(Ok(answer.unwrap_or_else(Answer::from)))
+            }
+            Call::OpenPage(door) => {
+                objects::answer(self.once(|change| devices::open_page(change, &door)).await)
             }
             Call::Claim(door) => {
                 let now = self.now();
@@ -410,19 +412,24 @@ impl Household {
     }
 
     async fn ask(&self, asked: Asked) -> Answer {
-        let at = match self.at() {
-            Ok(at) => at,
-            Err(fault) => return fault.into(),
-        };
-        let answer = match credentials::signature_fits(&self.store, &asked, at).await {
-            // From here to the end of `decide` nothing waits, so nothing else happens in this
-            // household between the check and the change.
-            Ok(true) => self.decide(&asked),
-            Ok(false) => Err(sign_in_first()),
-            Err(fault) => Err(fault),
-        };
+        let answer = self.answer(&asked).await;
         self.settle().await;
         answer.unwrap_or_else(Answer::from)
+    }
+
+    async fn answer(&self, asked: &Asked) -> Result<Answer, Fault> {
+        if !credentials::signature_fits(&self.store, asked, self.at()?).await? {
+            return Err(sign_in_first());
+        }
+        if let Found::Operation(Operation::AddAdult | Operation::UpdateAdult, _) =
+            api::find(&asked.method, &asked.path)
+        {
+            let (operation, parameters, _) = self.admit(asked, &self.now()?)?;
+            adults::claim(self, &wanted(asked, operation, &parameters)?).await?;
+        }
+        // From here to the end of `decide` nothing waits, so nothing else happens in this household
+        // between the check and the change. Whoever was in before `claim` can be out by now.
+        self.decide(asked)
     }
 
     async fn listen(&self, asked: &Asked) -> Result<Response, Fault> {
@@ -432,7 +439,9 @@ impl Household {
         // Nothing waits between the check and the open socket, or the credential could end unnoticed.
         let now = self.now()?;
         let (_, _, caller) = self.admit(asked, &now)?;
-        live::open(&self.state, &caller, now.at)
+        let socket = live::open(&self.state, &caller, now.at);
+        self.settle().await; // parents may have to hear about the wall's network
+        socket
     }
 
     /// Who asks for what, if they may.
@@ -443,6 +452,7 @@ impl Household {
         let look = Look::new(&self.store, now);
         let caller = credentials::find(&self.store, now, asked)?.ok_or_else(sign_in_first)?;
         allowed(&look, operation.rule(), &parameters, &caller)?;
+        displays::notice_network(self, now, &caller, asked)?;
         Ok((operation, parameters, caller))
     }
 
@@ -454,8 +464,7 @@ impl Household {
         if NOT_READY.contains(&operation) {
             return not_ready();
         }
-        let wanted = api::read(operation, &parameters, &asked.query, asked.body.as_bytes())
-            .map_err(invalid)?;
+        let wanted = wanted(asked, operation, &parameters)?;
         if rule.command {
             return commands::once(self, &now, &caller, asked, rule, wanted);
         }
@@ -464,6 +473,11 @@ impl Household {
             _ => self.change(&now, |work| change(work, &caller, wanted)),
         }
     }
+}
+
+fn wanted(asked: &Asked, operation: Operation, parameters: &Parameters) -> Result<Wanted, Fault> {
+    let body = asked.body.as_bytes();
+    api::read(operation, parameters, &asked.query, body).map_err(invalid)
 }
 
 /// The contract's rule for this operation, and whether the child in the path is one of this caller's.

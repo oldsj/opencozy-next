@@ -1,6 +1,6 @@
 //! What only the operator asks, who runs the installation: making a family, starting it, and its backups.
 //! No request leads here. `cloud/operator/` is the way in.
-use super::{Household, backup, credentials, people, restore, work::Change};
+use super::{Household, adults, backup, credentials, people, restore, work::Change};
 use crate::{
     answer::{Answer, nothing, ok},
     directory, door,
@@ -161,7 +161,7 @@ async fn make(household: &Household, family: &Family) -> Result<Answer, Fault> {
 
 fn everybody(change: &Change, family: &Family) -> Result<(Vec<Uuid>, Vec<Uuid>), Fault> {
     let parents = family.parents.iter();
-    let parents = parents.map(|new| people::add_adult(change, new.name.trim(), &new.email));
+    let parents = parents.map(|new| adults::add(change, new.name.trim(), &new.email));
     let parents = parents.collect::<Result<_, _>>()?;
     let children = family.children.iter().map(|new| {
         let id = new.id.map_or_else(|| change.new_id(), Ok)?;

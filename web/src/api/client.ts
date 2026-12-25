@@ -8,6 +8,7 @@ import { useMemo, useRef } from 'react';
 import type { components, paths } from './schema.gen';
 
 export type Me = components['schemas']['Me'];
+export type Adult = components['schemas']['Adult'];
 export type Child = components['schemas']['Child'];
 export type ApiError = components['schemas']['Error'];
 

@@ -30,8 +30,13 @@
     "Directory": { "type": "durable-object", "storage": "sqlite" },
     "Household": { "type": "durable-object", "storage": "sqlite" }
   },
-  // How often one network may try a code, or ask whether its own was entered (limit.rs).
-  "ratelimits": [{ "name": "TRIES", "namespace_id": "4207", "simple": { "limit": 90, "period": 60 } }],
+  // How often one network may try a code, or ask whether its own was entered; and how often it may bring a
+  // token that the Worker doesn't remember (limit.rs). A home has about 20, each asked for once a minute by
+  // every copy of the Worker that it reaches.
+  "ratelimits": [
+    { "name": "TRIES", "namespace_id": "4207", "simple": { "limit": 90, "period": 60 } },
+    { "name": "DOORS", "namespace_id": "4208", "simple": { "limit": 300, "period": 60 } }
+  ],
   // Each household's backups, sealed (backup.rs). Make the bucket before the first deploy: where it is can't
   // be changed later. README.md has the rule that keeps anybody from deleting a new one.
   "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "opencozy-backups" }],

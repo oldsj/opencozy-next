@@ -260,6 +260,154 @@ paths:
           $ref: '#/components/responses/UnprocessableEntity'
         default:
           $ref: '#/components/responses/Error'
+  /adults:
+    get:
+      operationId: listAdults
+      summary: The household's parents
+      tags:
+        - adults
+      x-actors:
+        - adult
+      responses:
+        '200':
+          description: Parents, the longest here first
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Adult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: addAdult
+      summary: Add a parent
+      description: |
+        They can do everything that the others can. The sign-in in front of the app has a list of addresses
+        of its own, and whoever runs the installation adds this one there too. 409 `address_unavailable` when
+        the address can't be used here, 409 `too_many_adults` at 10.
+      tags:
+        - adults
+      x-actors:
+        - adult
+      x-recent-auth: true
+      x-command: true
+      x-body-limit: 1024
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdultEdit'
+            example:
+              name: Olive
+              email: olive@example.test
+      responses:
+        '201':
+          description: Added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Adult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        default:
+          $ref: '#/components/responses/Error'
+  /adults/{adultId}:
+    parameters:
+      - name: adultId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+    put:
+      operationId: updateAdult
+      summary: Change a parent's name or address
+      description: |
+        A new address ends all their sessions, phones and assistants at once. From then on only the new
+        address gets in. 409 `address_unavailable` as for addAdult. Nobody changes their own address, so one
+        parent who can sign in always stays: 409 `own_account`.
+      tags:
+        - adults
+      x-actors:
+        - adult
+      x-recent-auth: true
+      x-command: true
+      x-body-limit: 1024
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdultEdit'
+            example:
+              name: Olive
+              email: olive.new@example.test
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Adult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: removeAdult
+      summary: Remove a parent
+      description: |
+        Ends all their sessions, phones and assistants at once. What they did stays in the history. Nobody
+        removes themselves, so the last one always stays: 409 `own_account`.
+      tags:
+        - adults
+      x-actors:
+        - adult
+      x-recent-auth: true
+      x-command: true
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        default:
+          $ref: '#/components/responses/Error'
   /children:
     get:
       operationId: listChildren
@@ -6002,6 +6150,40 @@ components:
           description: |
             When the adult last came through `/signin` in this session (for a phone and its web view,
             when the phone signed in). Operations with `x-recent-auth` need it to be at most 10 minutes ago.
+    Adult:
+      type: object
+      required:
+        - id
+        - name
+        - email
+        - you
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+        email:
+          type: string
+        you:
+          type: boolean
+          description: Whether this is the one who asks
+    AdultEdit:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - email
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 40
+          pattern: \S
+        email:
+          type: string
+          description: Of their Google account
+          maxLength: 254
+          pattern: ^[^@\s]+@[^@\s]+$
     ProfileColor:
       type: string
       enum:
@@ -9350,7 +9532,8 @@ components:
       required: true
       description: |
         Required on every state change. A retry with the same key, from the same caller with the
-        same body, gets the first answer (for 7 days) instead of doing it again.
+        same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+        `replaceHouseEvents` for an hour) instead of doing it again.
       schema:
         type: string
         minLength: 1

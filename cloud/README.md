@@ -123,6 +123,8 @@ It needs `npx wrangler login`, or `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TO
 - `Restore`, `TakeOver` and `{"Started": false}` say which family and which backup they are about, and want the family's
   ID on the next line.
 - When the lines come from a file or a program, the first refusal ends it.
+- Later parents are added in the app (`household/adults.rs`). Access has a list of addresses of its own, so theirs goes in
+  there too.
 
 ## Backups
 
@@ -171,8 +173,5 @@ Nobody finds their family without it, and it isn't in the backups. All it knows 
 
 ## What isn't here yet
 
-- Limits on how often somebody may try to sign in, needed before the first deploy. Pairing a wall has one
-  (`limit::tries`).
-- Adding parents to a household, changing their address, and removing them.
 - The import. A household that hasn't started answers 409 `not_started` to all but `/started` and what is in
   `BEFORE_THE_START` (`front.rs`), so the import has to go in there.
