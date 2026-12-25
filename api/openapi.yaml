@@ -148,8 +148,7 @@ paths:
         - service
         - assistant
       x-scopes: []
-      x-display-scopes:
-        - today
+      x-display-scopes: []
       responses:
         '200':
           description: The answer
@@ -1756,8 +1755,9 @@ paths:
       operationId: completeChore
       summary: Mark a chore done; it waits for an adult's approval
       description: |
-        `day` is the day it was done. Today and the two days before count; any other day, or a day the
-        chore wasn't on, is 409 `not_today`.
+        `day` is the day it was done. Today and the two days before count. Otherwise it is 409: `not_yet`
+        for a day to come, `too_late` for one longer ago, `before_first_day` for one before the family
+        moved here, and `not_on_list` for a day the chore wasn't on.
       tags:
         - today
       x-actors:
@@ -1809,8 +1809,9 @@ paths:
       operationId: checkRoutineStep
       summary: Tick a step of a routine; the last one sends the routine for approval
       description: |
-        `day` is the day it was done. Today and the two days before count; any other day, or a day the
-        routine wasn't on, is 409 `not_today`.
+        `day` is the day it was done. Today and the two days before count. Otherwise it is 409: `not_yet`
+        for a day to come, `too_late` for one longer ago, `before_first_day` for one before the family
+        moved here, and `not_on_list` for a day the routine wasn't on.
       tags:
         - today
       x-actors:
@@ -1892,6 +1893,73 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Error'
+  /children/{childId}/points:
+    post:
+      operationId: correctPoints
+      summary: Put a child's points right, up or down
+      description: |
+        For what no chore or reward explains. It is an entry of its own in the history, with its reason.
+        It never takes the balance below zero (409 `not_enough_points`); 0 is 422 `invalid_amount`.
+      tags:
+        - points
+      x-actors:
+        - adult
+        - phone
+      x-child-param: childId
+      x-command: true
+      x-body-limit: 1024
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: childId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - points
+                - reason
+              properties:
+                points:
+                  type: integer
+                  minimum: -10000
+                  maximum: 10000
+                  description: What to add; negative takes points away
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: \S
+            example:
+              points: 5
+              reason: Helped with the leaves before we had this app.
+      responses:
+        '201':
+          description: Corrected; the new entry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryEntry'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         default:
           $ref: '#/components/responses/Error'
   /points/{entryId}/reverse:
@@ -6618,8 +6686,9 @@ components:
             - reversed
             - redeemed
             - refunded
+            - corrected
             - one_more_minute
-          description: one_more_minute is the child asking for one more minute on the locked iPad (no points)
+          description: corrected is a parent putting the points right; one_more_minute is the child asking for one more minute on the locked iPad (no points)
         title:
           type: string
         points:

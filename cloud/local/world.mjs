@@ -1,0 +1,214 @@
+// The world around the Worker, on this machine only: this process plays Cloudflare Access, and the
+// families are made up. The Worker has no development sign-in. It checks the same kind of token as ever,
+// and asks Access for its keys; that request ends here, because `fetch` below answers it.
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { createTestHarness, experimental_readRawConfig } from "wrangler";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+export const shipped = experimental_readRawConfig({ config: `${root}wrangler.jsonc` }).rawConfig;
+export const SITE = "https://opencozy.example.test";
+
+const access = { team: "made-up", audience: "made-up-audience", issuer: "https://made-up.cloudflareaccess.com" };
+const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+
+globalThis.fetch = async (url) => {
+  if (String(url) !== `${access.issuer}/cdn-cgi/access/certs`) throw new Error("Nothing here reaches the outside");
+  // The first isn't a key the Worker can use, and must not get in the way of the one that is.
+  return Response.json({ keys: [{ kid: "two", kty: "EC" }, { ...publicKey.export({ format: "jwk" }), kid: "one", alg: "RS256" }] });
+};
+
+const part = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+/** What the app that asks for a code sends, and keeps the text behind it. */
+export const challenge = (verifier) => createHash("sha256").update(verifier).digest("base64url");
+
+/** A token as Access makes them. The rest is for making bad ones. */
+export function token(email, { claims = {}, header = {}, key = privateKey } = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  const good = { iss: access.issuer, aud: [access.audience], iat: now, nbf: now, exp: now + 3600, email, nonce: crypto.randomUUID() };
+  const signed = `${part({ alg: "RS256", kid: "one", ...header })}.${part({ ...good, ...claims })}`;
+  return `${signed}.${sign("sha256", signed, key).toString("base64url")}`;
+}
+
+/** A page and a script in place of the web app's, with its real headers. */
+function page() {
+  const folder = mkdtempSync(join(tmpdir(), "opencozy-page-"));
+  mkdirSync(join(folder, "assets"));
+  writeFileSync(join(folder, "index.html"), "<!doctype html><title>A page</title>");
+  for (const script of ["assets/app.js", "sw.js"]) writeFileSync(join(folder, script), "// a script\n");
+  copyFileSync(`${root}../web/public/_headers`, join(folder, "_headers"));
+  return folder;
+}
+
+/** The Worker for this machine: the same code, and what only a machine with made-up families may do. */
+export const here = {
+  config: {
+    ...shipped,
+    main: "crates/worker/build-local/index.js",
+    vars: { HOST: new URL(SITE).host, ACCESS_TEAM: access.team, ACCESS_AUDIENCE: access.audience },
+  },
+  secrets: { ADDRESS_KEY: randomBytes(32).toString("hex") },
+};
+
+/** Whether the process at the other end was gone. Any answer, also a bad one, is something else. */
+const cutOff = (error) => ["ECONNRESET", "ECONNREFUSED", "UND_ERR_SOCKET"].includes(error?.cause?.code);
+
+/** Starts a Worker that `npm run build` has built. */
+export async function start({ config, secrets } = here) {
+  const { build: _, ...built } = config;
+  const server = createTestHarness({
+    root,
+    workers: [{ config: { ...built, assets: { ...built.assets, directory: page() } }, secrets }],
+  });
+  await server.listen();
+  const world = { server, close: () => server.close(), log: () => server.getLogs().map((line) => line.message) };
+
+  /** Asks an object itself, past the Worker. Only a program that holds the binding can. */
+  world.object = async (binding, name, call) => {
+    const env = await server.getWorker().getEnv(); // a new one after a crash
+    const answer = await env[binding].getByName(name).fetch("https://object/", { method: "POST", body: JSON.stringify(call) });
+    if (!answer.ok) throw new Error(`${binding} answered ${answer.status}`);
+    return answer.json();
+  };
+
+  /** One request, as a browser or a program sends it. A redirect isn't followed. */
+  world.send = async (method, path, { headers, body, key = crypto.randomUUID(), patience = 20_000 } = {}) => {
+    const answer = await server.fetch(`${SITE}${path}`, {
+      method,
+      redirect: "manual",
+      signal: AbortSignal.timeout(patience),
+      headers: {
+        ...(method !== "GET" && { "Idempotency-Key": key }),
+        ...(body !== undefined && { "Content-Type": "application/json" }),
+        ...headers,
+      },
+      ...(body !== undefined && { body: typeof body === "string" ? body : JSON.stringify(body) }),
+    });
+    const text = await answer.text();
+    return { status: answer.status, headers: answer.headers, text, body: text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text };
+  };
+
+  /** Goes to `/signin` with this token from Access. */
+  world.signIn = (signed, { path = "/signin", cookie } = {}) =>
+    world.send("GET", path, { headers: { ...(signed && { "Cf-Access-Jwt-Assertion": signed }), ...(cookie && { Cookie: cookie }) } });
+
+  /** Waits for the runtime, which starts again by itself after a crash. What was asked just then may never be answered. */
+  world.back = async () => {
+    for (const end = Date.now() + 20_000; ; await wait(20)) {
+      const { status } = await world.send("GET", "/api/nothing", { patience: 1_000 }).catch((error) => {
+        if (error.name !== "TimeoutError" && !cutOff(error)) throw error;
+        return {};
+      });
+      if (status === 404) return;
+      if (Date.now() > end) throw new Error("the runtime didn't come back");
+    }
+  };
+
+  world.family = (settings) => family(world, settings);
+  return world;
+}
+
+/** Does this with all of them, many at a time. */
+export async function each(all, work) {
+  const left = [...all];
+  const some = async () => {
+    while (left.length > 0) await work(left.shift());
+  };
+  await Promise.all(Array.from({ length: 24 }, some));
+}
+
+const day = (offset, zone) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString("en-CA", { timeZone: zone });
+
+/** A made-up family with a household of its own, and callers of every kind for it. */
+async function family(world, { name, adults, children, zone = "America/New_York", firstDay = day(-30, zone), started = true }) {
+  const store = crypto.randomUUID();
+  const local = (call) => world.object("HOUSEHOLD", store, { Local: call });
+  const made = await local({ Make: { store, name, zone, first_day: firstDay, started, adults, children } });
+  const home = { ...made, store, name, today: (offset = 0) => day(offset, zone) };
+  let passed = 0;
+  /** So many seconds go by in this household. */
+  home.pass = (seconds) => {
+    passed += seconds;
+    return local({ Pass: seconds });
+  };
+  home.removeAdult = (id) => local({ RemoveAdult: id });
+  /** Ends the runtime in the middle of a change and waits for the new one, which knows only what was stored. */
+  home.crash = async () => {
+    const error = await local("Crash").catch((error) => error);
+    if (!cutOff(error)) throw new Error("the runtime didn't end", { cause: error });
+    await world.back();
+  };
+  home.rows = (sql) => local({ Rows: sql });
+  /** Everything the family has, without what a refused request may write. */
+  home.everything = async () => {
+    const all = {};
+    const names = await home.rows("SELECT json_quote(name) AS json FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\'");
+    for (const name of names.filter((name) => !["sqlite_sequence", "nonce", "command", "job"].includes(name))) {
+      const columns = await home.rows(`SELECT json_quote(name) AS json FROM pragma_table_info('${name}')`);
+      all[name] = await home.rows(`SELECT json_array(${columns.filter((column) => column !== "used").join(", ")}) AS json FROM ${name}`);
+    }
+    return all;
+  };
+
+  /** Somebody who can call: `as("phone")`, `as("display", { children: [id] })`. */
+  home.as = async (kind, { adult = made.adults[0], children = null, device, scopes = [], label = "Made up" } = {}) => {
+    if (kind === "device-web") device ??= (await home.as("device", { children, label })).id;
+    const key = kind === "device" ? generateKeyPairSync("ec", { namedCurve: "P-256" }) : undefined;
+    const [id, secret] = await local({
+      Issue: {
+        kind,
+        adult: ["adult", "phone", "assistant"].includes(kind) ? adult : null,
+        device: device ?? null,
+        children: ["device", "device-web"].includes(kind) ? (children ?? [made.children[0]]) : children,
+        scopes,
+        name: label,
+        public_key: key ? point(key.publicKey) : null,
+      },
+    });
+    return caller(world, { id, kind, secret, key: key?.privateKey, clock: () => Math.floor(Date.now() / 1000) + passed });
+  };
+  return home;
+}
+
+const COOKIES = { adult: "__Host-session", display: "__Host-display", "device-web": "__Host-device" };
+
+/** A client that shows the same thing with each request. */
+export function caller(world, { id, kind, secret, key, clock }) {
+  const shows = (method, path, body) => {
+    if (kind === "device") return signature(id, key, method, path, body, { timestamp: clock() });
+    return COOKIES[kind] ? { Cookie: `${COOKIES[kind]}=${secret}` } : { Authorization: `Bearer ${secret}` };
+  };
+  const send = (method, path, body, { headers, ...more } = {}) => {
+    const text = body === undefined || typeof body === "string" ? body : JSON.stringify(body);
+    return world.send(method, `/api${path}`, { ...more, body: text, headers: { ...shows(method, `/api${path}`, text), ...headers } });
+  };
+  /** What a POST made. */
+  const made = async (path, body) => {
+    const answer = await send("POST", path, body);
+    if (answer.status !== 201) throw new Error(`${path}: ${answer.text}`);
+    return answer.body;
+  };
+  return { id, kind, secret, key, send, made, get: (path) => send("GET", path), post: (path, body = {}, more) => send("POST", path, body, more) };
+}
+
+/** An uncompressed point, as the kid app sends its key. */
+function point(publicKey) {
+  const { x, y } = publicKey.export({ format: "jwk" });
+  return Buffer.concat([Buffer.of(4), Buffer.from(x, "base64url"), Buffer.from(y, "base64url")]).toString("base64url");
+}
+
+/** The headers of a signed request, as the kid app makes them. */
+export function signature(device, key, method, path, body = "", { timestamp = Math.floor(Date.now() / 1000), nonce = randomBytes(16).toString("base64url") } = {}) {
+  const hash = createHash("sha256").update(body).digest("hex");
+  const text = ["OPENCOZY-DEVICE-V1", method, path, timestamp, nonce, hash, device].join("\n");
+  return {
+    "X-OpenCozy-Device": device,
+    "X-OpenCozy-Timestamp": String(timestamp),
+    "X-OpenCozy-Nonce": nonce,
+    "X-OpenCozy-Signature": sign("sha256", Buffer.from(text), { key, dsaEncoding: "ieee-p1363" }).toString("base64url"),
+  };
+}

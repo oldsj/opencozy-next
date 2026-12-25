@@ -1,1 +1,17 @@
 allow-unwrap-in-tests = true
+
+# Each of these has its one or two places, marked with the reason. Anywhere else it is refused.
+disallowed-methods = [
+  { path = "worker::Env::durable_object", reason = "objects are reached through `objects::ask`" },
+  { path = "worker::Env::get_binding", reason = "it reaches an object too" },
+  { path = "worker::Env::var", reason = "it reads a secret too. `settings.rs` reads them all" },
+  { path = "worker::Env::object_var", reason = "it reads a secret too" },
+  { path = "worker::Env::secret", reason = "`settings.rs` reads them all" },
+  { path = "worker::Date::now", reason = "a household's time comes from its `Now`. Elsewhere: `runtime::now_ms`" },
+]
+disallowed-macros = [
+  { path = "worker::console_debug", reason = "it could say a person's words. The log gets one line per request and places in the code" },
+  { path = "worker::console_error", reason = "it could say a person's words. The log gets one line per request and places in the code" },
+  { path = "worker::console_log", reason = "it could say a person's words. The log gets one line per request and places in the code" },
+  { path = "worker::console_warn", reason = "it could say a person's words. The log gets one line per request and places in the code" },
+]

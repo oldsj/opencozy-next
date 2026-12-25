@@ -61,7 +61,7 @@ jobs:
           }
           part go '^(cmd|internal|tools|charts|scripts)/|^web/[^/]+\.go$|^(go\.mod|go\.sum|sqlc\.yaml|Dockerfile|\.dockerignore|\.golangci\.yml|\.github/workflows/ci\.yml)$'
           part web '^(web|api)/|^(redocly\.yaml|\.node-version|Makefile|\.github/workflows/ci\.yml)$'
-          part locks '^cloud/Cargo\.lock$'
+          part locks '^cloud/(Cargo\.lock|package-lock\.json|osv-scanner\.toml)$'
 
   web:
     name: Contract, web lint and unit tests

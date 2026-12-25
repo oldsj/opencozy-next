@@ -271,7 +271,7 @@ fn rule(
         return Err("x-scopes goes with service and assistant, always".into());
     }
     let display_scopes = list("x-display-scopes")?;
-    if display_scopes.as_ref().is_some_and(|all| !all.is_empty()) != may("display") {
+    if display_scopes.is_some() != may("display") {
         return Err("x-display-scopes goes with display, always".into());
     }
     let child = operation.get("x-child-param").map(|name| {

@@ -1,15 +1,15 @@
 name: Cloud
 
-# Checks the Rust in cloud/ (`make cloud`), only when it or the contract changes. It deploys nothing.
+# Checks the server in cloud/ (`make cloud`), only when it or the contract changes. It deploys nothing.
 #
 # Public repository: GitHub-hosted runners only, never self-hosted.
 
 on:
   push:
     branches: [main]
-    paths: [cloud/**, api/openapi.yaml, .github/workflows/cloud.yml]
+    paths: [cloud/**, api/openapi.yaml, web/public/_headers, .github/workflows/cloud.yml, .github/worker-build.sh]
   pull_request:
-    paths: [cloud/**, api/openapi.yaml, .github/workflows/cloud.yml]
+    paths: [cloud/**, api/openapi.yaml, web/public/_headers, .github/workflows/cloud.yml, .github/worker-build.sh]
   workflow_dispatch:
 
 permissions:
@@ -21,9 +21,9 @@ concurrency:
 
 jobs:
   check:
-    name: Generated code, format, clippy, tests and wasm build
+    name: Generated code, format, clippy and tests
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,4 +31,15 @@ jobs:
       # The runner has rustup; this installs what cloud/rust-toolchain.toml pins.
       - run: rustup toolchain install --no-self-update
         working-directory: cloud
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      # To change what is kept, change worker-build.sh: its content is the key.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/worker-build
+            ~/.cache/worker-build
+          key: worker-build-${{ hashFiles('.github/worker-build.sh') }}
+      - run: .github/worker-build.sh
       - run: make cloud
