@@ -1,0 +1,221 @@
+// Backups: what comes back is what was there, only the right key opens it, nobody who was removed comes
+// back with it, and a family is never in two places.
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { readdirSync } from "node:fs";
+import { after, test } from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
+import * as apple from "../local/outside/apple.mjs";
+import { here, start, token } from "../local/world.mjs";
+
+const world = await start();
+after(() => world.close());
+
+const folder = new URL("../local/things/", import.meta.url);
+const areas = await Promise.all(readdirSync(folder).map((file) => import(new URL(file, folder))));
+
+/** What only the operator can ask, straight at an object. */
+async function operator(store, call, at = world) {
+  const { status, json, code } = await at.object("HOUSEHOLD", store, { Operator: call });
+  return { status, code, body: json && JSON.parse(json) };
+}
+const bucket = async (at = world) => (await at.server.getWorker().getEnv()).BACKUPS;
+const files = async (home) => (await (await bucket()).list({ prefix: `${home.household}/` })).objects.map(({ key }) => key);
+
+/** Every row of every table in an object as text, found by asking the database and not the code that makes backups. */
+async function tables(store) {
+  const rows = (sql) => world.object("HOUSEHOLD", store, { Local: { Rows: sql } });
+  const names = await rows("SELECT json_quote(name) AS json FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name <> 'sqlite_sequence'");
+  const all = {};
+  for (const name of names) {
+    const columns = await rows(`SELECT json_quote(name) AS json FROM pragma_table_info('${name}')`);
+    all[name] = await rows(`SELECT json_quote('' || json_array(rowid, ${columns.join(", ")})) AS json FROM ${name} ORDER BY rowid`);
+  }
+  all.schema = await rows("SELECT json_array(type, name, sql) AS json FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE '\\_%' ESCAPE '\\' ORDER BY type, name");
+  return all;
+}
+
+async function until(what, done) {
+  for (const end = Date.now() + 15_000; ; await wait(50)) {
+    const found = await done();
+    if (found) return found;
+    if (Date.now() > end) throw new Error(`waited in vain: ${what}`);
+  }
+}
+
+test("a family comes back as it was, in one place only, and without those who were removed since", async () => {
+  const home = await world.family({ name: 'Maple "House" 🍁', adults: [["Olive", "olive@example.test"], ["Basil", "basil@example.test"]], children: ["Robin", "Wren"] });
+  const [childId] = home.children;
+  const [adult, display, phone, lost, wall, key] = await Promise.all(["adult", "display", "phone", "phone", "display", "service"].map((kind) => home.as(kind)));
+  const all = await home.as("display", { scopes: ["today", "chores:complete", "points:read"] });
+  for (const area of areas) await area.make({ home, adult, display: all, childId });
+  const chore = await adult.made("/chores", { childId, title: "Feed the cat", points: 7 });
+  const command = crypto.randomUUID();
+  const paid = await adult.post(`/today/chores/${chore.id}/complete`, {}, { key: command });
+  assert.equal(paid.status, 200);
+  // More than one piece and more than one page of rows.
+  await home.rows(`WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 5000)
+    INSERT INTO task (id, kind, child, title, points, days, since, steps, created, archived)
+    SELECT 'old-' || n, 'chore', '${childId}', 'Bücher ' || n || hex(randomblob(60)), 9007199254740993, 1, '2026-01-01', '[]', 1, 1 FROM n`);
+  const device = await home.as("device");
+  const page = await home.as("device-web", { device: device.id });
+  const [door] = await home.rows(`SELECT json_quote(door) AS json FROM credential WHERE id = '${device.id}'`);
+  await home.rows(`INSERT INTO code (door, adult, challenge, until) VALUES ('a code that waits', '${home.adults[0]}', '', 9999999999)`);
+  const history = await adult.get(`/children/${childId}/history`);
+
+  const { body: file } = await operator(home.store, "BackUp");
+  const before = await tables(home.store);
+  assert.ok(before.task.length > 5000 && before.entry.length > 0 && before.command.length > 0);
+  // What happens after it isn't in it, but whoever is out stays out.
+  assert.equal((await adult.post("/chores", { childId, title: "Too late", points: 1 })).status, 201);
+  for (const path of [`/phones/${lost.id}`, `/displays/${wall.id}`, `/credentials/${key.id}`]) assert.equal((await adult.send("DELETE", path)).status, 204);
+  await home.removeAdult(home.adults[1]);
+  await world.object("DIRECTORY", "directory", { Doors: { household: home.household, doors: [{ number: 1_000_000, key: door, until: null, open: false }] } });
+
+  const [old, store] = [home.store, crypto.randomUUID()];
+  assert.equal((await operator(store, { Restore: file })).status, 200);
+  const there = await tables(store);
+  assert.deepEqual(there.backup, ["[1,1,null,0,1]"], "it rests");
+  assert.deepEqual({ ...there, backup: before.backup }, before);
+  await assert.rejects(world.object("HOUSEHOLD", store, { SignOut: "x" }), /410/);
+  assert.equal((await phone.get("/children")).status, 200, "the old one still answers");
+  assert.equal((await operator(store, { Restore: file })).code, "not_empty");
+
+  const over = { TakeOver: { lost: false, parents: [] } };
+  const socket = await all.listen();
+  assert.equal((await operator(store, over)).status, 204);
+  assert.equal(await socket.end(), 1012, "the wall connects again");
+  await assert.rejects(all.listen(), /503/, "the Worker still remembers the old one, once");
+  await (await all.listen()).heard();
+  await assert.rejects(world.object("HOUSEHOLD", old, { SignOut: "x" }), /410/);
+  assert.equal((await adult.get("/children")).status, 200);
+  assert.deepEqual((await adult.get(`/children/${childId}/history`)).body, history.body);
+  const again = await adult.post(`/today/chores/${chore.id}/complete`, {}, { key: command });
+  assert.deepEqual([again.headers.get("Idempotent-Replayed"), again.text], ["true", paid.text]);
+  assert.deepEqual([(await phone.get("/children")).status, (await display.get("/household")).status], [200, 403]);
+  for (const out of [lost, wall, key, device, page]) assert.equal((await out.get("/children")).status, 401, out.kind);
+  assert.deepEqual((await tables(store)).code, []);
+  const enters = async (email) => (await world.signIn(token(email))).headers.get("Location");
+  assert.deepEqual([await enters("olive@example.test"), await enters("basil@example.test")], ["/", "/login?error=no_adult"]);
+  assert.equal((await operator(store, over)).status, 204, "asked twice");
+
+  // Only the new one makes backups, and the way back is the same way.
+  home.store = store;
+  await home.pass(86_400);
+  await until("a backup of the new one", async () => (await files(home)).length === 2);
+  assert.equal((await operator(old, over)).status, 204);
+  await until("the old one", async () => (await adult.get("/children")).status === 200);
+  await assert.rejects(world.object("HOUSEHOLD", store, { SignOut: "x" }), /410/);
+});
+
+test("no family is left without a parent, and an object that comes back too late stays out of it", async () => {
+  const home = await world.family({ name: "Willow House", adults: [["Olive", "willow@example.test"]], children: ["Robin"] });
+  const [display, later, last] = await Promise.all(["display", "display", "display"].map((kind) => home.as(kind, { scopes: ["today"] })));
+  const [olive] = home.adults;
+  const enters = async () => (await world.signIn(token("willow@example.test"))).headers.get("Location");
+  const { body: file } = await operator(home.store, "BackUp");
+  await home.removeAdult(olive);
+  const store = crypto.randomUUID();
+  assert.equal((await operator(store, { Restore: file })).status, 200);
+  assert.equal((await operator(store, { TakeOver: { lost: false, parents: [] } })).code, "no_parent");
+  assert.equal((await display.get("/today")).status, 200, "the old one still answers");
+  assert.equal(await enters(), "/login?error=no_adult");
+  assert.equal((await operator(store, { TakeOver: { lost: true, parents: [olive] } })).status, 204);
+  assert.equal(await enters(), "/");
+  assert.deepEqual([(await display.get("/today")).status, (await display.get("/today")).status], [503, 200]);
+
+  // The old one was given up as lost and never heard of it. Its night comes, with an old copy.
+  await home.rows("UPDATE backup SET resting = 0");
+  await home.pass(86_400);
+  await until("it rests again", async () => (await home.rows("SELECT CAST(resting AS TEXT) AS json FROM backup"))[0] === 1);
+  assert.deepEqual(await files(home), [file]);
+  assert.equal((await display.get("/today")).status, 200);
+
+  // The Directory loses the doors, and then everything.
+  await world.object("DIRECTORY", "directory", { Move: { household: home.household, store, doors: [] } });
+  assert.equal((await later.get("/today")).status, 401);
+  assert.equal((await operator(store, "OpenDoors")).status, 204);
+  assert.deepEqual([(await last.get("/today")).status, await enters()], [200, "/"]);
+  const elsewhere = await start();
+  try {
+    const good = await (await (await bucket()).get(file)).arrayBuffer();
+    await (await bucket(elsewhere)).put(file, good);
+    assert.equal((await operator(store, { Restore: file }, elsewhere)).status, 200);
+    assert.equal((await operator(store, { TakeOver: { lost: false, parents: [] } }, elsewhere)).status, 404);
+    assert.equal((await operator(store, { TakeOver: { lost: true, parents: [] } }, elsewhere)).status, 204);
+    assert.equal((await elsewhere.signIn(token("willow@example.test"))).headers.get("Location"), "/");
+  } finally {
+    await elsewhere.close();
+  }
+});
+
+test("a backup opens only with the key, whole, unchanged and under its own name", async () => {
+  const home = await world.family({ name: "Harbor House", adults: [["Olive", "harbor@example.test"]], children: ["Robin"] });
+  await home.rows(`WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 20)
+    INSERT INTO adult (id, name, email, created, removed) SELECT 'old-' || n, hex(randomblob(40000)), n, 1, 1 FROM n`);
+  const { body: file } = await operator(home.store, "BackUp");
+  const r2 = await bucket();
+  const good = Buffer.from(await (await r2.get(file)).arrayBuffer());
+  for (const word of ["Harbor", "Robin", "CREATE", home.children[0]]) assert.ok(!good.includes(word), word);
+
+  const first = 4 + good.readUInt32BE(0);
+  assert.ok(first < good.length, "more than one piece");
+  const flipped = Buffer.from(good);
+  flipped[good.length - 100] ^= 1;
+  const other = await world.family({ name: "Maple House", adults: [["Olive", "maple@example.test"]], children: [] });
+  const bad = {
+    changed: [file, flipped],
+    "without its end": [file, good.subarray(0, first)],
+    "in another order": [file, Buffer.concat([good.subarray(first), good.subarray(0, first)])],
+    empty: [file, Buffer.alloc(0)],
+    "as if it were newer": [`${home.household}/2027-01-01T00:00:00Z`, good],
+    "as another family's": [`${other.household}/${file.split("/")[1]}`, good],
+  };
+  const store = crypto.randomUUID();
+  for (const [why, [name, bytes]] of Object.entries(bad)) {
+    await r2.put(name, bytes);
+    assert.equal((await operator(store, { Restore: name })).code, "backup_unreadable", why);
+  }
+  const elsewhere = await start({ ...here, secrets: { ...here.secrets, SEAL_KEY: randomBytes(32).toString("base64") } });
+  try {
+    await (await bucket(elsewhere)).put(file, good);
+    assert.equal((await operator(store, { Restore: file }, elsewhere)).code, "backup_unreadable", "another key");
+  } finally {
+    await elsewhere.close();
+  }
+  await other.rows("INSERT INTO step (area, number) VALUES ('people', 99)");
+  const { body: newer } = await operator(other.store, "BackUp");
+  assert.equal((await operator(store, { Restore: newer })).code, "backup_newer");
+  // Nothing of all that has stayed.
+  await r2.put(file, good);
+  assert.equal((await operator(store, { Restore: file })).status, 200);
+});
+
+test("every night there is one, old ones go, and parents hear when it stops working", async () => {
+  const home = await world.family({ name: "Cedar House", adults: [["Olive", "cedar@example.test"]], children: ["Robin"] });
+  const state = async () => (await home.rows("SELECT json_array(failing IS NOT NULL, told) AS json FROM backup"))[0];
+  await home.pass(86_400);
+  const [first] = await until("the first", async () => ((await files(home)).length === 1 ? files(home) : undefined));
+  const [due] = await home.rows("SELECT json_quote(strftime('%FT%TZ', due, 'unixepoch')) AS json FROM job WHERE kind = 'backup' AND tries = 0");
+  assert.equal(new Date(due).toLocaleTimeString("en-US", { timeZone: "America/New_York" }), "3:00:00 AM");
+  await home.pass(31 * 86_400);
+  await until("the next", async () => (await files(home)).some((name) => name > first));
+  await until("the end of the first", async () => !(await files(home)).includes(first));
+
+  const address = randomBytes(32).toString("hex");
+  const phone = await home.as("phone");
+  assert.equal((await phone.send("PUT", "/phone/session/push", { token: address, environment: "production" })).status, 200);
+  // A column that JSON can't hold exactly.
+  await home.rows("CREATE TABLE odd (value REAL) STRICT");
+  await home.pass(86_400);
+  await until("a try", async () => (await state())[0] === 1);
+  assert.deepEqual(await state(), [1, 0], "it may still work tonight");
+  await home.pass(6 * 3600);
+  const [heard] = await apple.to(address);
+  assert.equal(heard.payload.aps.alert.title, "Last night’s backup didn’t work");
+  assert.deepEqual(await state(), [1, 1]);
+  await home.rows("DROP TABLE odd");
+  await home.pass(3600);
+  await until("it works again", async () => (await state())[0] === 0);
+  assert.deepEqual(await state(), [0, 0]);
+});
