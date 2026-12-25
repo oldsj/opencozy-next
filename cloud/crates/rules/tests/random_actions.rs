@@ -766,8 +766,9 @@ impl Family {
                 "paid for a closed TV"
             );
             if ended.why == Why::HouseSilent {
+                // A question in the very second it ended came too late to go on.
                 let since = ended.at + -HOUSE_SECONDS;
-                assert_eq!(self.asked.range(since..=ended.at).last(), Some(&since));
+                assert_eq!(self.asked.range(since..ended.at).last(), Some(&since));
             }
             charged += ended.session.charged;
         }
@@ -828,4 +829,24 @@ proptest! {
             family.run(action);
         }
     }
+}
+
+/// The random test found this one, but rarely does: the house asks again in the very second its last
+/// answer runs out. The session is over by then, and the child pays for those five minutes.
+#[test]
+fn a_question_as_the_last_answer_runs_out_is_too_late() {
+    let mut family = Family::new(Moment(1_793_400_000), "America/New_York");
+    for action in [
+        Action::House(false),
+        Action::StartTv(0, Some(0), false),
+        Action::Wait(HOUSE_SECONDS),
+        Action::House(true),
+    ] {
+        family.run(action);
+    }
+    let [ended] = family.tvs.ended.as_slice() else {
+        panic!("not one session")
+    };
+    assert_eq!(ended.why, Why::HouseSilent);
+    assert_eq!(ended.session.charged, HOUSE_SECONDS);
 }
