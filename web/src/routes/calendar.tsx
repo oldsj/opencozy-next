@@ -366,7 +366,7 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
                 title={s.name}
                 meta={
                   <>
-                    {[providerLabels[s.provider], s.houseKey, s.showOnDisplay ? 'On the wall display' : 'Adults only', syncedLabel(s)].filter(Boolean).join(' · ')}
+                    {[providerLabels[s.provider], s.houseKey, s.showOnDisplay ? 'On the wall display' : 'Adults only', s.madeBy && `added by ${s.madeBy.name}`, syncedLabel(s)].filter(Boolean).join(' · ')}
                     {s.error ? <span className="mt-1 block">{calendarErrorText[s.error]}</span> : null}
                   </>
                 }

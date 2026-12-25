@@ -2468,7 +2468,7 @@ export interface components {
             version: number;
         };
         ChildName: string;
-        /** @description The parent who paired or made it, also one who was removed. Missing when nobody noted it. */
+        /** @description The parent who paired, made or added it, also one who was removed. Missing when nobody noted it. */
         Maker: {
             id: components["schemas"]["Id"];
             name: string;
@@ -3381,6 +3381,8 @@ export interface components {
             googleConnectionId?: components["schemas"]["Id"];
             /** @description For a calendar the house sends, the name it sends it under */
             houseKey?: components["schemas"]["HouseKey"];
+            /** @description Only for a link, the parent who added it */
+            madeBy?: components["schemas"]["Maker"];
             version: number;
         };
         CalendarList: {
@@ -4234,7 +4236,7 @@ export interface operations {
     removeAdult: {
         parameters: {
             query?: {
-                /** @description Also remove the wall displays, children's devices and keys that they paired or made (`madeBy`) */
+                /** @description Also remove the wall displays, children's devices, keys and calendar links that they paired, made or added (`madeBy`) */
                 withMade?: boolean;
             };
             header: {

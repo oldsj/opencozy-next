@@ -506,6 +506,9 @@ schemas:
       houseKey:
         $ref: common.yaml#/schemas/HouseKey
         description: For a calendar the house sends, the name it sends it under
+      madeBy:
+        $ref: adults.yaml#/schemas/Maker
+        description: Only for a link, the parent who added it
       version:
         type: integer
   CalendarList:

@@ -22,19 +22,26 @@ export function ParentsPage() {
   const [removing, setRemoving] = useState<Adult | null>(null);
   const [withMade, setWithMade] = useState(true);
 
-  // What the one who is being removed has paired or made. Their assistants go with them anyway.
+  // What the one who is being removed has paired, made or added. Their assistants go with them anyway.
   const asks = { enabled: removing !== null };
   const walls = $api.useQuery('get', '/displays', {}, asks);
   const devices = $api.useQuery('get', '/devices', {}, asks);
   const keys = $api.useQuery('get', '/credentials', {}, asks);
+  const calendars = $api.useQuery('get', '/calendars', {}, asks);
   const theirs = <T extends { madeBy?: { id: string } }>(list: T[] = []) => list.filter((one) => one.madeBy?.id === removing?.id);
   const theirKeys = theirs(keys.data?.items).filter((c) => c.kind === 'service');
+  const theirDevices = theirs(devices.data?.devices);
   const made = [
     ...theirs(walls.data).map((d) => `${d.name} (wall display)`),
-    ...theirs(devices.data?.devices).map((d) => `${d.name} (child’s device)`),
+    ...theirDevices.map((d) => `${d.name} (child’s device)`),
     ...theirKeys.map((c) => `${c.name} (house key)`),
+    ...theirs(calendars.data?.calendars).map((c) => `${c.name} (calendar link)`),
   ];
-  const notListed = walls.isError || devices.isError || keys.isError;
+  const notListed = walls.isError || devices.isError || keys.isError || calendars.isError;
+  const consequences = [
+    ...(theirDevices.some((d) => d.platform === 'ios') || devices.isError ? ['iPads removed this way lock the next time they connect, and have to be paired again.'] : []),
+    ...(theirKeys.length > 0 || keys.isError ? ['Whatever uses a removed house key at home stops working.'] : []),
+  ];
 
   const open = (who: Adult | 'new') => { reauth.first(() => { add.reset(); update.reset(); setEditing(who); }); };
   const close = () => { setEditing(null); };
@@ -113,18 +120,18 @@ export function ParentsPage() {
         description="They are signed out everywhere at once, on phones too, and their Google calendars are disconnected. What they did stays in the history."
         confirmLabel="Remove"
         tone="danger"
-        pending={remove.isPending || walls.isLoading || devices.isLoading || keys.isLoading}
+        pending={remove.isPending || walls.isLoading || devices.isLoading || keys.isLoading || calendars.isLoading}
         error={remove.error && !reauth.needsSignIn(remove.error) ? errorMessage(remove.error) : undefined}
         onCancel={() => { setRemoving(null); }}
         onConfirm={() => { if (removing) confirmRemove(removing); }}
       >
         {(made.length > 0 || notListed) && (
           <div className="grid gap-3">
-            {made.length > 0 && <List aria-label="What they paired or made">{made.map((one, n) => <ListRow key={n} title={one} />)}</List>}
-            {notListed && <Notice tone="attention">Not everything they paired or made could be listed.</Notice>}
+            {made.length > 0 && <List aria-label="What they paired, made or added">{made.map((one, n) => <ListRow key={n} title={one} />)}</List>}
+            {notListed && <Notice tone="attention">Not everything they paired, made or added could be listed.</Notice>}
             <Checkbox
-              label="Remove what they paired or made, too"
-              hint={theirKeys.length > 0 || keys.isError ? 'Whatever uses a removed house key at home stops working.' : undefined}
+              label="Remove what they paired, made or added, too"
+              hint={consequences.length > 0 ? consequences.join(' ') : undefined}
               checked={withMade}
               onChange={(e) => { setWithMade(e.target.checked); }}
             />

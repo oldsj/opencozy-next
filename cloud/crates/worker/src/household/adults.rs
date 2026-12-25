@@ -3,7 +3,7 @@
 //! Nobody removes themselves or changes their own address. Whoever does it to another has just signed
 //! in, so one parent whose address works always stays.
 use super::{
-    Household,
+    Household, calendar,
     credentials::{self, Caller},
     devices, google,
     live::Topic,
@@ -94,7 +94,7 @@ pub fn add(change: &Change, name: &str, address: &str) -> Result<Uuid, Fault> {
 }
 
 /// They are out everywhere, at once. The calendars of their Google accounts go too, and perhaps what they
-/// paired or made. What they did stays in the history.
+/// paired, made or added. What they did stays in the history.
 pub fn remove(change: &Change, id: Uuid, with_made: bool) -> Result<(), Fault> {
     let address: Option<String> = change
         .returning(
@@ -107,6 +107,7 @@ pub fn remove(change: &Change, id: Uuid, with_made: bool) -> Result<(), Fault> {
     google::disconnect_all_of(change, id)?;
     if with_made {
         credentials::remove_made_by(change, id)?;
+        calendar::remove_links_of(change, id)?;
     }
     change.tell(Topic::Household, None);
     Ok(())
