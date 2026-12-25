@@ -2,7 +2,7 @@
 //! after Access has said whose address it is.
 use super::{
     credentials::{self, Caller, New},
-    jobs, not_ready, people, push, sign_in_first,
+    jobs, people, push, sign_in_first,
     work::{Change, Look},
 };
 use crate::{
@@ -10,6 +10,7 @@ use crate::{
     door,
     fault::{Fault, must, not_found},
     runtime,
+    signin::session_cookie,
 };
 use api::{
     access::Kind,
@@ -128,9 +129,46 @@ pub fn bad_code() -> Fault {
     sign_in_first()
 }
 
+/// In the app's web view this signs the phone out too. Otherwise the app would sign it in again at once.
 pub fn sign_out(change: &Change, door: &str) -> Result<Answer, Fault> {
-    credentials::remove(change, &[Kind::Adult], door)?;
+    let phone: Option<Uuid> = change.one(
+        "SELECT json_quote(device) AS json FROM credential
+         WHERE door = ?1->>'door' AND kind = 'adult' AND device IS NOT NULL",
+        json!({"door": door}),
+    )?;
+    let of = phone.map_or_else(|| door.to_owned(), |phone| phone.to_string());
+    credentials::remove(change, &[Kind::Adult, Kind::Phone], &of)?;
     nothing()
+}
+
+/// A session for the web view of this phone's app, in place of the one it had. It ends with the phone's at
+/// the latest, and the parent proved who they are when the phone signed in, not now.
+fn open_web_view(change: &Change, phone: &Caller) -> Result<Answer, Fault> {
+    credentials::close_pages(change, phone.id)?;
+    let until: Option<i64> = change.one(
+        "SELECT CAST(until AS TEXT) AS json FROM credential WHERE id = ?1->>'id'",
+        json!({"id": phone.id}),
+    )?;
+    let lasts = WEB_S.min(must(until)? - change.now.at.0);
+    let new = New {
+        kind: Kind::Adult,
+        adult: phone.adult,
+        device: Some(phone.id),
+        scopes: &[],
+        children: None,
+        name: "",
+        lasts: Some(lasts),
+        public_key: None,
+    };
+    let (id, token) = credentials::issue(change, &new)?;
+    change.run(
+        "UPDATE credential SET signed_in = ?1->>'signed_in' WHERE id = ?1->>'id'",
+        json!({"id": id, "signed_in": phone.signed_in}),
+    )?;
+    Ok(Answer {
+        cookie: Some(session_cookie(&token, lasts)),
+        ..nothing()?
+    })
 }
 
 pub fn read(look: &Look, caller: &Caller, wanted: PhonesRead) -> Result<Answer, Fault> {
@@ -151,7 +189,7 @@ pub fn change(change: &Change, caller: &Caller, wanted: PhonesChange) -> Result<
     let phone = match wanted {
         PhonesChange::PhoneSignOut => caller.id,
         PhonesChange::RevokePhoneSession { phone_session_id } => phone_session_id,
-        PhonesChange::CreatePhoneWebSession => return not_ready(),
+        PhonesChange::CreatePhoneWebSession => return open_web_view(change, caller),
         PhonesChange::RegisterPhonePush { body } => return push::register(change, caller, &body),
         PhonesChange::UnregisterPhonePush => return push::unregister(change, caller),
         PhonesChange::SetPushMute { body } => return push::mute(change, caller, &body),
