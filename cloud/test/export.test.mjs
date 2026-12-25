@@ -17,12 +17,18 @@ const LEFT_OUT = {
   "credential.device": "an ID",
   "credential.door": "a hash of what opens the door",
   "credential.public_key": "a device's key",
+  "device.silent": "whether parents were told that it is silent",
   door_change: "what the Directory hasn't heard yet",
   "entry.number": "the order of the list",
   "entry.source": "an ID",
   "entry.undoes": "an ID",
   "finish.child": "the child it is listed with",
+  house: "when the house last asked, and whether parents were told that it stopped",
   job: "what is to be done next",
+  key_rule: "which rules a learning app's key may use, by their IDs",
+  "learning_award.event": "the app's ID",
+  "learning_award.rule": "an ID",
+  "learning_award.rule_version": "which version of the rule it was",
   link: "opens a device's page once, within minutes",
   nonce: "signatures that were used",
   "occurrence.finish": "an ID",
@@ -31,6 +37,21 @@ const LEFT_OUT = {
   push_proof: "what shows Apple that it is us",
   "redemption.reward": "an ID",
   step: "the versions of the tables",
+  "time_request.credit": "an ID",
+  told: "until when a device may be open",
+  "tv.number": "what the house calls it",
+  "tv.open_until": "in the list of who opened it",
+  "tv.power": "whether it is on now",
+  "tv.power_at": "since when",
+  "tv.quiet_from": "when to ask again who is watching",
+  "tv.tried": "when it last tried to go online",
+  "tv.tries_from": "since when it has tried",
+  "tv_opening.session": "an ID",
+  tv_question: "who is watching, over in minutes",
+  "tv_session.hours_end": "a limit while it was on",
+  "tv_session.tv_opens": "a limit while it was on",
+  "unlock.credit": "an ID",
+  "unlock.ending": "how the rest of the time is given back, while a device locks",
   wall_network: "a hash of where a wall was",
 };
 
@@ -48,6 +69,10 @@ test("a parent can take everything along, but no key", async () => {
   await adult.made(`/children/${childId}/redemptions`, { rewardId });
   await home.rows(`INSERT INTO hours VALUES ('${childId}', '15:00', '19:00', '09:00', '20:00')`);
 
+  const [tv] = await home.rows("SELECT json_quote(id) AS json FROM tv WHERE room = 'Den'");
+  const watched = (id, child) => home.rows(`INSERT INTO tv_session (id, tv, child, started, charged, ended, why) VALUES ('${id}', '${tv}', ${child}, 1000, 60, 1060, 'done')`);
+  await Promise.all([watched("one", `'${childId}'`), watched("two", "NULL")]);
+
   const { status, body, text } = await adult.get("/household/export");
   assert.equal(status, 200);
   assert.equal(body.household.name, 'Maple "House" 🍁');
@@ -58,8 +83,12 @@ test("a parent can take everything along, but no key", async () => {
   assert.equal(robin.points, history.balance);
   assert.equal(robin.pointsHistory.reduce((sum, { points }) => sum + points, 0), history.balance);
   assert.deepEqual([wren.points, wren.pointsHistory], [0, []]);
-  assert.deepEqual(robin.bankedTime.map(({ target, boughtWith, seconds, secondsLeft }) => [target, boughtWith, seconds, secondsLeft]), [["ipad", "30 minutes of iPad", 1800, 1800]]);
+  const { target, seconds, secondsLeft } = robin.bankedTime.find(({ boughtWith }) => boughtWith === "30 minutes of iPad");
+  assert.deepEqual([target, seconds, secondsLeft], ["ipad", 1800, 1800]);
   assert.deepEqual([robin.allowedHours, wren.allowedHours], [{ schoolNights: ["15:00", "19:00"], weekends: ["09:00", "20:00"] }, undefined]);
+  const times = { startedAt: "1970-01-01T00:16:40Z", endedAt: "1970-01-01T00:17:40Z", endReason: "done" };
+  assert.deepEqual([robin.tvTime, wren.tvTime, body.tvWatchedByParents], [[{ tvName: "Den TV", ...times, secondsUsed: 60 }], [], [{ tvName: "Den TV", ...times }]]);
+  assert.deepEqual([body.recipes.length, body.meals[0].title, robin.ipadTime.length, wren.ipadTime.length], [1, "Lentil soup", 1, 0]);
   for (const secret of await home.rows("SELECT json_quote(door) AS json FROM credential")) assert.ok(!text.includes(secret));
 
   const tables = await home.rows("SELECT json_quote(name) AS json FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name <> 'sqlite_sequence'");
