@@ -3,9 +3,10 @@
 // tested here as soon as it leaves the household's list of what isn't ready: local/things says what it
 // can be asked with.
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import { areas } from "../local/areas.mjs";
+import { address } from "../local/things/displays.mjs";
 import { SITE, each, signature, start } from "../local/world.mjs";
 import { KINDS, SCOPES, notReady, operations, resolve } from "../local/contract.mjs";
 
@@ -140,6 +141,22 @@ test("what is open to everybody gives nothing away", async () => {
     const answer = await world.send(method, path);
     assert.deepEqual([answer.status, code(answer)], [status, why], `${method} ${path}`);
   }
+});
+
+test("one network can't keep the Directory busy with made-up tokens, and nobody hears a 401 for it", async () => {
+  const home = await world.family({ name: "Maple House", adults: [["Olive", "olive@example.test"]], children: ["Robin"] });
+  const wall = await home.as("display", { scopes: ["today"] });
+  const headers = { "CF-Connecting-IP": address() };
+  const made = () => world.send("GET", "/api/today", { headers: { ...headers, Authorization: `Bearer ocp_${randomBytes(32).toString("base64url")}` } });
+  // More than twice what is allowed: the count starts again with each minute, which can fall in between.
+  const answers = await Promise.all(Array.from({ length: 700 }, made));
+  const over = answers.filter((answer) => answer.status !== 401);
+  assert.ok(over.length > 0);
+  for (const answer of over) assert.deepEqual([answer.status, code(answer), answer.headers.get("Retry-After")], [429, "too_many_requests", "60"]);
+  // A wall that has just come online there waits, and keeps its saved day. Elsewhere it gets in.
+  const waits = await wall.send("GET", "/today", undefined, { headers });
+  assert.ok([429, 200].includes(waits.status), waits.text); // 200 in a new minute
+  assert.equal((await wall.get("/today")).status, 200);
 });
 
 test("another site's page changes nothing with a parent's cookie", async () => {

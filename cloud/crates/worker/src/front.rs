@@ -6,7 +6,7 @@ use crate::{
     door::{self, Shown},
     fault::{Fault, not_found, refuse, refused},
     household::{self, Asked, NOT_READY, not_ready, sign_in_first},
-    objects, pairing,
+    limit, objects, pairing,
     runtime::{hash, now_ms, read},
     signin::session_cookie,
 };
@@ -97,7 +97,7 @@ pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<An
         wall: None,
     };
     for shown in door::shown(request)? {
-        let Some(leads) = leads(env, shown.door()).await? else {
+        let Some(leads) = leads(request, env, shown.door()).await? else {
             continue;
         };
         if operation == Operation::GetStarted {
@@ -135,13 +135,14 @@ pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<An
 }
 
 /// Where a door leads. A door that leads nowhere is asked for each time.
-async fn leads(env: &Env, door: String) -> Result<Option<Leads>, Fault> {
+async fn leads(request: &Request, env: &Env, door: String) -> Result<Option<Leads>, Fault> {
     let now = now_ms();
     let fresh = |(since, _): &&(i64, Leads)| now - since < REMEMBER_MS;
     let known = KNOWN.with_borrow(|known| known.get(&door).filter(fresh).cloned());
     if let Some((_, leads)) = known {
         return Ok(Some(leads));
     }
+    limit::doors(request, env).await?;
     let found = objects::directory(env, &directory::Call::Find(door.clone())).await?;
     let directory::Reply::Leads(leads) = found else {
         return Ok(None);
@@ -222,7 +223,7 @@ impl Public<'_> {
             Wanted::AuthChange(AuthChange::Logout) => {
                 done.cookie = Some(session_cookie("", 0));
                 if let Some(session) = door::cookie(request, door::SESSION)?
-                    && let Some(leads) = leads(env, session.door()).await?
+                    && let Some(leads) = leads(request, env, session.door()).await?
                 {
                     let call = household::Call::SignOut(session.door());
                     return objects::household(env, &leads.store, &call).await;
@@ -231,7 +232,7 @@ impl Public<'_> {
             }
             Wanted::PhonesChange(PhonesChange::PhoneSignIn { body }) => {
                 let code = door::of_code(&body.code);
-                let Some(leads) = leads(env, code.clone()).await? else {
+                let Some(leads) = leads(request, env, code.clone()).await? else {
                     return Err(household::sessions::bad_code());
                 };
                 let call = household::Call::Swap {
