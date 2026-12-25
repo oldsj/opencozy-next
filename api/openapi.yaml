@@ -6881,16 +6881,20 @@ components:
       type: object
       required:
         - id
-        - at
         - kind
         - title
         - points
+      description: Until it is 30 days old it has `at`, and from then on only the `day`.
       properties:
         id:
           $ref: '#/components/schemas/Id'
         at:
           type: string
           format: date-time
+        day:
+          type: string
+          format: date
+          description: The household's day it was on
         kind:
           type: string
           enum:
@@ -6903,6 +6907,7 @@ components:
           description: corrected is a parent putting the points right; one_more_minute is the child asking for one more minute on the locked iPad (no points)
         title:
           type: string
+          description: After a year only general words, and no reason
         points:
           type: integer
           description: Signed; negative takes points away
@@ -7076,14 +7081,13 @@ components:
           $ref: '#/components/schemas/ProfileColor'
     RedemptionRow:
       type: object
-      description: A redemption as an adult sees it. approved is waiting to be given; fulfilled has been given.
+      description: A redemption as an adult sees it. approved is waiting to be given; fulfilled has been given. 30 days after it is over, only the `day` is left of its times.
       required:
         - id
         - child
         - title
         - cost
         - status
-        - requestedAt
         - refundedPoints
         - cancellable
         - version
@@ -7094,6 +7098,7 @@ components:
           $ref: '#/components/schemas/RedemptionChild'
         title:
           type: string
+          description: A year after it is over only general words
         cost:
           type: integer
         status:
@@ -7107,6 +7112,10 @@ components:
         cancelledAt:
           type: string
           format: date-time
+        day:
+          type: string
+          format: date
+          description: The household's day of the last of these
         minutes:
           type: integer
           description: Screen time bought

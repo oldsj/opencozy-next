@@ -2,7 +2,7 @@
 //! next, and sleeps until then.
 use super::{
     Household, backup, commands, credentials, devices, house, push, restore, screen_time, sessions,
-    tvs, wakes,
+    thin, tvs, wakes,
     work::{Change, Look},
 };
 use crate::fault::Fault;
@@ -42,6 +42,7 @@ pub enum Kind {
     EndTvTime,
     SendDoors,
     SendPush,
+    Thin,
     WakeIpads,
     WatchHouse,
 }
@@ -59,6 +60,7 @@ async fn run(household: &Household, kind: Kind, key: &str) -> Result<(), Fault> 
         Kind::EndTvTime => household.change(&household.now()?, tvs::settle),
         Kind::SendDoors => credentials::send_doors(household).await,
         Kind::SendPush => push::send(household, key).await,
+        Kind::Thin => household.change(&household.now()?, thin::portion),
         Kind::WakeIpads => household.change(&household.now()?, |change| wakes::again(change, key)),
         Kind::WatchHouse => household.change(&household.now()?, house::watch),
     }
@@ -155,5 +157,7 @@ fn clean_up(change: &Change) -> Result<(), Fault> {
     screen_time::clean(change)?;
     sessions::clean(change)?;
     tvs::clean(change)?;
+    // By itself, so that a mistake in the one doesn't stop the other.
+    change.later(Kind::Thin, "", change.now.at)?;
     change.later(Kind::CleanUp, "", change.now.at + DAY_S)
 }

@@ -166,7 +166,7 @@ struct Paid {
     rule: Uuid,
     rule_version: i64,
     points: i64,
-    /// Whether it was for this account and activity.
+    /// Whether it was for this account and activity, as far as an old one still knows (`thin.rs`).
     same: bool,
 }
 
@@ -264,8 +264,8 @@ fn award(change: &Change, caller: &Caller, did: &LearningActivity) -> Result<Ans
 fn paid(look: &Look, provider: &str, did: &LearningActivity) -> Result<Option<Paid>, Fault> {
     look.one(
         "SELECT json_object('id', id, 'child', child, 'rule', rule, 'rule_version', rule_version,
-            'points', points, 'same', json(iif(provider = ?1->>'provider' AND account = ?1->>'account'
-                AND activity = ?1->>'activity', 'true', 'false'))) AS json
+            'points', points, 'same', json(iif(provider = ?1->>'provider' AND account IN (?1->>'account', '')
+                AND activity IN (?1->>'activity', ''), 'true', 'false'))) AS json
          FROM learning_award WHERE event = ?1->>'event'",
         json!({
             "event": did.source_event_id, "provider": provider, "account": did.external_id,
