@@ -127,6 +127,7 @@ impl Household {
                 let new = New {
                     kind,
                     adult,
+                    maker: None,
                     device,
                     scopes: &scopes,
                     children: children.as_deref(),
@@ -150,7 +151,8 @@ impl Household {
                 Ok(serde_json::to_value(issued)?)
             }
             Call::RemoveAdult(adult) => {
-                self.once(|change| adults::remove(change, adult)).await?;
+                self.once(|change| adults::remove(change, adult, false))
+                    .await?;
                 Ok(Value::Null)
             }
             Call::Pass(seconds) => {

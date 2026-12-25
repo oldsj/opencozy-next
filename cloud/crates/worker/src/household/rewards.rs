@@ -9,6 +9,7 @@ use super::{
     people,
     points::{self, Note},
     push::{self, What},
+    thin,
     work::{Change, Look},
 };
 use crate::{
@@ -65,6 +66,9 @@ pub const STEPS: &[&str] = &["
         CHECK ((target IS NULL) = (minutes IS NULL))
     ) STRICT;
     CREATE INDEX redemption_status ON redemption (status, at);
+", "
+    -- An old one keeps only its days, and later no title (`thin.rs`). Its times are noon in UTC on them.
+    ALTER TABLE redemption ADD COLUMN day_only INTEGER NOT NULL DEFAULT 0 CHECK (day_only IN (0, 1));
 "];
 
 pub fn read(look: &Look, caller: &Caller, wanted: RewardsRead) -> Result<Answer, Fault> {
@@ -357,11 +361,13 @@ fn shown(
 ) -> Result<Vec<RedemptionRow>, Fault> {
     look.rows(
         // The patch leaves out what is null, as the contract does.
-        "SELECT json_patch('{}', json_object('id', redemption.id, 'title', title, 'cost', cost, 'status', status,
+        "SELECT json_patch('{}', json_object('id', redemption.id, 'title', coalesce(nullif(title, ''), ?1->>'no_title'), 'cost', cost, 'status', status,
             'child', json_object('id', child.id, 'name', child.name, 'color', child.color),
-            'requestedAt', strftime('%FT%TZ', at, 'unixepoch'),
-            'fulfilledAt', strftime('%FT%TZ', fulfilled, 'unixepoch'),
-            'cancelledAt', strftime('%FT%TZ', cancelled, 'unixepoch'), 'minutes', minutes, 'target', target,
+            'requestedAt', iif(redemption.day_only, NULL, strftime('%FT%TZ', at, 'unixepoch')),
+            'fulfilledAt', iif(redemption.day_only, NULL, strftime('%FT%TZ', fulfilled, 'unixepoch')),
+            'cancelledAt', iif(redemption.day_only, NULL, strftime('%FT%TZ', cancelled, 'unixepoch')),
+            'day', iif(redemption.day_only, strftime('%F', coalesce(cancelled, fulfilled, at), 'unixepoch'), NULL),
+            'minutes', minutes, 'target', target,
             'usedMinutes', iif(minutes IS NULL, NULL, (coalesce(credit.used, 0) + 59) / 60),
             'refundedPoints', (SELECT coalesce(sum(points), 0) FROM entry WHERE source = redemption.id AND kind = 'refund'),
             'cancellable', json(iif(status = 'approved' OR (status = 'fulfilled' AND credit.id IS NOT NULL), 'true', 'false')),
@@ -370,7 +376,7 @@ fn shown(
             LEFT JOIN credit ON credit.redemption = redemption.id
          WHERE redemption.id = coalesce(?1->>'only', redemption.id) AND status = coalesce(?1->>'status', status)
          ORDER BY at DESC, redemption.rowid DESC LIMIT ?1->>'limit'",
-        json!({"only": only, "status": status, "limit": SHOWN}),
+        json!({"only": only, "status": status, "limit": SHOWN, "no_title": thin::NO_TITLE}),
     )
 }
 

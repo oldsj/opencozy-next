@@ -115,13 +115,20 @@ adult:
     operationId: removeAdult
     summary: Remove a parent
     description: |
-      Ends all their sessions, phones and assistants at once. What they did stays in the history. Nobody
-      removes themselves, so the last one always stays: 409 `own_account`.
+      Ends all their sessions, phones and assistants at once, and what they have offered to a new device.
+      What they did stays in the history. Nobody removes themselves, so the last one always stays: 409
+      `own_account`.
     tags: [adults]
     x-actors: [adult]
     x-recent-auth: true
     x-command: true
     parameters:
+      - name: withMade
+        in: query
+        description: Also remove the wall displays, children's devices and keys that they paired or made (`madeBy`)
+        schema:
+          type: boolean
+          default: false
       - $ref: common.yaml#/parameters/IdempotencyKey
     responses:
       '204':
@@ -153,6 +160,15 @@ schemas:
         description: Of their Google account
         maxLength: 254
         pattern: '^[^@\s]+@[^@\s]+$'
+  Maker:
+    type: object
+    description: The parent who paired or made it, also one who was removed. Missing when nobody noted it.
+    required: [id, name]
+    properties:
+      id:
+        $ref: common.yaml#/schemas/Id
+      name:
+        type: string
   Adult:
     type: object
     required: [id, name, email, you]

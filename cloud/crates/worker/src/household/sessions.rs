@@ -14,7 +14,7 @@ use crate::{
 };
 use api::{
     access::Kind,
-    requests::{PhonesChange, PhonesRead},
+    requests::{AuthChange, PhonesChange, PhonesRead},
     types::{ListPhoneSessionsAnswer, PhoneSelf, PhoneSession, PhoneSignedIn},
 };
 use base64ct::{Base64UrlUnpadded, Encoding};
@@ -89,6 +89,7 @@ fn session(
     let new = New {
         kind,
         adult: Some(adult),
+        maker: None,
         device: None,
         scopes: &[],
         children: None,
@@ -142,6 +143,20 @@ pub fn sign_out(change: &Change, door: &str) -> Result<Answer, Fault> {
     nothing()
 }
 
+pub fn change_browsers(
+    change: &Change,
+    caller: &Caller,
+    wanted: AuthChange,
+) -> Result<Answer, Fault> {
+    match wanted {
+        AuthChange::LogoutOthers => {
+            credentials::close_other_browsers(change, caller)?;
+            nothing()
+        }
+        AuthChange::Logout => Err(not_found()), // the Worker answers it: `front.rs`
+    }
+}
+
 /// A session for the web view of this phone's app, in place of the one it had. It ends with the phone's at
 /// the latest, and the parent proved who they are when the phone signed in, not now.
 fn open_web_view(change: &Change, phone: &Caller) -> Result<Answer, Fault> {
@@ -154,6 +169,7 @@ fn open_web_view(change: &Change, phone: &Caller) -> Result<Answer, Fault> {
     let new = New {
         kind: Kind::Adult,
         adult: phone.adult,
+        maker: None,
         device: Some(phone.id),
         scopes: &[],
         children: None,

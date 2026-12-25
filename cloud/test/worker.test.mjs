@@ -78,7 +78,7 @@ test("the Worker that would ship is closed, and has nothing that is only for tes
   assert.deepEqual(Object.keys(shipped).sort(), settings);
   assert.deepEqual([shipped.workers_dev, shipped.preview_urls], [false, false]);
   assert.deepEqual(shipped.observability, { enabled: true, logs: { invocation_logs: false }, traces: { enabled: false } });
-  assert.deepEqual(shipped.vars, { HOST: "", ACCESS_TEAM: "", ACCESS_AUDIENCE: "", APNS_KEY_ID: "", APNS_TEAM_ID: "", APNS_TOPIC: "" });
+  assert.deepEqual(shipped.vars, { HOST: "", ACCESS_TEAM: "", ACCESS_AUDIENCE: "", APNS_KEY_ID: "", APNS_TEAM_ID: "", APNS_TOPIC: "", GOOGLE_CLIENT_ID: "" });
   assert.deepEqual(shipped.r2_buckets, [{ binding: "BACKUPS", bucket_name: "opencozy-backups" }]);
   assert.deepEqual(shipped.assets.run_worker_first, ["/api/*", "/signin", "/.well-known/*"]);
   assert.equal(shipped.build.command, "worker-build --release");

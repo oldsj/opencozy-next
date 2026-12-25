@@ -112,6 +112,30 @@ paths:
           $ref: '#/components/responses/Forbidden'
         default:
           $ref: '#/components/responses/Error'
+  /auth/logout-others:
+    post:
+      operationId: logoutOthers
+      summary: Sign out everywhere else
+      description: |
+        Ends all other browser sessions of this adult, and their live connections. This one stays, and so do
+        their phones, which have a list of their own (`GET /phones`).
+      tags:
+        - auth
+      x-actors:
+        - adult
+      x-command: true
+      x-body-limit: 1
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Signed out there (also when there was no other session)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
   /auth/me:
     get:
       operationId: getMe
@@ -437,8 +461,9 @@ paths:
       operationId: removeAdult
       summary: Remove a parent
       description: |
-        Ends all their sessions, phones and assistants at once. What they did stays in the history. Nobody
-        removes themselves, so the last one always stays: 409 `own_account`.
+        Ends all their sessions, phones and assistants at once, and what they have offered to a new device.
+        What they did stays in the history. Nobody removes themselves, so the last one always stays: 409
+        `own_account`.
       tags:
         - adults
       x-actors:
@@ -446,6 +471,12 @@ paths:
       x-recent-auth: true
       x-command: true
       parameters:
+        - name: withMade
+          in: query
+          description: Also remove the wall displays, children's devices and keys that they paired or made (`madeBy`)
+          schema:
+            type: boolean
+            default: false
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '204':
@@ -4413,10 +4444,11 @@ paths:
       summary: Start connecting a Google account
       description: |
         Returns Google's consent page to open in this browser. Google sends the adult back to
-        `GET /calendar/google/callback`, which only the same signed-in adult can complete, once,
-        within ten minutes. 422 `not_configured` when this server has no Google client
-        (GOOGLE_CLIENT_ID). The 10-account limit is checked when Google sends the adult back
-        (`too_many`), since connecting an account that is already connected must still work.
+        `GET /calendar/google/callback`, which only the same session can complete, once, within ten
+        minutes; connecting again in the same browser ends the one before. 422 `not_configured` when
+        this server has no Google client; 503 `not_set_up` when it has no key to encrypt with. The
+        10-account limit is checked when Google sends the adult back (`too_many`), since connecting an
+        account that is already connected must still work.
       tags:
         - calendar
       x-actors:
@@ -4450,9 +4482,9 @@ paths:
       operationId: googleCallback
       summary: Where Google sends the adult back after consent
       description: |
-        Finishes a connect started by this adult and redirects to `/calendars?google=<outcome>`:
+        Finishes a connect started in this browser and redirects to `/calendars?google=<outcome>`:
         `connected` (with `&connection=<id>`), `denied` (the adult declined), `scope_missing` (the
-        calendar permission was unticked), `expired` (no such connect for this adult, or used or
+        calendar permission was unticked), `expired` (no such connect in this browser, or used or
         older than ten minutes), `too_many` (the household already has 10 other accounts; the new
         token is revoked and nothing is stored) or `failed`. Connecting an account that is already
         connected replaces its token and clears "reconnect needed".
@@ -4525,9 +4557,10 @@ paths:
       summary: Disconnect a Google account, with every calendar followed through it
       description: |
         Deletes the account's token and stops following its calendars, with their events and who
-        they were for. After the change commits, the server asks Google to revoke the token (best
-        effort). Google revokes the whole grant, so the same Google account connected in another
-        household on this server has to be connected again there.
+        they were for. The server then asks Google to revoke the token, and tries for a day. Google
+        revokes the whole grant, so the same Google account connected in another household on this
+        server has to be connected again there. Removing the adult who connected an account last
+        disconnects it in the same way.
       tags:
         - calendar
       x-actors:
@@ -4539,6 +4572,7 @@ paths:
         - name: expectedVersion
           in: query
           required: true
+          example: 1
           schema:
             type: integer
             minimum: 1
@@ -4595,7 +4629,8 @@ paths:
       operationId: followGoogleCalendar
       summary: Follow one of a connected account's calendars
       description: |
-        The first refresh runs within a minute. 409 `calendar_exists` when the household already
+        The first refresh runs within a minute. Of an event that is private in Google only the time is
+        kept, without its title. 409 `calendar_exists` when the household already
         follows it; 422 `too_many_calendars` past 50, `reconnect_needed` when the account must be
         connected again.
       tags:
@@ -6374,6 +6409,17 @@ components:
       minLength: 1
       maxLength: 40
       pattern: \S
+    Maker:
+      type: object
+      description: The parent who paired or made it, also one who was removed. Missing when nobody noted it.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
     Credential:
       type: object
       required:
@@ -6409,6 +6455,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Id'
+        madeBy:
+          $ref: '#/components/schemas/Maker'
         createdAt:
           type: string
           format: date-time
@@ -6457,6 +6505,8 @@ components:
         viewId:
           $ref: '#/components/schemas/Id'
           description: The view it shows; missing for the standard wall
+        madeBy:
+          $ref: '#/components/schemas/Maker'
         createdAt:
           type: string
           format: date-time
@@ -6659,6 +6709,8 @@ components:
           oneOf:
             - $ref: '#/components/schemas/DeviceChild'
             - type: 'null'
+        madeBy:
+          $ref: '#/components/schemas/Maker'
         pairedAt:
           type: string
           format: date-time
@@ -7013,16 +7065,20 @@ components:
       type: object
       required:
         - id
-        - at
         - kind
         - title
         - points
+      description: Until it is 30 days old it has `at`, and from then on only the `day`.
       properties:
         id:
           $ref: '#/components/schemas/Id'
         at:
           type: string
           format: date-time
+        day:
+          type: string
+          format: date
+          description: The household's day it was on
         kind:
           type: string
           enum:
@@ -7035,6 +7091,7 @@ components:
           description: corrected is a parent putting the points right; one_more_minute is the child asking for one more minute on the locked iPad (no points)
         title:
           type: string
+          description: After a year only general words, and no reason
         points:
           type: integer
           description: Signed; negative takes points away
@@ -7208,14 +7265,13 @@ components:
           $ref: '#/components/schemas/ProfileColor'
     RedemptionRow:
       type: object
-      description: A redemption as an adult sees it. approved is waiting to be given; fulfilled has been given.
+      description: A redemption as an adult sees it. approved is waiting to be given; fulfilled has been given. 30 days after it is over, only the `day` is left of its times.
       required:
         - id
         - child
         - title
         - cost
         - status
-        - requestedAt
         - refundedPoints
         - cancellable
         - version
@@ -7226,6 +7282,7 @@ components:
           $ref: '#/components/schemas/RedemptionChild'
         title:
           type: string
+          description: A year after it is over only general words
         cost:
           type: integer
         status:
@@ -7239,6 +7296,10 @@ components:
         cancelledAt:
           type: string
           format: date-time
+        day:
+          type: string
+          format: date
+          description: The household's day of the last of these
         minutes:
           type: integer
           description: Screen time bought

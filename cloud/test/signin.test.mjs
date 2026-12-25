@@ -96,6 +96,17 @@ test("a new sign-in replaces the browser's session, signing out ends it, and it 
   assert.equal((await third.get("/auth/me")).status, 401);
 });
 
+test("a parent signs out everywhere else, and stays here and on their phone", async () => {
+  const home = await world.family({ name: "Maple House", adults: [["Olive", `${randomBytes(8).toString("hex")}@example.test`], ["Ash", `${randomBytes(8).toString("hex")}@example.test`]], children: ["Robin"] });
+  const [here, elsewhere, phone, ash] = await Promise.all([home.as("adult"), home.as("adult"), home.as("phone"), home.as("adult", { adult: home.adults[1] })]);
+  const webView = caller(world, { kind: "adult", secret: (await phone.send("POST", "/phone/web-session")).headers.get("Set-Cookie").match(/=([\w-]{43});/)[1] });
+  const live = await elsewhere.listen();
+  assert.equal((await here.send("POST", "/auth/logout-others")).status, 204);
+  assert.ok(await live.end(), "its live updates end");
+  const all = await Promise.all([elsewhere, here, webView, ash].map((one) => one.get("/auth/me")));
+  assert.deepEqual([...all, await phone.get("/phone/session")].map(({ status }) => status), [401, 200, 200, 200, 200]);
+});
+
 test("a parent's session that has ended doesn't end the wall's in the same browser", async () => {
   const [adult, wall] = [await maple.as("adult"), await maple.as("display", { scopes: ["today"] })];
   const cookies = `__Host-session=${adult.secret}; __Host-display=${wall.secret}`;

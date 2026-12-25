@@ -139,7 +139,7 @@ function GoogleCalendarPicker({ account, usedColors, onClose }: { account: Googl
       open
       onClose={onClose}
       title="Choose calendars"
-      description={`From ${account.email}. Followed calendars show on the wall display; change that from Edit.`}
+      description={`From ${account.email}. Followed calendars show on the wall display; change that from Edit. Events marked private show as “Busy”.`}
       footer={<Button onClick={onClose}>Done</Button>}
     >
       {choices.error && <Notice tone="error">{errorMessage(choices.error)}</Notice>}

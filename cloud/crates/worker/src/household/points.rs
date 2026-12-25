@@ -1,11 +1,11 @@
-//! Points. The rules decide (`rules::points`), and the tables hold them to it: an entry never
+//! Points. The rules decide (`rules::points`), and the tables hold them to it: what an entry says never
 //! changes, a source is paid once, and no balance goes below zero.
 //!
 //! `moved` is the only way to points, for every area. The import has `bring`, by the same rules.
 use super::{
     credentials::Caller,
     live::Topic,
-    people, screen_time, today,
+    people, screen_time, thin, today,
     work::{Change, Look},
 };
 use crate::{
@@ -16,7 +16,10 @@ use api::{
     requests::{PointsChange, PointsRead},
     types::{History, HistoryEntry},
 };
-use rules::points::{Entry, Kind, Points};
+use rules::{
+    Refusal,
+    points::{Entry, Kind, Points},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::cmp::Reverse;
@@ -62,6 +65,18 @@ pub const STEPS: &[&str] = &["
         INSERT OR IGNORE INTO balance (child, points) VALUES (NEW.child, 0);
         UPDATE balance SET points = points + NEW.points WHERE child = NEW.child;
     END;
+", "
+    -- An old one keeps only its day, and later no words (`thin.rs`). Nothing else of it ever changes.
+    ALTER TABLE entry ADD COLUMN day_only INTEGER NOT NULL DEFAULT 0 CHECK (day_only IN (0, 1)); -- `at` is noon in UTC on it
+    DROP TRIGGER entry_never_changes;
+    CREATE TRIGGER entry_never_changes BEFORE UPDATE ON entry
+        WHEN (NEW.number, NEW.id, NEW.child, NEW.kind, NEW.points, NEW.source, NEW.undoes, NEW.adult)
+                IS NOT (OLD.number, OLD.id, OLD.child, OLD.kind, OLD.points, OLD.source, OLD.undoes, OLD.adult)
+            OR (NEW.at <> OLD.at AND NOT (NEW.day_only AND NOT OLD.day_only))
+            OR NEW.day_only < OLD.day_only
+            OR NEW.title NOT IN (OLD.title, '')
+            OR (NEW.reason IS NOT NULL AND NEW.reason IS NOT OLD.reason)
+        BEGIN SELECT RAISE(ABORT, 'entries never change'); END;
 "];
 
 /// An entry as it is stored: the rules' part, and the words for the history.
@@ -251,7 +266,13 @@ pub fn change(change: &Change, caller: &Caller, wanted: PointsChange) -> Result<
                         chore.undo(entry.id, id, points)?;
                         today::save(change, &chore)
                     }
-                    None => Ok(points.reverse(id, entry.source)?),
+                    // Not when a later one for the same is there: that chore's day is over for good (`thin.rs`).
+                    None => match points.standing_award(entry.source) {
+                        Some(award) if award.id == entry.id => {
+                            Ok(points.reverse(id, entry.source)?)
+                        }
+                        _ => Err(Refusal::AlreadyUndone.into()),
+                    },
                 }
             })?;
             ok(&must(history(change, entry.child, Some(id))?.pop())?)
@@ -276,15 +297,16 @@ fn history(look: &Look, child: Uuid, only: Option<Uuid>) -> Result<Vec<HistoryEn
     look.rows(
         // The patch leaves out what is null, as the contract does.
         "SELECT json_patch('{}', json_object('id', entry.id,
-            'at', strftime('%FT%TZ', entry.at, 'unixepoch'),
+            'at', iif(entry.day_only, NULL, strftime('%FT%TZ', entry.at, 'unixepoch')),
+            'day', iif(entry.day_only, strftime('%F', entry.at, 'unixepoch'), NULL),
             'kind', CASE entry.kind WHEN 'award' THEN 'earned' WHEN 'reversal' THEN 'reversed'
                 WHEN 'spend' THEN 'redeemed' WHEN 'refund' THEN 'refunded' ELSE 'corrected' END,
-            'title', entry.title, 'points', entry.points, 'reason', entry.reason, 'by', adult.name,
+            'title', coalesce(nullif(entry.title, ''), ?1->>'no_title'), 'points', entry.points, 'reason', entry.reason, 'by', adult.name,
             'reverses', iif(entry.kind = 'reversal', entry.undoes, NULL), 'reversedBy', back.id)) AS json
          FROM entry LEFT JOIN adult ON adult.id = entry.adult
             LEFT JOIN entry AS back ON back.undoes = entry.id AND back.kind = 'reversal'
          WHERE entry.child = ?1->>'child' AND entry.id = coalesce(?1->>'only', entry.id)
          ORDER BY entry.number DESC LIMIT ?1->>'limit'",
-        json!({"child": child, "only": only, "limit": SHOWN}),
+        json!({"child": child, "only": only, "limit": SHOWN, "no_title": thin::NO_TITLE}),
     )
 }

@@ -87,8 +87,10 @@ test("nobody gets past what the contract says, and nothing of another family is 
       for (const caller of forOther.filter(({ kind }) => operation.actors.includes(kind))) await expect(caller, 404, "not_found");
     }
     // Harbor's own callers, with the IDs of Maple's things.
+    // This one signs out the parent whom the others are asking as, so it gets a family of its own.
+    const others = operation.id === "logoutOthers" ? await family("Harbor", [], []) : harbor;
     for (const kind of operation.actors) {
-      const caller = await harbor.as(kind, { scopes: SCOPES }); // some of these sign the caller out
+      const caller = await others.as(kind, { scopes: SCOPES }); // some of these sign the caller out
       const answer = await ask(operation, caller, maple);
       assert.ok(!answer.text.includes("Maple"), `${operation.id} as ${kind} shows something of another family`);
       if (names) assert.equal(answer.status, 404, `${operation.id} as ${kind}: ${answer.text}`);

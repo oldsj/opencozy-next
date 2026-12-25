@@ -59,7 +59,9 @@ example. The shared files get one line each, in alphabetical order.
    with the household; `live.rs` knows which wall may hear what.
 6. **Jobs.** `change.later(Kind::…, key, when)` has something done at that time; a line for the kind and one in `run`,
    in `jobs.rs`. A handler never waits: whatever asks the outside world is a job. It can run twice, so store what
-   it has done. Rows with an end get a `clean`, called from `clean_up`.
+   it has done. Rows with an end get a `clean`, called from `clean_up`. What a child did gets thinner with age in
+   `thin.rs`: after 30 days only the day is left of a time (`day_only`), after a year no words. Nothing that is open, and
+   nothing that keeps something from being paid twice, goes with it.
 7. **Notifications.** `push::parents(change, What::…)` tells the parents, `push::device(change, id)` wakes a child's
    device. Both only write a job. An `Asked` is sent only while its item is in the inbox. When one leaves it other than
    by a parent's answer, say `Answered`. `local/outside/apple.mjs` stands in for Apple in tests and keeps what was sent.
@@ -283,3 +285,19 @@ Nobody finds their family without it, and it isn't in the backups. All it knows 
   code (`getBookmarkForTime`, `onNextSessionRestoreBookmark`), and we have none for that. Because of the two above we don't
   need it. If it is ever done: the doors opened since are missing, and a family that moved since is sent to the object it
   left. So ask for `"OpenDoors"` at each object, and then for `TakeOver` at those that had moved.
+
+## Google calendars
+
+A parent connects a Google account on Google's own page, and `google.rs` then reads its calendars. For that the
+installation needs a client of its own at Google. It isn't the one that Cloudflare Access signs parents in with.
+
+1. At https://console.cloud.google.com make a project, and turn on the **Google Calendar API** in it.
+2. Under **Google Auth Platform**, set the audience to **External** and publish the app. While it is in testing, Google
+   ends each permission after seven days. It needs no review for a family: Google shows a warning, and **Advanced** leads
+   past it.
+3. There, under **Data access**, add the scopes `calendar.readonly`, `openid` and `userinfo.email`, and nothing more.
+4. Under **Clients**, make a client of the type **Web application** with this one redirect address, where `HOST` is the
+   setting of that name: `https://HOST/api/calendar/google/callback`.
+5. Set `GOOGLE_CLIENT_ID`, and the secret with `npx wrangler secret put GOOGLE_CLIENT_SECRET`.
+
+Until then the calendars screen doesn't offer Google. A new client means that every account has to be connected again.

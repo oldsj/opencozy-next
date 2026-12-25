@@ -15,6 +15,7 @@ pub enum Operation {
     UpdateAdult,
     RemoveAdult,
     Logout,
+    LogoutOthers,
     GetMe,
     GetCalendar,
     GetCalendarEvent,
@@ -164,6 +165,7 @@ impl Operation {
         Self::UpdateAdult,
         Self::RemoveAdult,
         Self::Logout,
+        Self::LogoutOthers,
         Self::GetMe,
         Self::GetCalendar,
         Self::GetCalendarEvent,
@@ -372,6 +374,19 @@ impl Operation {
                 recent_sign_in: false,
                 command: false,
                 recorded: false,
+                body_limit: 1,
+            },
+            Self::LogoutOthers => &Rule {
+                id: "logoutOthers",
+                method: "POST",
+                path: "/auth/logout-others",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
                 body_limit: 1,
             },
             Self::GetMe => &Rule {
@@ -2317,9 +2332,17 @@ pub enum AdultsRead {
 /// `adults`, every other method.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdultsChange {
-    AddAdult { body: AdultEdit },
-    UpdateAdult { adult_id: Uuid, body: AdultEdit },
-    RemoveAdult { adult_id: Uuid },
+    AddAdult {
+        body: AdultEdit,
+    },
+    UpdateAdult {
+        adult_id: Uuid,
+        body: AdultEdit,
+    },
+    RemoveAdult {
+        adult_id: Uuid,
+        query: RemoveAdultQuery,
+    },
 }
 
 /// `auth`, GET.
@@ -2332,6 +2355,7 @@ pub enum AuthRead {
 #[derive(Clone, Debug, PartialEq)]
 pub enum AuthChange {
     Logout,
+    LogoutOthers,
 }
 
 /// `calendar`, GET.
@@ -2832,8 +2856,10 @@ pub fn read(
         }),
         Operation::RemoveAdult => Request::AdultsChange(AdultsChange::RemoveAdult {
             adult_id: parameters.read("adultId")?,
+            query: from_query(query, &[("withMade", Written::Flag)])?,
         }),
         Operation::Logout => Request::AuthChange(AuthChange::Logout),
+        Operation::LogoutOthers => Request::AuthChange(AuthChange::LogoutOthers),
         Operation::GetMe => Request::AuthRead(AuthRead::GetMe),
         Operation::GetCalendar => Request::CalendarRead(CalendarRead::GetCalendar {
             query: from_query(query, &[("from", Written::Text), ("to", Written::Text)])?,

@@ -74,6 +74,8 @@ pub const STEPS: &[&str] = &["
 ", "
     -- Parents were told that it is silent, and it isn't back.
     ALTER TABLE device ADD COLUMN silent INTEGER NOT NULL DEFAULT 0 CHECK (silent IN (0, 1));
+", "
+    ALTER TABLE pairing ADD COLUMN maker TEXT REFERENCES adult (id);
 "];
 
 pub fn read(look: &Look, caller: &Caller, wanted: DevicesRead) -> Result<Answer, Fault> {
@@ -108,7 +110,7 @@ pub fn read(look: &Look, caller: &Caller, wanted: DevicesRead) -> Result<Answer,
 
 pub fn change(change: &Change, caller: &Caller, wanted: DevicesChange) -> Result<Answer, Fault> {
     match wanted {
-        DevicesChange::CreateDevicePairing { body } => offer(change, body.child_id),
+        DevicesChange::CreateDevicePairing { body } => offer(change, caller, body.child_id),
         DevicesChange::UpdateDevice { device_id, body } => update(change, device_id, body),
         DevicesChange::RevokeDevice { device_id } => {
             one(change, device_id)?;
@@ -126,7 +128,7 @@ pub fn change(change: &Change, caller: &Caller, wanted: DevicesChange) -> Result
 }
 
 /// Offers to pair a device for this child. Only this answer shows the token and the code.
-fn offer(change: &Change, child: Uuid) -> Result<Answer, Fault> {
+fn offer(change: &Change, caller: &Caller, child: Uuid) -> Result<Answer, Fault> {
     people::live_child(change, child)?;
     let id = change.new_id()?;
     let token = new_token()?;
@@ -134,9 +136,9 @@ fn offer(change: &Change, child: Uuid) -> Result<Answer, Fault> {
     let doors = [door::of_pairing_token(&token), door::of_pairing_code(&code)];
     let until = change.now.at + OFFER_S;
     change.run(
-        "INSERT INTO pairing (id, child, token, code, until)
-         VALUES (?1->>'id', ?1->>'child', ?1->>'$.doors[0]', ?1->>'$.doors[1]', ?1->>'until')",
-        json!({"id": id, "child": child, "doors": doors, "until": until.0}),
+        "INSERT INTO pairing (id, child, maker, token, code, until)
+         VALUES (?1->>'id', ?1->>'child', ?1->>'maker', ?1->>'$.doors[0]', ?1->>'$.doors[1]', ?1->>'until')",
+        json!({"id": id, "child": child, "maker": caller.adult, "doors": doors, "until": until.0}),
     )?;
     for door in &doors {
         credentials::open_door(change, door, Some(until.0))?;
@@ -159,6 +161,18 @@ fn offer(change: &Change, child: Uuid) -> Result<Answer, Fault> {
         qr_payload,
         token,
     })
+}
+
+/// Ends the offers of this parent that no device has used yet.
+pub fn withdraw_offers(change: &Change, of: Uuid) -> Result<(), Fault> {
+    let doors: Vec<[String; 2]> = change.returning(
+        "DELETE FROM pairing WHERE maker = ?1->>'of' RETURNING json_array(token, code) AS json",
+        json!({"of": of}),
+    )?;
+    for door in doors.iter().flatten() {
+        credentials::close_door(change, door)?;
+    }
+    Ok(())
 }
 
 /// The door of the offer that a new device names.
@@ -212,6 +226,7 @@ fn paired(
     #[derive(Deserialize)]
     struct Offer {
         child: Uuid,
+        maker: Option<Uuid>,
         doors: [String; 2],
     }
     let known: Option<Uuid> = change.one(
@@ -220,11 +235,15 @@ fn paired(
     )?;
     let offer: Vec<Offer> = change.returning(
         "DELETE FROM pairing WHERE ?1->>'door' IN (token, code) AND until > ?1->>'now'
-         RETURNING json_object('child', child, 'doors', json_array(token, code)) AS json",
+         RETURNING json_object('child', child, 'maker', maker, 'doors', json_array(token, code)) AS json",
         json!({"door": door, "now": change.now.at.0}),
     )?;
     let offer = offer.into_iter().next().filter(|_| known.is_none());
-    let Offer { child, doors } = offer.ok_or_else(unavailable)?;
+    let Offer {
+        child,
+        maker,
+        doors,
+    } = offer.ok_or_else(unavailable)?;
     people::live_child(change, child).map_err(|_| unavailable())?;
     for door in &doors {
         credentials::close_door(change, door)?;
@@ -232,6 +251,7 @@ fn paired(
     let new = New {
         kind: Kind::Device,
         adult: None,
+        maker,
         device: None,
         scopes: &[],
         children: Some(&[child]),
@@ -377,6 +397,7 @@ pub fn open_page(change: &Change, door: &str) -> Result<Option<String>, Fault> {
     let new = New {
         kind: Kind::DeviceWeb,
         adult: None,
+        maker: None,
         device: Some(device),
         scopes: &[],
         children: Some(&[child.id]),
@@ -437,6 +458,7 @@ fn devices(look: &Look, only: Option<Uuid>) -> Result<Vec<Device>, Fault> {
     look.rows(
         "SELECT json_set(
             json_patch('{}', json_object('id', device.id, 'name', credential.name, 'platform', platform,
+                'madeBy', json((SELECT json_object('id', adult.id, 'name', adult.name) FROM adult WHERE adult.id = maker)),
                 'pairedAt', strftime('%FT%TZ', credential.created, 'unixepoch'),
                 'lastSeenAt', strftime('%FT%TZ', used, 'unixepoch'))),
             '$.child', json(iif(child.id IS NULL, 'null',
