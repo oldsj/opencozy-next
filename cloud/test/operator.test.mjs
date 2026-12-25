@@ -87,6 +87,20 @@ test("the operator makes a family, starts it, and moves it to another object", a
   for (const person of ["Olive", "Robin", "Maple"]) assert.ok(!said.join("\n").toLowerCase().includes(person.toLowerCase()), person);
 });
 
+test("a family that is refused leaves nothing behind", async () => {
+  const [olive] = maple.parents;
+  const wrong = [
+    [{ children: Array.from({ length: 21 }, (_, at) => ({ name: `Child ${at}` })) }, /^409 .*too_many_children/],
+    [{ children: [maple.children[0], { ...maple.children[0], name: "Wren" }] }, /^422 .*same_twice/],
+    [{ parents: [olive, { name: "Basil", email: "olive@example.test" }] }, /^422 .*same_twice/],
+  ];
+  const { error } = await session(async ({ ask }) => {
+    for (const [change, refusal] of wrong) assert.match((await ask(`new ${file({ ...maple, ...change })}`))[1], refusal);
+    assert.deepEqual(await ask("families"), ["[]"]);
+  }, { goOn: true });
+  assert.equal(error, undefined);
+});
+
 test("a refusal ends it, and what can't be undone wants the family's ID", async () => {
   const taken = await session(async ({ ask }) => {
     assert.match((await ask(`new ${file(maple)}`))[1], /^200 /);

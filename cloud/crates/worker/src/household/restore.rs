@@ -4,7 +4,7 @@
 use super::{
     AREAS, Household,
     backup::{self, FORMAT, Line, PURPOSE},
-    credentials, jobs, operator, people,
+    credentials, jobs, people,
     work::Change,
 };
 use crate::{
@@ -278,8 +278,8 @@ pub async fn take_over(
                 moved()
             });
             must(trial)??;
-            let call = super::Call::Operator(operator::Call::Rest);
-            let rests: Result<Answer, Fault> = objects::household(env, &before.store, &call).await;
+            let rests: Result<Answer, Fault> =
+                objects::household(env, &before.store, &super::Call::Rest).await;
             if !lost && rests?.status != 204 {
                 return refuse(409, "not_resting", "The one from before didn't stop.");
             }
@@ -305,6 +305,7 @@ pub async fn take_over(
     nothing()
 }
 
+/// Another object of this family takes this one's place.
 pub async fn rest(household: &Household) -> Result<Answer, Fault> {
     stop(household).await?;
     credentials::send_doors(household).await?;

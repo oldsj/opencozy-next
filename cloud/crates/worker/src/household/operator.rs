@@ -11,6 +11,7 @@ use api::types::ProfileColor;
 use rules::day::{self, Now};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::HashSet;
 use uuid::Uuid;
 
 #[derive(Serialize, Deserialize)]
@@ -32,8 +33,6 @@ pub enum Call {
         /// Parents who come in again although their address leads nowhere any more.
         parents: Vec<Uuid>,
     },
-    /// Another object takes this one's place.
-    Rest,
     /// Tells the Directory about every door that is open here, for when it has lost some.
     OpenDoors,
 }
@@ -64,17 +63,25 @@ struct NewChild {
 }
 
 pub async fn answer(household: &Household, call: Call) -> Answer {
-    let done = match call {
+    done(household, call).await.unwrap_or_else(Answer::from)
+}
+
+async fn done(household: &Household, call: Call) -> Result<Answer, Fault> {
+    // What an object says that the family has left is old: its backup would be the newest, and its doors would
+    // let those in who were removed since.
+    let at_home = matches!(call, Call::Started(_) | Call::BackUp | Call::OpenDoors);
+    if at_home && restore::stopped(household).await? {
+        return restore::moved();
+    }
+    match call {
         Call::Who => who(household),
         Call::Make(family) => make(household, &family).await,
         Call::Started(started) => start(household, started).await,
-        Call::BackUp => backup::write(household).await.and_then(|name| ok(&name)),
+        Call::BackUp => ok(&backup::write(household).await?),
         Call::Restore(file) => restore::restore(household, &file).await,
         Call::TakeOver { lost, parents } => restore::take_over(household, lost, &parents).await,
-        Call::Rest => restore::rest(household).await,
         Call::OpenDoors => restore::open_doors(household).await,
-    };
-    done.unwrap_or_else(Answer::from)
+    }
 }
 
 fn who(household: &Household) -> Result<Answer, Fault> {
@@ -104,8 +111,20 @@ async fn make(household: &Household, family: &Family) -> Result<Answer, Fault> {
     if family.parents.is_empty() {
         return refuse(422, "no_parent", "A family needs a parent.");
     }
+    // The Directory hears of it first, so what can be refused here is refused before that.
+    if family.children.len() > people::MOST_CHILDREN {
+        return people::too_many_children();
+    }
+    let mut once = HashSet::new();
+    let mut ids = family.children.iter().filter_map(|child| child.id);
+    if !ids.all(|id| once.insert(id.to_string())) {
+        return refuse(422, "same_twice", "A child's ID is in it twice.");
+    }
     for parent in &family.parents {
         let door = must(door::of_address(&household.env, &parent.email))?;
+        if !once.insert(door.clone()) {
+            return refuse(422, "same_twice", "A parent's address is in it twice.");
+        }
         let find = directory::Call::Find(door);
         if !matches!(
             objects::directory(&household.env, &find).await?,
@@ -152,7 +171,6 @@ fn everybody(change: &Change, family: &Family) -> Result<(Vec<Uuid>, Vec<Uuid>),
 }
 
 async fn start(household: &Household, started: bool) -> Result<Answer, Fault> {
-    restore::awake(&household.store)?;
     let call = directory::Call::Started {
         household: people::id(&household.store)?,
         started,

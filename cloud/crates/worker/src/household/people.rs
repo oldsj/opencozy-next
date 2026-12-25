@@ -23,7 +23,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 /// The most children that aren't archived.
-const MOST_CHILDREN: usize = 20;
+pub const MOST_CHILDREN: usize = 20;
 
 /// What new children get, in this order.
 const COLORS: [ProfileColor; 8] = [
@@ -271,10 +271,14 @@ fn room_for_one(change: &Change) -> Result<usize, Fault> {
     let mut there = children(change, None)?;
     there.retain(|child| !child.archived);
     if there.len() >= MOST_CHILDREN {
-        let words = format!("A household can have at most {MOST_CHILDREN} children.");
-        return refuse(409, "too_many_children", words);
+        return too_many_children();
     }
     Ok(there.len())
+}
+
+pub fn too_many_children<T>() -> Result<T, Fault> {
+    let words = format!("A household can have at most {MOST_CHILDREN} children.");
+    refuse(409, "too_many_children", words)
 }
 
 /// Every parent who hasn't been removed: their ID and address.

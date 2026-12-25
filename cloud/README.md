@@ -142,7 +142,8 @@ for six hours, the parents are told.
    although the old one doesn't answer.
 
 - An object that has stopped closes its sockets and refuses everything (503 `moved`), and the Worker asks the Directory
-  again. It keeps its data, and `TakeOver` at that one is the way back, also when step 3 stopped halfway.
+  again. The operator's `BackUp`, `OpenDoors` and `Started` are refused there too: they would tell of the old copy. It
+  keeps its data, and `TakeOver` at that one is the way back, also when step 3 stopped halfway.
 - Before an object does its jobs, it asks the Directory whether the family is still there, and stops if not. So one that
   was lost and wakes up later doesn't back up its old copy, or send anything.
 - Codes that open something once don't come back. If your area has any, add a line in `still_open`.

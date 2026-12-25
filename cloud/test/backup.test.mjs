@@ -99,12 +99,28 @@ test("a family comes back as it was, in one place only, and without those who we
   assert.deepEqual([await enters("olive@example.test"), await enters("basil@example.test")], ["/", "/login?error=no_adult"]);
   assert.equal((await operator(store, over)).status, 204, "asked twice");
 
+  // The old one, resting or back after it was given up as lost, has nothing to say any more: neither its old
+  // copy as the newest backup, nor the door of a wall that was removed since.
+  assert.equal((await adult.send("DELETE", `/displays/${display.id}`)).status, 204);
+  const known = async () => [await files(home), await world.object("DIRECTORY", "directory", { Home: home.household })];
+  const now = await known();
+  for (const resting of [1, 0]) {
+    for (const call of ["BackUp", "OpenDoors", { Started: false }]) {
+      await home.rows(`UPDATE backup SET resting = ${resting}`);
+      assert.equal((await operator(old, call)).code, "moved", JSON.stringify([resting, call]));
+    }
+  }
+  assert.deepEqual(await known(), now);
+  await assert.rejects(operator(store, "Rest"), /500/, "only another object can ask that");
+  assert.equal((await adult.get("/children")).status, 200);
+
   // Only the new one makes backups, and the way back is the same way.
   home.store = store;
   await home.pass(86_400);
   await until("a backup of the new one", async () => (await files(home)).length === 2);
   assert.equal((await operator(old, over)).status, 204);
   await until("the old one", async () => (await adult.get("/children")).status === 200);
+  assert.equal((await display.get("/household")).status, 401, "a wall that was removed at the other one");
   await assert.rejects(world.object("HOUSEHOLD", store, { SignOut: "x" }), /410/);
 });
 
