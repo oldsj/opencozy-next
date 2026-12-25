@@ -84,6 +84,7 @@ pub enum Operation {
     ReportHomeTiles,
     GetHousehold,
     UpdateHousehold,
+    ExportHousehold,
     GetWebFilter,
     SetWebFilter,
     GetInbox,
@@ -231,6 +232,7 @@ impl Operation {
         Self::ReportHomeTiles,
         Self::GetHousehold,
         Self::UpdateHousehold,
+        Self::ExportHousehold,
         Self::GetWebFilter,
         Self::SetWebFilter,
         Self::GetInbox,
@@ -1291,6 +1293,19 @@ impl Operation {
                 command: true,
                 recorded: true,
                 body_limit: 1024,
+            },
+            Self::ExportHousehold => &Rule {
+                id: "exportHousehold",
+                method: "GET",
+                path: "/household/export",
+                actors: &[Kind::Adult],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: true,
+                command: false,
+                recorded: false,
+                body_limit: 65536,
             },
             Self::GetWebFilter => &Rule {
                 id: "getWebFilter",
@@ -2455,6 +2470,7 @@ pub enum DisplaysChange {
 #[derive(Clone, Debug, PartialEq)]
 pub enum HouseholdRead {
     GetHousehold,
+    ExportHousehold,
     GetStarted,
 }
 
@@ -3040,6 +3056,7 @@ pub fn read(
         Operation::UpdateHousehold => Request::HouseholdChange(HouseholdChange::UpdateHousehold {
             body: from_body(body)?,
         }),
+        Operation::ExportHousehold => Request::HouseholdRead(HouseholdRead::ExportHousehold),
         Operation::GetWebFilter => Request::ScreentimeRead(ScreentimeRead::GetWebFilter),
         Operation::SetWebFilter => Request::ScreentimeChange(ScreentimeChange::SetWebFilter {
             body: from_body(body)?,
