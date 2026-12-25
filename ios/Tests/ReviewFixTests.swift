@@ -122,7 +122,7 @@ struct ResolvedPushTests {
     @Test func staleActionSaysAlreadyHandledAndClearsTheNotification() async {
         let log = NotificationLog()
         let (model, server) = await signedIn([ParentModelTests.approval("a", minutesAgo: 5)], log: log)
-        await server.fail([.server(status: 409, message: "Someone already decided this one.")])
+        await server.fail([.server(status: 409, message: "Someone already decided this one.", code: "already_decided")])
         let outcome = await model.handleAction(.reject, push: ApprovalPush(approvalId: "a", event: .pending))
         #expect(outcome == .alreadyHandled)
         #expect(log.removed == ["a"])

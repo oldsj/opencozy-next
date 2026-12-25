@@ -508,6 +508,12 @@ pub struct CompleteChoreBody {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfirmScreenTimeLockedBody {
+    pub window: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct CreateChildBody {
     #[serde(
@@ -967,6 +973,7 @@ pub struct EndResult {
         skip_serializing_if = "Option::is_none"
     )]
     pub kept_until: Option<Timestamp>,
+    /// As if the iPad confirmed now; banked once it does, less what runs until then
     #[serde(rename = "refundedSeconds")]
     pub refunded_seconds: i64,
     pub scope: EndResultScope,
@@ -1006,6 +1013,27 @@ pub enum EndScreenTimeBodyScope {
 pub struct EndedTvSession {
     #[serde(deserialize_with = "or_null")]
     pub session: Option<TvSession>,
+}
+
+/// Time a parent ended early, until the child's device says that it is no longer open for it
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct Ending {
+    /// What would go back to the bank if the device confirmed now
+    #[serde(rename = "refundSeconds")]
+    pub refund_seconds: i64,
+    /// When it all runs out by itself, with nothing put back
+    pub until: Timestamp,
+    /// The first window that is ending; every window behind it is too
+    pub window: Uuid,
+}
+
+limited!(Ending);
+impl Limits for Ending {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("refundSeconds", &self.refund_seconds, 0, i64::MAX)?;
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2600,11 +2628,7 @@ pub struct RoutineStepsItem {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
 pub struct ScreenTime {
-    /// How long a device may stay unlocked from serverTime without asking again
-    #[serde(rename = "allowanceSeconds")]
-    pub allowance_seconds: i64,
     #[serde(
         rename = "allowedHours",
         default,
@@ -2619,6 +2643,12 @@ pub struct ScreenTime {
     pub child_id: Uuid,
     /// Banked time with some left, oldest first (spent in this order); the oldest 200, while bankedSeconds is the whole bank
     pub credits: Vec<Credit>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub ending: Option<Ending>,
     #[serde(
         rename = "hoursNow",
         default,
@@ -2635,7 +2665,7 @@ pub struct ScreenTime {
         skip_serializing_if = "Option::is_none"
     )]
     pub time_request: Option<TimeRequest>,
-    /// The end of the run of windows covering now; absent while locked
+    /// When the device locks, the end of the run of windows covering now without those that are `ending`; absent while locked
     #[serde(
         rename = "unlockedUntil",
         default,
@@ -2647,14 +2677,6 @@ pub struct ScreenTime {
     pub web_filter: WebFilter,
     /// Running and queued windows, in order
     pub windows: Vec<Window>,
-}
-
-limited!(ScreenTime);
-impl Limits for ScreenTime {
-    fn check(&self) -> Result<(), Invalid> {
-        whole("allowanceSeconds", &self.allowance_seconds, 0, 300)?;
-        Ok(())
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -3630,7 +3652,7 @@ pub enum Weekday {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Window {
-    /// Its effective end, if a parent ended it early
+    /// Its effective end, if a parent ended it early; the planned end while it is `ending`
     #[serde(rename = "endsAt")]
     pub ends_at: Timestamp,
     pub id: Uuid,

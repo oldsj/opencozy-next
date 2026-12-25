@@ -24,7 +24,7 @@ final class AppModel {
     private var refreshQueued = false
     private(set) var lastSync: Date?
     private(set) var syncFailed = false
-    /// Set when the server rejected this device (401/403); the device is locked.
+    /// Set when OpenCozy refused this device (`APIError.isRefusal`); the device is locked.
     private(set) var accessProblem: String?
     /// Orders screen-time responses so an older in-flight fetch can't overwrite a
     /// newer one (for example the fetch made right after a redemption in the web view).
@@ -33,10 +33,8 @@ final class AppModel {
     /// Re-runs the lock when the current window ends while the app is running, so
     /// relocking never depends on the monitor extension alone.
     @ObservationIgnored private var relockTask: Task<Void, Never>?
-    /// The stored lock time is the allowance's cap, with more of the window after it.
-    @ObservationIgnored private var lockIsCapped = false
-    /// How long before a capped lock time an open app re-syncs.
-    static let resyncBeforeCap: TimeInterval = 30
+    /// Between tries to tell the server that ended time no longer counts (`confirmLocked`).
+    @ObservationIgnored var confirmRetryDelay: Duration = .seconds(2)
     var errorMessage: String?
 
     /// The child this device belongs to, as the server last said.
@@ -71,7 +69,7 @@ final class AppModel {
     /// SwiftUI previews: fixture API, no Family Controls calls.
     init(preview api: any OpenCozyAPI, config: AppConfig = AppConfig()) {
         self.config = config
-        self.lock = ScreenTimeLock(store: SharedStore(suiteName: "preview"))
+        self.lock = ScreenTimeLock(store: SharedStore(suiteName: "preview.\(UUID().uuidString)"))
         self.preview = api
         self.authorizationStatus = .approved
     }
@@ -164,10 +162,20 @@ final class AppModel {
             device = info
             guard let childId = info.device.childId else { throw SetupError.noChild }
             if let previous, previous != childId { childChanged() }
+            // The lock first: nothing after it may keep it from hearing what the server says now.
+            var ended = try await fetchScreenTime(api: api, childId: childId)
+            var confirmed: Set<String> = []
+            while let window = ended, confirmed.insert(window).inserted {
+                try await confirmLocked(window, api: api)
+                // The answer means "heard", not "banked": if the window was over by then, the server
+                // changed nothing and now names the next one.
+                ended = try await fetchScreenTime(api: api, childId: childId)
+            }
             try await uploadShieldEvents(api: api)
-            try await sendQueuedTimeRequest(api: api, childId: childId)
+            let asked = try await sendQueuedTimeRequest(api: api, childId: childId)
             await registerPushTokenIfNeeded()
-            try await fetchScreenTime(api: api, childId: childId)
+            // So the shield says that a parent was asked.
+            if asked { try await fetchScreenTime(api: api, childId: childId) }
             lastSync = Date()
             syncFailed = false
             accessProblem = nil
@@ -214,16 +222,34 @@ final class AppModel {
 
     /// Sends a request for more time made on the shield. Kept for a retry only
     /// when it may not have been recorded; a definite answer (sent, or refused
-    /// because a parent just said no) clears it.
-    private func sendQueuedTimeRequest(api: any OpenCozyAPI, childId: String) async throws {
-        guard let queued = lock.store.queuedTimeRequest else { return }
+    /// because a parent just said no) clears it. Returns whether there was one.
+    private func sendQueuedTimeRequest(api: any OpenCozyAPI, childId: String) async throws -> Bool {
+        guard let queued = lock.store.queuedTimeRequest else { return false }
         do {
             _ = try await api.askForTime(childId: childId, requestId: queued.requestId)
             lock.store.queuedTimeRequest = nil
         } catch let error as APIError where !error.isRetryable {
             lock.store.queuedTimeRequest = nil
-            if case .server(let status, _) = error, status == 409 { return }
-            throw error
+            guard case .server(409, _, _) = error else { throw error }
+        }
+        return true
+    }
+
+    /// Tells the server that this device no longer stays open for the time a parent ended, because
+    /// only then does it bank what was left. Call it after the earlier end is stored and enforced,
+    /// never before: the time could be used twice.
+    ///
+    /// Nothing about it is kept here. The server names the window at every sync until it has been
+    /// told, so after a lost answer or a restart the same request is sent again.
+    private func confirmLocked(_ window: String, api: any OpenCozyAPI) async throws {
+        // A few tries at once: less is left every second, and in the background no sync may
+        // follow for a while.
+        for attempt in 1... {
+            do {
+                return try await api.confirmLocked(window: window)
+            } catch let error as APIError where error.isRetryable && attempt < 3 {
+                try? await Task.sleep(for: confirmRetryDelay)
+            }
         }
     }
 
@@ -239,14 +265,16 @@ final class AppModel {
     }
 
     /// Fetches and applies screen time, ignoring a response older than one already
-    /// applied.
-    private func fetchScreenTime(api: any OpenCozyAPI, childId: String) async throws {
+    /// applied. Returns the first window a parent ended early, once this device no longer stays
+    /// open for it.
+    @discardableResult
+    private func fetchScreenTime(api: any OpenCozyAPI, childId: String) async throws -> String? {
         screenTimeRequested += 1
         let ticket = screenTimeRequested
         let (screen, receivedAt) = try await api.screenTime(childId: childId)
-        guard ticket > screenTimeApplied else { return }
+        guard ticket > screenTimeApplied else { return nil }
         screenTimeApplied = ticket
-        applyScreenTime(screen, receivedAt: receivedAt, childId: childId)
+        return applyScreenTime(screen, receivedAt: receivedAt, childId: childId) ? screen.ending?.window : nil
     }
 
     /// What a revoked, unassigned or refused device says (the kid view's words).
@@ -256,18 +284,10 @@ final class AppModel {
     }
 
     /// A revoked or unassigned device (401) or lost permission (403) locks at once
-    /// instead of letting the stored window run on.
+    /// instead of letting the stored window run on, but only when OpenCozy itself says so
+    /// (`APIError.isRefusal`). Anything else changes nothing.
     private func handleRejection(_ error: Error) {
-        if error as? SetupError == .noChild {
-            accessProblem = Self.reconnectMessage
-            unlockedUntil = nil
-            if !isPreview {
-                lockOutcome = lock.lockNow()
-                WebDataGate.shared.reset()
-            }
-            return
-        }
-        guard case APIError.server(let status, _) = error, status == 401 || status == 403 else { return }
+        guard error as? SetupError == .noChild || (error as? APIError)?.isRefusal == true else { return }
         accessProblem = Self.reconnectMessage
         unlockedUntil = nil
         if !isPreview {
@@ -276,23 +296,28 @@ final class AppModel {
         }
     }
 
-    private func applyScreenTime(_ screen: ScreenTime, receivedAt: Date, childId: String) {
+    /// Stores and enforces when this device locks. Returns whether it now follows `screen`.
+    private func applyScreenTime(_ screen: ScreenTime, receivedAt: Date, childId: String) -> Bool {
         // Another child's time (the device was reassigned mid-sync) never unlocks this one.
         let mine = screen.childId == childId
-        let local = mine ? screen.lockAt.map {
+        let local = mine ? screen.unlockedUntil.map {
             ClockSkew.localDate(for: $0, serverTime: screen.serverTime, receivedAt: receivedAt)
         } : nil
-        lockIsCapped = mine && screen.isCapped
         if isPreview {
             unlockedUntil = local
-            return
+            return mine
         }
         // The lists first: the reconcile in update applies them.
         if let webFilter = screen.webFilter { lock.store.webFilterLists = webFilter }
-        lockOutcome = lock.update(unlockedUntil: local)
+        // A parent ended time: "one more minute" ends with it, or the device would stay open for it.
+        if screen.ending != nil { lock.store.oneMoreMinute = nil }
+        let outcome = lock.update(unlockedUntil: local)
+        lockOutcome = outcome
         unlockedUntil = currentStoredWindow()
         scheduleRelock()
         storeShieldContent(screen, receivedAt: receivedAt)
+        // Without a readable selection nothing is locked, whatever was stored.
+        return mine && outcome != .noSelection
     }
 
     /// What the shield says while locked: the household's message, when
@@ -305,8 +330,7 @@ final class AppModel {
             bankedSeconds: screen.bankedSeconds,
             opensAt: hours?.open == false ? local(hours?.opensAt) : nil,
             closesAt: hours?.open == true ? local(hours?.closesAt) : nil,
-            ask: screen.timeRequest.flatMap { $0.state == .pending ? .pending : $0.state == .declined ? .declined : nil },
-            runsUntil: screen.isCapped ? local(screen.unlockedUntil) : nil)
+            ask: screen.timeRequest.flatMap { $0.state == .pending ? .pending : $0.state == .declined ? .declined : nil })
     }
 
     /// The window only counts as open if the shield is actually lifted.
@@ -316,14 +340,12 @@ final class AppModel {
     }
 
     /// While the app runs, reconciles (and re-syncs) a second after the window
-    /// ends: the shield comes back on time even if no monitor callback arrives. When the
-    /// lock time is only the allowance's cap, it re-syncs shortly before instead, so an open
-    /// app carries on without the shield flickering on.
+    /// ends: the shield comes back on time even if no monitor callback arrives.
     private func scheduleRelock() {
         relockTask?.cancel()
         relockTask = nil
         guard let until = unlockedUntil else { return }
-        let delay = lockIsCapped ? until.timeIntervalSinceNow - Self.resyncBeforeCap : until.timeIntervalSinceNow + 1
+        let delay = until.timeIntervalSinceNow + 1
         relockTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(1, delay)))
             guard !Task.isCancelled else { return }

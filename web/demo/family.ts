@@ -203,7 +203,6 @@ function screenTime(k: Kid): S['ScreenTime'] {
   const hours = hoursNow(k);
   return {
     serverTime: iso(), childId: k.id, bankedSeconds: left(credits), credits, webFilter,
-    allowanceSeconds: end ? Math.min(300, Math.floor((end - now) / 1000)) : 0,
     windows: k.windows.map((w) => ({ id: w.id, startsAt: iso(w.start), endsAt: iso(w.end) })),
     ...(end ? { unlockedUntil: iso(end) } : {}),
     ...(k.hours ? { allowedHours: k.hours } : {}),

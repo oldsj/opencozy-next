@@ -32,7 +32,7 @@ struct LocalServerTests {
         do {
             _ = try await HTTPDevicePairingAPI(session: session).pair(origin: origin, request)
             Issue.record("A used pairing token was accepted again.")
-        } catch APIError.server(let status, _) {
+        } catch APIError.server(let status, _, _) {
             #expect(status == 409)
         }
 
@@ -49,7 +49,7 @@ struct LocalServerTests {
         do {
             _ = try await stranger.device()
             Issue.record("A request signed by the wrong key was accepted.")
-        } catch APIError.server(let status, _) {
+        } catch APIError.server(let status, _, _) {
             #expect(status == 401)
         }
 
@@ -57,7 +57,6 @@ struct LocalServerTests {
         let childId = try #require(info.device.childId)
         let (screen, _) = try await api.screenTime(childId: childId)
         #expect(screen.childId == childId)
-        #expect(screen.allowanceSeconds <= 300)
 
         // The kid view: a one-time exchange URL on this origin that sets the device cookie.
         let link = try await api.webSession()

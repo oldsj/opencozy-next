@@ -80,37 +80,23 @@ struct ScreenTime: Decodable, Equatable, Sendable {
     var childId: String
     /// Banked, not yet spent.
     var bankedSeconds: Int
-    /// The end of the run of windows covering now; absent while locked.
+    /// When the device locks: the end of the run of windows covering now, without those that are
+    /// `ending`. Absent: locked. Time that is running runs to this end, with or without a connection.
     var unlockedUntil: Date?
-    /// How long past `serverTime` the device may stay unlocked without asking again (≤ 300 s).
-    var allowanceSeconds: Int
+    /// Time a parent ended early, at every sync until this device says that it no longer stays open
+    /// for it (`confirmLocked`).
+    var ending: EndingTime?
     var windows: [ScreenTimeWindow]
     var hoursNow: HoursNow?
     /// The latest "Ask for more time", while it waits and for an hour after the answer.
     var timeRequest: TimeRequestStatus?
     /// The household's blocked websites (slice 8b); absent from a server without them.
     var webFilter: WebFilterLists?
-
-    /// Whether the device locks within the allowance (design §3 rule 6: a device that can't
-    /// reach the server locks within 300 s) rather than at the end of the window. While the app
-    /// is open it syncs before then and stays unlocked; in the background nothing can sync, so
-    /// the child opens OpenCozy to carry on. The one switch for that trade-off.
-    static let locksWithinAllowance = true
-
-    /// When the device locks, in server time: the end of the running window, capped at the
-    /// allowance past `serverTime` (`locksWithinAllowance`). Nil while locked.
-    var lockAt: Date? {
-        guard let unlockedUntil else { return nil }
-        guard Self.locksWithinAllowance else { return unlockedUntil }
-        return min(unlockedUntil, serverTime.addingTimeInterval(TimeInterval(max(0, allowanceSeconds))))
-    }
-
-    /// Whether `lockAt` comes before the window's end: more time follows a sync.
-    var isCapped: Bool {
-        guard let lockAt, let unlockedUntil else { return false }
-        return lockAt < unlockedUntil
-    }
 }
+
+/// Time a parent ended early. `window` is the first of it, running or queued; every window behind
+/// it has ended too.
+struct EndingTime: Decodable, Equatable, Sendable { var window: String }
 
 /// `POST /api/device/web-session` → a one-time exchange URL (relative to the
 /// origin, or absolute on it) that sets the child-device web session cookie.

@@ -64,7 +64,7 @@ final class PairingFlow {
         do {
             let info = try await model.pair(input, deviceName: deviceName, pairing: pairing)
             status = "Paired for \(info.device.childName ?? "a child")."
-        } catch APIError.server(409, _) {
+        } catch APIError.server(409, _, _) {
             error = "That code has expired or was already used. Make a new one in Manage → Devices."
         } catch APIError.transport {
             error = "Can't reach OpenCozy at \(input.origin.host() ?? "that address"). Is this device on the home network?"
