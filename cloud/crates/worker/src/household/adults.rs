@@ -5,6 +5,7 @@
 use super::{
     Household,
     credentials::{self, Caller},
+    devices,
     live::Topic,
     people,
     work::{Change, Look},
@@ -57,12 +58,12 @@ pub fn change(change: &Change, caller: &Caller, wanted: AdultsChange) -> Result<
             change.tell(Topic::Household, None);
             ok(&adult(change, caller, adult_id)?)
         }
-        AdultsChange::RemoveAdult { adult_id } => {
+        AdultsChange::RemoveAdult { adult_id, query } => {
             if caller.adult == Some(adult_id) {
                 let words = "You can't remove yourself. Another parent can.";
                 return refuse(409, "own_account", words);
             }
-            remove(change, adult_id)?;
+            remove(change, adult_id, query.with_made)?;
             nothing()
         }
     }
@@ -92,8 +93,9 @@ pub fn add(change: &Change, name: &str, address: &str) -> Result<Uuid, Fault> {
     Ok(id)
 }
 
-/// They are out everywhere, at once. What they did stays in the history.
-pub fn remove(change: &Change, id: Uuid) -> Result<(), Fault> {
+/// They are out everywhere, at once, and perhaps what they paired or made is too. What they did stays in
+/// the history.
+pub fn remove(change: &Change, id: Uuid, with_made: bool) -> Result<(), Fault> {
     let address: Option<String> = change
         .returning(
             "UPDATE adult SET removed = ?1->>'now' WHERE id = ?1->>'id' AND removed IS NULL
@@ -102,6 +104,9 @@ pub fn remove(change: &Change, id: Uuid) -> Result<(), Fault> {
         )?
         .pop();
     shut_out(change, id, &address.ok_or_else(not_found)?)?;
+    if with_made {
+        credentials::remove_made_by(change, id)?;
+    }
     change.tell(Topic::Household, None);
     Ok(())
 }
@@ -149,7 +154,8 @@ fn let_in(change: &Change, address: &str) -> Result<(), Fault> {
     credentials::open_door(change, &must(door::of_address(change.env, address))?, None)
 }
 
-/// Their address leads nowhere now, and all their sessions end, on phones and in assistants too.
+/// Their address leads nowhere now, and all their sessions end, on phones and in assistants too. What they
+/// have offered to a new device is no offer any more.
 fn shut_out(change: &Change, id: Uuid, address: &str) -> Result<(), Fault> {
     let door = must(door::of_address(change.env, address))?;
     credentials::close_door(change, &door)?;
@@ -157,6 +163,7 @@ fn shut_out(change: &Change, id: Uuid, address: &str) -> Result<(), Fault> {
         "DELETE FROM code WHERE adult = ?1->>'id'",
         json!({"id": id}),
     )?;
+    devices::withdraw_offers(change, id)?;
     credentials::remove_all_of(change, id)?;
     Ok(())
 }

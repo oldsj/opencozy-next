@@ -157,7 +157,7 @@ export function ConnectionsPage() {
                   c.scopes.map((s) => scopeLabels[s] ?? s).join('; '),
                   c.allChildren ? 'All children' : c.childIds.map(childName).join(', '),
                   c.awardRuleIds.length > 0 ? `awards ${c.awardRuleIds.map(ruleKey).join(', ')}` : null,
-                  `added ${dateLabel(c.createdAt)}`,
+                  `added ${dateLabel(c.createdAt)}${c.madeBy ? ` by ${c.madeBy.name}` : ''}`,
                   c.expiresAt === undefined ? null : `expires ${dateLabel(c.expiresAt)}`,
                 ]
                   .filter(Boolean)

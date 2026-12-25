@@ -142,8 +142,9 @@ export interface paths {
         post?: never;
         /**
          * Remove a parent
-         * @description Ends all their sessions, phones and assistants at once. What they did stays in the history. Nobody
-         *     removes themselves, so the last one always stays: 409 `own_account`.
+         * @description Ends all their sessions, phones and assistants at once, and what they have offered to a new device.
+         *     What they did stays in the history. Nobody removes themselves, so the last one always stays: 409
+         *     `own_account`.
          */
         delete: operations["removeAdult"];
         options?: never;
@@ -2381,6 +2382,11 @@ export interface components {
             version: number;
         };
         ChildName: string;
+        /** @description The parent who paired or made it, also one who was removed. Missing when nobody noted it. */
+        Maker: {
+            id: components["schemas"]["Id"];
+            name: string;
+        };
         Credential: {
             id: components["schemas"]["Id"];
             /** @enum {string} */
@@ -2390,6 +2396,7 @@ export interface components {
             allChildren: boolean;
             childIds: components["schemas"]["Id"][];
             awardRuleIds: components["schemas"]["Id"][];
+            madeBy?: components["schemas"]["Maker"];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -2412,6 +2419,7 @@ export interface components {
             scopes: components["schemas"]["DisplayScope"][];
             /** @description The view it shows; missing for the standard wall */
             viewId?: components["schemas"]["Id"];
+            madeBy?: components["schemas"]["Maker"];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -2485,6 +2493,7 @@ export interface components {
             name: components["schemas"]["DeviceName"];
             platform: components["schemas"]["Platform"];
             child: components["schemas"]["DeviceChild"] | null;
+            madeBy?: components["schemas"]["Maker"];
             /** Format: date-time */
             pairedAt: string;
             /** Format: date-time */
@@ -4086,7 +4095,10 @@ export interface operations {
     };
     removeAdult: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Also remove the wall displays, children's devices and keys that they paired or made (`madeBy`) */
+                withMade?: boolean;
+            };
             header: {
                 /**
                  * @description Required on every state change. A retry with the same key, from the same caller with the
