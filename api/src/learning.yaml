@@ -181,7 +181,7 @@ links:
       '404':
         $ref: common.yaml#/responses/NotFound
       '409':
-        description: link_exists, the account is linked to a child already
+        description: link_exists (the account is linked to a child already), or child_archived
         content:
           application/json:
             schema:
