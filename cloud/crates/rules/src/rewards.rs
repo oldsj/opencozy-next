@@ -102,7 +102,8 @@ impl Redemption {
 
     /// A parent cancels a reward that wasn't handed over, and all its points come back. Or they
     /// cancel screen time: the unused rest goes, and its share of the points comes back, rounded
-    /// down. `bank` is as in `redeem`. Returns the points that came back.
+    /// down. `bank` is the child's for the reward's screen, from `Ipad::bank_to_close` or
+    /// `Tvs::bank`. Returns the points that came back.
     pub fn cancel(
         &mut self,
         refund: Uuid,

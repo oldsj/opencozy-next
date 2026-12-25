@@ -7,6 +7,10 @@
 //! - **An open TV** is simply on: nobody is asked and nobody's time runs. It is open in its open
 //!   hours, or while a parent has opened it.
 //!
+//! The house turns the TVs on, so a child's time needs it to be in touch. It can't start while the
+//! house is silent. If the house goes silent later, the session ends when its last answer has run out
+//! and the TV is closed at the latest, and the rest of the time stays banked.
+//!
 //! A session's end is worked out from what is stored, so reading never writes. Changes start with
 //! `settle`, which ends what is over at the moment it ended, however late that is.
 
@@ -24,6 +28,11 @@ pub const PARENTS_MAX: i64 = 4 * 60 * 60;
 /// from what they have loaded for about this long.
 pub const EARLY_CUT: i64 = 60;
 
+/// After how long without a question the house counts as out of touch. It asks every few seconds, so
+/// by then ten or more in a row are missing: more than a hiccup or a restart of its program. A child
+/// who starts just before that pays for less than five minutes, until the last answer runs out.
+pub const HOUSE_SILENT_AFTER: i64 = 60;
+
 /// How far ahead a parent can open a TV.
 pub const OPEN_MAX: i64 = 24 * 60 * 60;
 
@@ -32,6 +41,8 @@ pub const OPEN_MAX: i64 = 24 * 60 * 60;
 pub struct Tvs {
     pub tvs: Vec<Tv>,
     pub viewers: Vec<Viewer>,
+    /// When the house last asked which TVs may be on (`house_answer`). None: never.
+    pub house_asked: Option<Moment>,
     /// The sessions a change ended, to store as history.
     pub ended: Vec<Ended>,
 }
@@ -109,6 +120,8 @@ pub enum Why {
     ParentEnded,
     OpenHours,
     ParentOpened,
+    /// The house stopped asking, so the TV was closed.
+    HouseSilent,
 }
 
 /// How long a parent opens a TV for.
@@ -148,8 +161,12 @@ impl Tv {
 }
 
 impl Tvs {
-    /// What the house is told. Each answer is for at most five minutes.
-    pub fn house_answer(&self, now: &Now) -> Vec<Allowed> {
+    /// The house asks which TVs may be on. Each answer is for at most five minutes. Store the state
+    /// after it, like after any change: that the house asked keeps a child's session going.
+    pub fn house_answer(&mut self, now: &Now) -> Vec<Allowed> {
+        // First, or a session would run on through a silence that is over.
+        self.settle(now);
+        self.house_asked = self.house_asked.max(Some(now.at));
         let seconds = |tv: &Tv| match (tv.closes(now.at, &now.zone), &tv.session) {
             (Some(closes), _) => closes - now.at,
             (None, Some(session)) => self.time_up(session) - now.at - EARLY_CUT,
@@ -165,13 +182,42 @@ impl Tvs {
             .collect()
     }
 
-    /// When a session ends if nobody ends it sooner, and why.
+    /// Whether the house is out of touch: a child's TV time can't start.
+    pub fn house_silent(&self, now: &Now) -> bool {
+        self.house_asked
+            .is_none_or(|asked| now.at - asked > HOUSE_SILENT_AFTER)
+    }
+
+    /// When a session ends if nobody ends it sooner and the house keeps asking, and why. This is what
+    /// the screens show.
     pub fn planned_end(&self, session: &Session) -> (Moment, Why) {
         let time_up = self.time_up(session);
         match session.tv_opens {
             Some(opens) if opens <= time_up => (opens, Why::OpenHours),
             _ => (time_up, Why::TimeUp),
         }
+    }
+
+    /// When a session is over, as far as anyone knows now. A child's ends sooner than planned when the
+    /// house is silent. Parents aren't charged, so theirs waits for the house.
+    fn over(&self, session: &Session) -> (Moment, Why) {
+        let planned = self.planned_end(session);
+        // Without a question the TV was never on.
+        let closed = self
+            .house_asked
+            .map_or(session.started, |asked| asked + HOUSE_SECONDS);
+        if session.watcher != Watcher::Parents && closed < planned.0 {
+            (closed, Why::HouseSilent)
+        } else {
+            planned
+        }
+    }
+
+    /// When to call `settle` next: the soonest that a session can be over. It moves on while the house
+    /// keeps asking, so look again then.
+    pub fn settle_at(&self) -> Option<Moment> {
+        let sessions = self.tvs.iter().filter_map(|tv| tv.session.as_ref());
+        sessions.map(|session| self.over(session).0).min()
     }
 
     /// When a session's own time is over.
@@ -188,13 +234,13 @@ impl Tvs {
     }
 
     /// Ends the sessions that are over, each at its own end, and drops the questions of TVs that
-    /// opened. Every change below does this first. Call it when a session's planned end comes too, so
-    /// that history and the apps hear of it.
+    /// opened. Every change does this first. Call it at `settle_at` too, so that history and the apps
+    /// hear of it.
     pub fn settle(&mut self, now: &Now) {
         let over: Vec<_> = self
             .tvs
             .iter()
-            .filter_map(|tv| Some((tv.id, self.planned_end(tv.session.as_ref()?))))
+            .filter_map(|tv| Some((tv.id, self.over(tv.session.as_ref()?))))
             .filter(|(_, (end, _))| *end <= now.at)
             .collect();
         for (tv, (end, why)) in over {
@@ -259,6 +305,9 @@ impl Tvs {
                 Some(HoursNow::Open { closes }) => Some(closes),
                 None => None,
             };
+            if self.house_silent(now) {
+                return Err(Refusal::HouseSilent);
+            }
         }
         self.end_session(tv, now.at, Why::ParentEnded);
         let set = self.tv_mut(tv)?;
@@ -446,6 +495,7 @@ impl Tvs {
             tvs,
             viewers,
             ended,
+            ..
         } = self;
         let Some(tv) = tvs.iter_mut().find(|t| t.id == tv) else {
             return;

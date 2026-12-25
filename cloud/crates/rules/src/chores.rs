@@ -6,7 +6,7 @@
 use jiff::civil::Date;
 use uuid::Uuid;
 
-use crate::day::{Weekdays, add_days, occurrence_id};
+use crate::day::{Days, add_days, occurrence_id};
 use crate::points::Points;
 use crate::{By, Now, Refusal};
 
@@ -19,7 +19,7 @@ pub struct Task {
     pub id: Uuid,
     pub child: Uuid,
     pub points: i64,
-    pub days: Weekdays,
+    pub days: Days,
     /// The first day it was this child's: when it was made, or given to them. Without it, a late tick
     /// by the child who had it before would pay the one who has it now.
     pub since: Date,
