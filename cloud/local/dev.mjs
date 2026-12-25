@@ -75,7 +75,8 @@ function passSocket(asked, socket) {
 function passToGoogle(asked, answer) {
   const ours = (part, _, done) => done(null, String(part).replace("https://accounts.google.com", `http://localhost:${API_PORT}`));
   const { hostname, port } = world.url;
-  asked.pipe(request({ hostname, port, method: asked.method, path: asked.url, headers: { ...asked.headers, host: vars.HOST } }, (got) => {
+  const wanted = { ...asked.headers, host: vars.HOST, "accept-encoding": "identity" }; // text, so it can be changed
+  asked.pipe(request({ hostname, port, method: asked.method, path: asked.url, headers: wanted }, (got) => {
     const { "content-length": _, ...headers } = got.headers; // it changes
     got.pipe(new Transform({ transform: ours })).pipe(answer.writeHead(got.statusCode, headers));
   }));
