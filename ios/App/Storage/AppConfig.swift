@@ -1,11 +1,14 @@
 import Foundation
 
-/// Kid-device settings. The server origin and device ID aren't secret and live in
-/// UserDefaults; the device key lives in the Secure Enclave (wrapped in the
-/// Keychain). None of it is shared with the extensions.
+/// Kid-device settings for one server: the device's pairing with it. The server origin and
+/// device ID aren't secret and live in UserDefaults; the device key lives in the Secure Enclave
+/// (wrapped in the Keychain). None of it is shared with the extensions.
 struct AppConfig: Sendable {
-    private static let baseURLKey = "baseURL.v2"
-    private static let deviceIdKey = "deviceId.v1"
+    /// Whose pairing this is. The old server's keeps the names it has always had, so it survives
+    /// the update. The new server's sits beside it (`on(_:)`).
+    private(set) var side = ServerSide.old
+    private var baseURLKey: String { side == .old ? "baseURL.v2" : "new.baseURL.v1" }
+    private var deviceIdKey: String { side == .old ? "deviceId.v1" : "new.deviceId.v1" }
 
     var keys = DeviceKeyStore()
     var clock = DeviceClock()
@@ -14,14 +17,29 @@ struct AppConfig: Sendable {
     private var defaults: UserDefaults { defaultsSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard }
 
     var baseURL: URL? {
-        get { defaults.string(forKey: Self.baseURLKey).flatMap(URL.init(string:)) }
-        nonmutating set { defaults.set(newValue?.absoluteString, forKey: Self.baseURLKey) }
+        get { defaults.string(forKey: baseURLKey).flatMap(URL.init(string:)) }
+        nonmutating set { defaults.set(newValue?.absoluteString, forKey: baseURLKey) }
     }
 
     var deviceId: String? {
-        get { defaults.string(forKey: Self.deviceIdKey) }
-        nonmutating set { defaults.set(newValue, forKey: Self.deviceIdKey) }
+        get { defaults.string(forKey: deviceIdKey) }
+        nonmutating set { defaults.set(newValue, forKey: deviceIdKey) }
     }
+
+    /// The same install's pairing with that server.
+    func on(_ side: ServerSide) -> AppConfig {
+        var config = self
+        config.side = side
+        config.keys.side = side
+        config.clock.side = side
+        return config
+    }
+
+    /// Whether there is a pairing with this server, whether or not its key can be read now.
+    var isKnown: Bool { baseURL != nil && deviceId != nil }
+
+    /// Which server the device follows when it knows both.
+    var inCharge: ServerInCharge { ServerInCharge(defaultsSuite: defaultsSuite) }
 
     /// The signer for this device, if it's paired and its key is readable.
     var signer: DeviceRequestSigner? {
@@ -42,7 +60,7 @@ struct AppConfig: Sendable {
         defaults.removeObject(forKey: Self.legacyBaseURLKey)
     }
 
-    /// Forgets the pairing on this device. The server-side device stays until an
+    /// Forgets this pairing on this device. The server-side device stays until an
     /// adult revokes it in Manage → Devices.
     func forgetPairing() {
         deviceId = nil

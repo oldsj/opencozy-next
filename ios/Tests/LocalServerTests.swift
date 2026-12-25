@@ -22,7 +22,7 @@ struct LocalServerTests {
         var request = DevicePairRequest(token: token, publicKey: key.publicKeyX963.base64EncodedString(),
                                         platform: DevicePlatform.current, name: "Robin's iPad")
         try request.prove(with: key)
-        let (paired, _) = try await HTTPDevicePairingAPI(session: session).pair(origin: origin, request)
+        let paired = try await HTTPDevicePairingAPI(session: session).pair(origin: origin, request).info
         #expect(paired.device.platform == "ios")
         #expect(paired.device.name == "Robin's iPad")
         #expect(paired.device.childId != nil)

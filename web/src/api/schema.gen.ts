@@ -38,6 +38,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/started": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether this household has moved to this server
+         * @description Any credential of the household will do. A signed request isn't needed: `X-OpenCozy-Device` with the device's ID is enough, because the answer is one bit and holds nothing private. While it is false, this server takes only sign-in, pairing and the import, and everything else answers 409 `not_started`. A client that knows both servers uses the old one until it hears true, and goes back when it hears false. Any other answer, or none, changes nothing.
+         */
+        get: operations["getStarted"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/household": {
         parameters: {
             query?: never;
@@ -3290,6 +3310,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getStarted: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        started: boolean;
+                    };
                 };
             };
             401: components["responses"]["Unauthorized"];

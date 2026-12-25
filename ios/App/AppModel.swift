@@ -41,14 +41,20 @@ final class AppModel {
     var childId: String? { device?.device.childId }
     var childName: String? { device?.device.childName }
 
-    let config: AppConfig
+    /// The pairings with both servers (`AppConfig.on`).
+    private let pairings: AppConfig
     let lock: ScreenTimeLock
+    /// No Family Controls calls: SwiftUI previews and tests.
+    let isPreview: Bool
     private let preview: (any OpenCozyAPI)?
+    private let session: URLSession
 
     init(config: AppConfig = AppConfig(), lock: ScreenTimeLock = ScreenTimeLock()) {
-        self.config = config
+        self.pairings = config
         self.lock = lock
+        self.isPreview = false
         self.preview = nil
+        self.session = .shared
         self.authorizationStatus = AuthorizationCenter.shared.authorizationStatus
         observeAuthorization()
     }
@@ -66,15 +72,69 @@ final class AppModel {
         }
     }
 
-    /// SwiftUI previews: fixture API, no Family Controls calls.
-    init(preview api: any OpenCozyAPI, config: AppConfig = AppConfig()) {
-        self.config = config
+    /// SwiftUI previews and tests: no Family Controls calls. `api` stands in for the server.
+    /// Without it, the app's own clients use `session`.
+    init(preview api: (any OpenCozyAPI)?, config: AppConfig = AppConfig(), session: URLSession = .shared) {
+        self.pairings = config
         self.lock = ScreenTimeLock(store: SharedStore(suiteName: "preview.\(UUID().uuidString)"))
+        self.isPreview = true
         self.preview = api
+        self.session = session
         self.authorizationStatus = .approved
     }
 
-    var isPreview: Bool { preview != nil }
+    // MARK: Which server
+
+    /// The server this device follows: the only one it knows, or the one in charge.
+    var side: ServerSide {
+        _ = pairingRevision
+        switch (pairings.on(.old).isKnown, pairings.on(.new).isKnown) {
+        case (true, true): return pairings.inCharge.side
+        case (false, true): return .new
+        default: return .old
+        }
+    }
+
+    /// The pairing with that server.
+    var config: AppConfig { pairings.on(side) }
+
+    /// The pairing with the other server, while the device knows both.
+    var otherConfig: AppConfig? {
+        let other = pairings.on(side.other)
+        return config.isKnown && other.isKnown ? other : nil
+    }
+
+    @ObservationIgnored private var isAskingWhoIsInCharge = false
+
+    /// Asks the new server whether it has started, while this device knows both.
+    private func followServerInCharge() async {
+        let new = pairings.on(.new)
+        guard otherConfig != nil, let origin = new.baseURL, let deviceId = new.deviceId, !isAskingWhoIsInCharge else { return }
+        isAskingWhoIsInCharge = true
+        defer { isAskingWhoIsInCharge = false }
+        guard let started = await ServerInCharge.ask(origin, headers: ["X-OpenCozy-Device": deviceId.lowercased()], session: session),
+              // Not unpaired or paired again in the meantime.
+              new.deviceId == deviceId, pairings.inCharge.heard(started: started) else { return }
+        await sideChanged()
+    }
+
+    /// A parent changes sides by hand, behind the PIN.
+    func follow(_ side: ServerSide) async {
+        guard side != self.side, pairings.on(side).isKnown else { return }
+        pairings.inCharge.choose(side)
+        await sideChanged()
+    }
+
+    /// Starts over with the other server: the web view, the push token and what the last one said
+    /// about this device. Time that is running stays until the other server has answered.
+    private func sideChanged() async {
+        pairingRevision += 1
+        device = nil
+        accessProblem = nil
+        errorMessage = nil
+        registeredPushToken = nil
+        await sync()
+    }
 
     var phase: Phase {
         if authorizationStatus != .approved { return .needsAuthorization }
@@ -86,16 +146,20 @@ final class AppModel {
     private var api: (any OpenCozyAPI)? {
         if let preview { return preview }
         guard let url = config.baseURL, let signer else { return nil }
-        return HTTPOpenCozyAPI(baseURL: url, signer: signer)
+        switch side {
+        case .old: return OldOpenCozyAPI(baseURL: url, signer: signer, session: session)
+        case .new: return HTTPOpenCozyAPI(baseURL: url, signer: signer, session: session)
+        }
     }
 
     /// Loading the Secure Enclave key reads the Keychain, so it's cached and dropped
     /// on pair and unpair.
-    @ObservationIgnored private var cachedSigner: DeviceRequestSigner??
+    @ObservationIgnored private var cachedSigners: [ServerSide: DeviceRequestSigner?] = [:]
     private var signer: DeviceRequestSigner? {
-        if let cachedSigner { return cachedSigner }
+        let config = config
+        if let cached = cachedSigners[config.side] { return cached }
         let loaded = config.signer
-        cachedSigner = .some(loaded)
+        cachedSigners.updateValue(loaded, forKey: config.side)
         return loaded
     }
 
@@ -133,9 +197,17 @@ final class AppModel {
     /// periodically while open, when the web view reports a redemption
     /// (`screenTimeChanged`) or finishes loading a page, and when a window ends.
     ///
-    /// If a refresh is already running, another pass is queued rather than dropped:
-    /// the running pass may have read screen time before a redemption existed.
+    /// While the device knows both servers, it also asks which one is in charge. The sync doesn't
+    /// wait for that.
     func refresh() async {
+        async let change: Void = followServerInCharge()
+        await sync()
+        await change
+    }
+
+    /// If a sync is already running, another pass is queued rather than dropped:
+    /// the running pass may have read screen time before a redemption existed.
+    private func sync() async {
         if !isPreview {
             lockOutcome = lock.reconcile()
             unlockedUntil = currentStoredWindow()
@@ -155,9 +227,12 @@ final class AppModel {
 
     private func syncOnce() async {
         guard phase == .ready, let api else { return }
+        let side = self.side
         do {
             // The server owns which child this device belongs to.
             let info = try await api.device()
+            // Changed sides meanwhile: this server's answers no longer count.
+            guard side == self.side else { return }
             let previous = childId
             device = info
             guard let childId = info.device.childId else { throw SetupError.noChild }
@@ -181,6 +256,7 @@ final class AppModel {
             accessProblem = nil
             errorMessage = nil
         } catch {
+            guard side == self.side else { return }
             // Keep the last server-confirmed window (already enforced above): an
             // offline device finishes time it was granted but never gains more.
             syncFailed = true
@@ -270,9 +346,9 @@ final class AppModel {
     @discardableResult
     private func fetchScreenTime(api: any OpenCozyAPI, childId: String) async throws -> String? {
         screenTimeRequested += 1
-        let ticket = screenTimeRequested
+        let ticket = screenTimeRequested, side = self.side
         let (screen, receivedAt) = try await api.screenTime(childId: childId)
-        guard ticket > screenTimeApplied else { return nil }
+        guard ticket > screenTimeApplied, side == self.side else { return nil }
         screenTimeApplied = ticket
         return applyScreenTime(screen, receivedAt: receivedAt, childId: childId) ? screen.ending?.window : nil
     }
@@ -362,6 +438,7 @@ final class AppModel {
         guard let api, let origin = config.baseURL else {
             throw APIError.notConfigured
         }
+        let side = self.side
         do {
             let response = try await api.webSession()
             guard let url = DeviceWebSession.resolve(response.url, origin: origin) else {
@@ -369,7 +446,7 @@ final class AppModel {
             }
             return url
         } catch {
-            handleRejection(error)
+            if side == self.side { handleRejection(error) }
             throw error
         }
     }
@@ -389,10 +466,10 @@ final class AppModel {
     }
 
     /// Pairs this device: a new Secure Enclave key, registered with the server using
-    /// the scanned token or typed code. The previous pairing (if any) is replaced
-    /// only once the server accepts the new key.
-    func pair(_ input: PairingInput, deviceName: String, pairing: any DevicePairingAPI = HTTPDevicePairingAPI()) async throws -> DeviceInfo {
-        let (key, blob) = try config.keys.generate()
+    /// the scanned token or typed code. The previous pairing with that server (if any) is
+    /// replaced only once the server accepts the new key. The other server's stays.
+    func pair(_ input: PairingInput, deviceName: String, pairing: any DevicePairingAPI = HTTPDevicePairingAPI()) async throws -> PairedDevice {
+        let (key, blob) = try pairings.keys.generate()
         let name = String(deviceName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
         var request = DevicePairRequest(publicKey: key.publicKeyX963.base64EncodedString(),
                                         platform: DevicePlatform.current,
@@ -402,26 +479,33 @@ final class AppModel {
         case .code(_, let code): request.code = code
         }
         try request.prove(with: key)
-        let (info, receivedAt) = try await pairing.pair(origin: input.origin, request)
+        let paired = try await pairing.pair(origin: input.origin, request)
+        let config = pairings.on(paired.side)
         config.keys.save(blob)
         config.purgeLegacyCredential()
-        config.deviceId = info.device.id
-        cachedSigner = nil
-        pairingRevision += 1
+        config.deviceId = paired.info.device.id
         config.baseURL = input.origin
-        config.clock.observe(serverTime: info.serverTime, receivedAt: receivedAt)
-        accessProblem = nil
-        device = nil
+        config.clock.observe(serverTime: paired.info.serverTime, receivedAt: paired.receivedAt)
+        if paired.side == .new { config.inCharge.forgetAnswer() }
+        cachedSigners = [:]
+        pairingRevision += 1
+        // What the server in use said still holds when the other one was paired beside it.
+        if paired.side == side {
+            registeredPushToken = nil
+            accessProblem = nil
+            device = nil
+        }
         await refresh()
         if !isPreview { AppDelegate.registerForPush() }
-        return info
+        return paired
     }
 
-    /// Forgets the pairing here and locks. An adult should also revoke the device in
-    /// Manage → Devices.
+    /// Forgets the pairing here, with both servers, and locks. An adult should also revoke the
+    /// device in Manage → Devices.
     func unpair() {
-        config.forgetPairing()
-        cachedSigner = nil
+        for side in [ServerSide.old, .new] { pairings.on(side).forgetPairing() }
+        pairings.inCharge.forget()
+        cachedSigners = [:]
         pairingRevision += 1
         device = nil
         lockOutcome = lock.lockNow()

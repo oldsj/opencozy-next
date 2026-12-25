@@ -62,7 +62,7 @@ struct LegacyCredentialTests {
         _ = try await model.pair(.code(origin: URL(string: "https://opencozy.example.org")!, code: "ABCD-EFGH"), deviceName: "Tablet",
                                  pairing: PairingFlowTests.FakePairing(recorder: PairingFlowTests.Recorder()))
         #expect(keychain.string(for: AppConfig.legacyTokenAccount) == nil)
-        #expect(config.signer != nil)
+        #expect(model.config.signer != nil)
     }
 }
 

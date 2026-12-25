@@ -89,6 +89,8 @@ paths:
     $ref: auth.yaml#/logout
   /auth/me:
     $ref: auth.yaml#/me
+  /started:
+    $ref: started.yaml#/started
   /household:
     $ref: household.yaml#/household
   /children:

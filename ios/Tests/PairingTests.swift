@@ -140,27 +140,21 @@ struct PairingFlowTests {
 
     struct FakePairing: DevicePairingAPI {
         let recorder: Recorder
-        func pair(origin: URL, _ request: DevicePairRequest) async throws -> (DeviceInfo, receivedAt: Date) {
+        func pair(origin: URL, _ request: DevicePairRequest) async throws -> PairedDevice {
             try await recorder.record(origin, request)
             var info = try await FixtureAPI().device()
             info.device.id = "0f3c2a1e-5b6d-4e7f-8a9b-0c1d2e3f4a5b"
             info.serverTime = Date().addingTimeInterval(120)
-            return (info, Date())
+            return PairedDevice(info: info, receivedAt: Date(), side: .new)
         }
     }
 
-    private func isolatedConfig() -> AppConfig {
-        let unique = "org.opencozy.tests.\(UUID().uuidString)"
-        return AppConfig(keys: DeviceKeyStore(keychain: Keychain(service: unique)), clock: DeviceClock(defaultsSuite: unique), defaultsSuite: unique)
-    }
-
     @Test func pairingSendsPublicKeyAndStoresTheDevice() async throws {
-        let config = isolatedConfig()
-        let model = AppModel(preview: FixtureAPI(), config: config)
+        let model = AppModel(preview: FixtureAPI(), config: BothServersTests.isolatedConfig())
         let recorder = Recorder()
         let origin = URL(string: "https://opencozy.example.org")!
         let token = String(repeating: "x", count: 43)
-        let info = try await model.pair(.token(origin: origin, token: token), deviceName: "Robin's tablet", pairing: FakePairing(recorder: recorder))
+        let info = try await model.pair(.token(origin: origin, token: token), deviceName: "Robin's tablet", pairing: FakePairing(recorder: recorder)).info
 
         let (sentOrigin, request) = try #require(await recorder.requests.first)
         #expect(sentOrigin == origin)
@@ -180,31 +174,29 @@ struct PairingFlowTests {
         #expect(publicKey.isValidSignature(proof, for: Data(message.utf8)))
         #expect(!publicKey.isValidSignature(proof, for: Data((message + "\n").utf8)))
 
-        #expect(config.deviceId == info.device.id)
-        #expect(config.baseURL == origin)
-        #expect(config.keys.load()?.publicKeyX963 == point)
-        #expect(abs(config.clock.offset - 120) < 5)
-        #expect(config.isConfigured)
+        #expect(model.config.deviceId == info.device.id)
+        #expect(model.config.baseURL == origin)
+        #expect(model.config.keys.load()?.publicKeyX963 == point)
+        #expect(abs(model.config.clock.offset - 120) < 5)
+        #expect(model.config.isConfigured)
     }
 
     @Test func failedPairingKeepsThePreviousPairing() async throws {
-        let config = isolatedConfig()
-        let model = AppModel(preview: FixtureAPI(), config: config)
+        let model = AppModel(preview: FixtureAPI(), config: BothServersTests.isolatedConfig())
         let recorder = Recorder()
         let origin = URL(string: "https://opencozy.example.org")!
         _ = try await model.pair(.code(origin: origin, code: "ABCD-EFGH"), deviceName: "Tablet", pairing: FakePairing(recorder: recorder))
-        let before = config.keys.load()?.publicKeyX963
+        let before = model.config.keys.load()?.publicKeyX963
         await recorder.fail(.server(status: 409, message: "Pairing unavailable."))
         await #expect(throws: APIError.self) {
             try await model.pair(.code(origin: origin, code: "WXYZ-2345"), deviceName: "Tablet", pairing: FakePairing(recorder: recorder))
         }
-        #expect(config.keys.load()?.publicKeyX963 == before)
-        #expect(config.deviceId == "0f3c2a1e-5b6d-4e7f-8a9b-0c1d2e3f4a5b")
+        #expect(model.config.keys.load()?.publicKeyX963 == before)
+        #expect(model.config.deviceId == "0f3c2a1e-5b6d-4e7f-8a9b-0c1d2e3f4a5b")
     }
 
     @Test func codeProofSignsTheCodeAsSent() async throws {
-        let config = isolatedConfig()
-        let model = AppModel(preview: FixtureAPI(), config: config)
+        let model = AppModel(preview: FixtureAPI(), config: BothServersTests.isolatedConfig())
         let recorder = Recorder()
         _ = try await model.pair(.code(origin: URL(string: "https://opencozy.example.org")!, code: "ABCD-EFGH"), deviceName: "Tablet",
                                  pairing: FakePairing(recorder: recorder))
@@ -214,7 +206,7 @@ struct PairingFlowTests {
         let proof = try P256.Signing.ECDSASignature(rawRepresentation: try #require(Data(base64URL: request.proof)))
         #expect(publicKey.isValidSignature(proof, for: Data("OPENCOZY-PAIR-V1\nABCD-EFGH\n\(request.publicKey)".utf8)))
         // The stored key is the one that made the proof.
-        #expect(config.keys.load()?.publicKeyX963 == publicKey.x963Representation)
+        #expect(model.config.keys.load()?.publicKeyX963 == publicKey.x963Representation)
     }
 
     @Test func codeRequestOmitsToken() throws {
@@ -224,14 +216,13 @@ struct PairingFlowTests {
     }
 
     @Test func unpairForgetsKeyAndDevice() async throws {
-        let config = isolatedConfig()
-        let model = AppModel(preview: FixtureAPI(), config: config)
+        let model = AppModel(preview: FixtureAPI(), config: BothServersTests.isolatedConfig())
         _ = try await model.pair(.code(origin: URL(string: "https://opencozy.example.org")!, code: "ABCD-EFGH"), deviceName: "Tablet",
                                  pairing: FakePairing(recorder: Recorder()))
         model.unpair()
-        #expect(config.deviceId == nil)
-        #expect(config.keys.load() == nil)
-        #expect(!config.isConfigured)
+        #expect(model.config.deviceId == nil)
+        #expect(model.config.keys.load() == nil)
+        #expect(!model.config.isConfigured)
     }
 }
 
