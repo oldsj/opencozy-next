@@ -39,7 +39,7 @@ export function ParentsPage() {
   ];
   const notListed = walls.isError || devices.isError || keys.isError || calendars.isError;
   const consequences = [
-    ...(theirDevices.some((d) => d.platform === 'ios') || devices.isError ? ['iPads removed this way lock at once and have to be paired again.'] : []),
+    ...(theirDevices.some((d) => d.platform === 'ios') || devices.isError ? ['iPads removed this way lock the next time they connect, and have to be paired again.'] : []),
     ...(theirKeys.length > 0 || keys.isError ? ['Whatever uses a removed house key at home stops working.'] : []),
   ];
 
