@@ -35,7 +35,7 @@ final class WebShell: NSObject {
     /// Pull to refresh, and Try again in the offline state. Defaults to reloading.
     @ObservationIgnored var onRefresh: (() -> Void)?
     /// Set on a kid device: called (and the navigation dropped) when the main frame
-    /// reaches `/device/expired` or `/login`, or gets a 401, meaning the child
+    /// reaches `/device/expired`, `/login` or `/signin`, or gets a 401, meaning the child
     /// session ended. Client-side route changes are caught by watching the URL.
     @ObservationIgnored var onSignedOut: (() -> Void)?
     /// The page now showing, once it's there: after a full load finishes, and on a

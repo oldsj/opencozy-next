@@ -1174,6 +1174,12 @@ pub struct GetMealWeekQuery {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GetStartedAnswer {
+    pub started: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GoogleCalendar {
     /// Set when the household follows it
     #[serde(

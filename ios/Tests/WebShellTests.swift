@@ -38,6 +38,7 @@ struct WebPolicyTests {
     @Test func sessionEndedPagesAreRecognisedOnlyOnTheOrigin() {
         #expect(WebPolicy.isSessionEndedPage(URL(string: "https://opencozy.example.org/device/expired"), origin: origin))
         #expect(WebPolicy.isSessionEndedPage(URL(string: "https://opencozy.example.org/login?next=%2Fkid"), origin: origin))
+        #expect(WebPolicy.isSessionEndedPage(URL(string: "https://opencozy.example.org/signin?next=%2Fkid"), origin: origin))
         #expect(!WebPolicy.isSessionEndedPage(URL(string: "https://opencozy.example.org/loginhelp"), origin: origin))
         #expect(!WebPolicy.isSessionEndedPage(URL(string: "https://opencozy.example.org/kid"), origin: origin))
         #expect(!WebPolicy.isSessionEndedPage(URL(string: "https://example.com/device/expired"), origin: origin))

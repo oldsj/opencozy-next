@@ -132,10 +132,8 @@ hand: Product → Archive, then Distribute App → TestFlight & App Store. The a
 `ITSAppUsesNonExemptEncryption = NO` (HTTPS and request signing only), so no compliance
 question is asked.
 
-Installed over the old app's build, the iPad stays paired if this build has the installed app's
-bundle ID: the keychain item (`device-key.v1`) is the same, and the importer carries the
-device. Pair again from this server's Manage → Devices (step 4 below) only if it shows the
-pairing screen, then revoke the old entry. A build from before this change gets 410 `update_app` from this server.
+Installed over the old app's build, with the same bundle ID and App Group, the app keeps the old
+app's pairing, app choices and PIN. See [Moving from the old server](#moving-from-the-old-server).
 
 ### Passkeys on a LAN-only server
 
@@ -165,6 +163,17 @@ Prerequisites: the device is signed in with a **child Apple Account** that belon
 7. **Add screen-time rewards** in OpenCozy under **Manage → Rewards**, with *screen-time minutes* and target **personal** (the child's own devices). The kid pages offer them.
 
 Adults can rename the device, reassign it to another child or revoke it in **Manage → Devices**. A reassignment takes effect at the next sync. The app drops the previous child's state, locks, and then applies the new child's screen time. A revoked or unassigned device fails closed.
+
+### Moving from the old server
+
+This app replaces the one that spoke to the previous server, and is installed over it. On a child's device it can hold both pairings:
+
+- **The old pairing** stays under the names the old app used, and the app speaks the old server's API with it (`App/API/OldServer.swift`): same paths, same signatures, same lock. It locks when the old server itself refuses the device (401 or 403 with its `{ "error": "…" }`), not for an error page.
+- **The new pairing** is added in **Parent setup** with **Pair again** and a code from the new server. The app tells by the server's answer which of the two it is.
+- **Which one it uses** (`App/API/ServerInCharge.swift`). While it knows both, every sync also asks the new server `GET /api/started`, without waiting for the answer. It changes over when it hears `true`, and back when it hears `false`. An error, a time-out or any other page changes nothing. Time that is running runs on through the change, until the other server has answered.
+- **By hand:** **Parent setup → Old and new OpenCozy**, behind the PIN. That choice holds until the new server says something else than it did last.
+
+**Forget pairing** forgets both. When the old server is retired, `OldServer.swift` and everything named `old` can go.
 
 ## Setting up a parent's device
 

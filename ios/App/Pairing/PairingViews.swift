@@ -62,8 +62,10 @@ final class PairingFlow {
         error = nil
         defer { working = false }
         do {
-            let info = try await model.pair(input, deviceName: deviceName, pairing: pairing)
-            status = "Paired for \(info.device.childName ?? "a child")."
+            let paired = try await model.pair(input, deviceName: deviceName, pairing: pairing)
+            let child = paired.info.device.childName ?? "a child"
+            status = paired.side == model.side ? "Paired for \(child)."
+                : "Paired for \(child) with the \(paired.side.rawValue) OpenCozy too. This device keeps using the \(model.side.rawValue) one for now."
         } catch APIError.server(409, _, _) {
             error = "That code has expired or was already used. Make a new one in Manage → Devices."
         } catch APIError.transport {

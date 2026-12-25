@@ -1,0 +1,35 @@
+# The move to this server. During it, iPads and parents' phones know the old server too, and follow
+# this one from the moment it says that it has started.
+
+started:
+  get:
+    operationId: getStarted
+    summary: Whether this household has moved to this server
+    description: >
+      Any credential of the household will do. A signed request isn't needed: `X-OpenCozy-Device`
+      with the device's ID is enough, because the answer is one bit and holds nothing private.
+      While it is false, this server takes only sign-in, pairing and the import, and everything
+      else answers 409 `not_started`. A client that knows both servers uses the old one until it
+      hears true, and goes back when it hears false. Any other answer, or none, changes nothing.
+    tags: [household]
+    x-actors: [adult, phone, device, device-web, display, service, assistant]
+    x-scopes: []
+    x-display-scopes: [today]
+    responses:
+      '200':
+        description: The answer
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [started]
+              properties:
+                started:
+                  type: boolean
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      default:
+        $ref: common.yaml#/responses/Error
