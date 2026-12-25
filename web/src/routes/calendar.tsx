@@ -25,6 +25,8 @@ import {
 import { $api, errorCode, errorMessage, idempotencyKey, useAttempts } from '../api/client';
 import { RouterButtonLink } from '../link';
 import type { components } from '../api/schema.gen';
+import { asOf } from './display-home';
+import { HOUSE_KEY } from './home-tiles';
 import { GoogleAccounts, googleOutcomeText, useConnectGoogle, type GoogleOutcome } from './calendar-google';
 
 type CalendarEvent = components['schemas']['CalendarEvent'];
@@ -41,10 +43,11 @@ export const calendarErrorText: Record<ErrorCode, string> = {
   invalid_calendar: 'That address isn’t a calendar OpenCozy can read.',
   too_many_events: 'The calendar has more events than OpenCozy can show. Older ones were left out.',
   rate_limited: 'The provider asked OpenCozy to slow down. It will try again later.',
+  house_silent: 'Nothing has come from home for a while. Check what sends it.',
   token_expired: 'The sign-in has expired. Sign in again to keep it up to date.',
 };
 
-const providerLabels: Record<CalendarSource['provider'], string> = { ics: 'Calendar link', google: 'Google', icloud: 'iCloud' };
+const providerLabels: Record<CalendarSource['provider'], string> = { ics: 'Calendar link', google: 'Google', house: 'From home' };
 const colorNames: Record<Color, string> = { rose: 'Rose', sage: 'Sage', sky: 'Sky', butter: 'Butter', lilac: 'Lilac', peach: 'Peach', teal: 'Teal', sand: 'Sand' };
 
 /** A household day (YYYY-MM-DD) as words, with no time zone shift. */
@@ -76,6 +79,10 @@ function when(e: Pick<CalendarEvent, 'allDay' | 'start' | 'end'>): string {
   const last = addDays(e.end, -1);
   return last === e.start ? 'All day' : `All day · until ${dayLabel(last, { weekday: 'short' })}`;
 }
+
+/** "Family as of 4:02 PM", for calendars whose events may be old. */
+export const outdatedLabel = (list: components['schemas']['OutdatedCalendar'][]) =>
+  list.map((o) => (o.lastSyncAt ? `${o.calendar.name} as of ${asOf(o.lastSyncAt, Date.now())}` : `${o.calendar.name}, never updated`)).join('; ');
 
 const titleOf = (e: Pick<CalendarEvent, 'title'>) => e.title ?? 'Busy';
 
@@ -120,6 +127,7 @@ export function CalendarPage() {
         }
       />
       {events.error && <Notice tone="error">{errorMessage(events.error)}</Notice>}
+      {events.data && events.data.outdated.length > 0 && <Notice tone="attention">{`These events may be old: ${outdatedLabel(events.data.outdated)}.`}</Notice>}
       {events.isSuccess && events.data.events.length === 0 && (
         <EmptyState variant="surface" icon={CalendarDays} title="Nothing this week" description="Events from the calendars you follow show here." />
       )}
@@ -253,6 +261,8 @@ interface SourceForm {
   version?: number;
   name: string;
   url: string;
+  /** For a calendar the house sends: the name it sends it under. */
+  key?: string;
   color: Color;
   showOnDisplay: boolean;
 }
@@ -278,6 +288,7 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
     queryClient.invalidateQueries({ queryKey: ['get', '/calendar'] }),
   ]);
   const add = $api.useMutation('post', '/calendars', { onSuccess: refresh });
+  const addHouse = $api.useMutation('post', '/calendars/house', { onSuccess: refresh });
   const update = $api.useMutation('patch', '/calendars/{calendarId}', { onSuccess: refresh });
   const remove = $api.useMutation('delete', '/calendars/{calendarId}', { onSuccess: refresh });
   const attempts = useAttempts();
@@ -289,6 +300,7 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
   const open = (f: SourceForm) => {
     setForm(f);
     add.reset();
+    addHouse.reset();
     update.reset();
   };
   const close = () => { setForm(null); };
@@ -297,6 +309,12 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
     ev.preventDefault();
     if (!form) return;
     const fields = { name: form.name.trim(), color: form.color, showOnDisplay: form.showOnDisplay };
+    if (form.key !== undefined) {
+      const body = { ...fields, key: form.key };
+      const attempt = JSON.stringify(body);
+      addHouse.mutate({ params: attempts.params(attempt), body }, { onSettled: attempts.settleIfAnswered(attempt), onSuccess: close });
+      return;
+    }
     if (form.id === undefined || form.version === undefined) {
       const body = { ...fields, url: form.url.trim() };
       const attempt = JSON.stringify(body);
@@ -315,8 +333,8 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
     );
   };
 
-  const saving = add.isPending || update.isPending;
-  const saveError = add.error ?? update.error;
+  const saving = add.isPending || addHouse.isPending || update.isPending;
+  const saveError = add.error ?? addHouse.error ?? update.error;
 
   return (
     <>
@@ -326,6 +344,7 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
         actions={
           <>
             <Button variant="primary" onClick={() => { open({ name: '', url: '', color: 'sky', showOnDisplay: true }); }}>Add a calendar link</Button>
+            <Button onClick={() => { open({ name: '', url: '', key: '', color: 'teal', showOnDisplay: true }); }}>Add one from home</Button>
             <RouterButtonLink to="/calendar" variant="quiet">Calendar</RouterButtonLink>
           </>
         }
@@ -347,7 +366,7 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
                 title={s.name}
                 meta={
                   <>
-                    {[providerLabels[s.provider], s.showOnDisplay ? 'On the wall display' : 'Adults only', syncedLabel(s)].join(' · ')}
+                    {[providerLabels[s.provider], s.houseKey, s.showOnDisplay ? 'On the wall display' : 'Adults only', syncedLabel(s)].filter(Boolean).join(' · ')}
                     {s.error ? <span className="mt-1 block">{calendarErrorText[s.error]}</span> : null}
                   </>
                 }
@@ -377,8 +396,8 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
       <Sheet
         open={form !== null}
         onClose={close}
-        title={form?.id ? `Edit ${form.name}` : 'Add a calendar link'}
-        description={form?.id ? undefined : 'Paste the private address from the calendar’s sharing settings.'}
+        title={form?.id ? `Edit ${form.name}` : form?.key === undefined ? 'Add a calendar link' : 'Add a calendar from home'}
+        description={form?.id ? undefined : form?.key === undefined ? 'Paste the private address from the calendar’s sharing settings.' : 'For a calendar only your home can read, such as iCloud. Something there sends its titles and times, with a key of its own from Connections.'}
         footer={
           <>
             {form?.id && (
@@ -394,9 +413,12 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
         }
       >
         {form && (
-          <form id="calendar-source" onSubmit={submit} className="grid gap-4" aria-label={form.id ? 'Edit calendar' : 'Add a calendar link'}>
+          <form id="calendar-source" onSubmit={submit} className="grid gap-4" aria-label={form.id ? 'Edit calendar' : 'Add a calendar'}>
             <Input label="Name" maxLength={80} value={form.name} onChange={(e) => { setForm({ ...form, name: e.target.value }); }} required />
-            {form.id === undefined && (
+            {form.key !== undefined && (
+              <Input label="Sent as" hint="The name your home sends it under." placeholder="family" value={form.key} onChange={(e) => { setForm({ ...form, key: e.target.value }); }} {...HOUSE_KEY} required />
+            )}
+            {form.id === undefined && form.key === undefined && (
               <Input
                 label="Calendar address"
                 type="url"
@@ -409,7 +431,7 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
                 autoComplete="off"
               />
             )}
-            <Field label="Colour" htmlFor="calendar-color">
+            <Field label="Color" htmlFor="calendar-color">
               <select id="calendar-color" value={form.color} onChange={(e) => { const c = profileColors.find((x) => x === e.target.value); if (c) setForm({ ...form, color: c }); }}>
                 {profileColors.map((c) => (
                   <option key={c} value={c}>{colorNames[c]}</option>
@@ -433,7 +455,7 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
       <ConfirmDialog
         open={removing !== null}
         title={removing ? `Remove ${removing.name}?` : ''}
-        description="Its events leave OpenCozy, along with who they were for. To follow it again, add the link again."
+        description="Its events leave OpenCozy, along with who they were for. To have it back, add it again."
         confirmLabel="Remove"
         tone="danger"
         pending={remove.isPending}

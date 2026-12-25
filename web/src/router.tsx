@@ -15,6 +15,7 @@ import { AdultShell } from './shell';
 import { LoginPage } from './routes/login';
 import { appPath, isSignInError, type SignInError } from './signin';
 import { HomePage } from './routes/home';
+import { HomeTilesPage } from './routes/home-tiles';
 import { DisplayPage } from './routes/display';
 import { ChildrenPage } from './routes/children';
 import { ChoresPage } from './routes/chores';
@@ -299,6 +300,15 @@ const tvsRoute = createRoute({
   component: TvsPage,
 });
 
+// Manage: which values the house may send to the wall.
+const homeTilesRoute = createRoute({
+  getParentRoute: () => pageRoute,
+  path: '/home-tiles',
+  staticData: { title: 'Home tiles' },
+  beforeLoad: signedIn,
+  component: HomeTilesPage,
+});
+
 // Manage: the children's iPads and phones.
 const devicesRoute = createRoute({
   getParentRoute: () => pageRoute,
@@ -331,7 +341,7 @@ const displayRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
-  pageRoute.addChildren([homeRoute, loginRoute, displaysRoute, viewsRoute, childrenRoute, choresRoute, routinesRoute, inboxRoute, pointsRoute, mealsRoute, recipesRoute, recipeRoute, rewardsRoute, calendarRoute, calendarEventRoute, calendarsRoute, connectionsRoute, learningRoute, devicesRoute, redemptionsRoute, screenTimeRoute, householdRoute, tvsRoute]),
+  pageRoute.addChildren([homeRoute, loginRoute, displaysRoute, viewsRoute, childrenRoute, choresRoute, routinesRoute, inboxRoute, pointsRoute, mealsRoute, recipesRoute, recipeRoute, rewardsRoute, calendarRoute, calendarEventRoute, calendarsRoute, connectionsRoute, learningRoute, devicesRoute, redemptionsRoute, screenTimeRoute, householdRoute, tvsRoute, homeTilesRoute]),
   displayRoute,
   kidRoute,
   deviceExpiredRoute,

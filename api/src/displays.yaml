@@ -190,7 +190,7 @@ schemas:
           $ref: views.yaml#/schemas/ViewCard
   DisplayScope:
     type: string
-    enum: [today, tv, calendar, meals, dashboard]
+    enum: [today, tv, calendar, meals, home]
   Pairing:
     type: object
     required: [code, expiresAt]

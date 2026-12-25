@@ -315,6 +315,7 @@ function mealWeek(week: string | undefined): S['MealWeek'] {
   };
 }
 const familyCalendar: S['CalendarRef'] = { id: id(), name: 'Family', color: 'teal' };
+const grandparents: S['CalendarRef'] = { id: id(), name: 'Grandparents', color: 'peach' };
 const at = (days: number, hour: number) => {
   const d = new Date();
   d.setDate(d.getDate() + days);
@@ -337,16 +338,59 @@ on('put', '/household/web-filter', ({ body }) => ok((webFilter = body)));
 on('get', '/meals', ({ query }) => ok(mealWeek(query.week)));
 on('get', '/recipes', () => ok({ recipes: recipes.map(({ id: recipeId, title, servings, archived }) => ({ id: recipeId, title, servings, archived })) }));
 on('get', '/recipes/{recipeId}', ({ path }) => ok(must(recipes.find((r) => r.id === path.recipeId))));
-on('get', '/calendar', () => ok({ events }));
+on('get', '/calendar', () => ok({ events, outdated: [{ calendar: grandparents, lastSyncAt: iso(Date.now() - 5 * 60 * minute) }] }));
 on('get', '/calendar/events/{eventId}', ({ path }) => ok(must(events.find((e) => e.id === path.eventId))));
-on('get', '/calendars', () => ok({ calendars: [{ ...familyCalendar, provider: 'ics', showOnDisplay: true, status: 'ok', lastSyncAt: iso(), version: 1 }] }));
+let calendars: S['CalendarSource'][] = [
+  { ...familyCalendar, provider: 'ics', showOnDisplay: true, status: 'ok', lastSyncAt: iso(), version: 1 },
+  { ...grandparents, provider: 'house', houseKey: 'grandparents', showOnDisplay: true, status: 'error', error: 'house_silent', lastSyncAt: iso(Date.now() - 5 * 60 * minute), version: 1 },
+];
+on('get', '/calendars', () => ok({ calendars }));
+on('post', '/calendars/house', ({ body: { key, ...body } }) => {
+  if (calendars.some((c) => c.houseKey === key)) return refuse(409, 'calendar_exists', 'Another calendar is already sent under that name.');
+  const c: S['CalendarSource'] = { id: id(), ...body, provider: 'house', houseKey: key, status: 'ok', version: 1 };
+  calendars = [...calendars, c];
+  return created(c);
+});
+on('delete', '/calendars/{calendarId}', ({ path }) => {
+  calendars = calendars.filter((c) => c.id !== path.calendarId);
+  return gone();
+});
+
+const tile = (label: string, key: string, kind: S['HomeTileKind'], value: string, minutesAgo: number): S['HomeTile'] => ({
+  id: id(), key, label, kind, value, at: iso(Date.now() - minutesAgo * minute), oldAt: iso(Date.now() + (30 - minutesAgo) * minute), version: 1,
+});
+let tiles = [
+  tile('Kitchen', 'kitchen-temperature', 'fahrenheit', '70.5', 2), tile('Outside', 'outside-temperature', 'fahrenheit', '34', 2),
+  tile('Back door', 'back-door', 'door', 'open', 1), tile('Washing machine', 'washer', 'appliance', 'on', 95),
+];
+const keyTaken = () => refuse(409, 'key_taken', 'Another tile is already sent under that name.');
+on('get', '/home/tiles', () => ok({ serverTime: iso(), tiles }));
+on('post', '/home/tiles', ({ body }) => {
+  if (tiles.some((t) => t.key === body.key)) return keyTaken();
+  const t: S['HomeTile'] = { id: id(), ...body, version: 1 };
+  tiles = [...tiles, t];
+  return created(t);
+});
+on('put', '/home/tiles/{tileId}', ({ path, body: { expectedVersion, ...body } }) => {
+  const t = must(tiles.find((x) => x.id === path.tileId));
+  if (t.version !== expectedVersion) return stale('tile');
+  if (tiles.some((x) => x !== t && x.key === body.key)) return keyTaken();
+  const same = t.key === body.key && t.kind === body.kind; // otherwise the value was something else's
+  const next: S['HomeTile'] = { ...(same ? t : { id: t.id }), ...body, version: t.version + 1 };
+  tiles = tiles.map((x) => (x.id === t.id ? next : x));
+  return ok(next);
+});
+on('delete', '/home/tiles/{tileId}', ({ path }) => {
+  tiles = tiles.filter((t) => t.id !== path.tileId);
+  return gone();
+});
 on('get', '/calendar/google/connections', () => ok({ enabled: false, connections: [] }));
 on('get', '/credentials', () => ok({ items: [] }));
 on('get', '/learning/rules', () => ok({ rules: [{ id: 'rule-1', activityKey: 'reading', points: 3, dailyLimit: 2, version: 1, archived: false }] }));
 on('get', '/learning/links', () => ok({ links: [] }));
-const kitchenView: S['View'] = { id: id(), name: 'Kitchen', version: 1, cards: [{ kind: 'today', size: 'full' }, { kind: 'calendar', size: 'half' }, { kind: 'meals', size: 'half' }, { kind: 'tvs', size: 'full' }] };
+const kitchenView: S['View'] = { id: id(), name: 'Kitchen', version: 1, cards: [{ kind: 'today', size: 'full' }, { kind: 'calendar', size: 'half' }, { kind: 'meals', size: 'half' }, { kind: 'home', size: 'full' }, { kind: 'tvs', size: 'full' }] };
 let views: S['View'][] = [kitchenView, { id: id(), name: 'Hallway', version: 1, cards: [{ kind: 'calendar', size: 'full' }] }];
-const wall: S['Display'] = { id: 'wall', name: 'Kitchen wall', scopes: ['today', 'tv', 'calendar', 'meals'], createdAt: iso(Date.now() - 30 * day), expiresAt: iso(Date.now() + 370 * day) };
+const wall: S['Display'] = { id: 'wall', name: 'Kitchen wall', scopes: ['today', 'tv', 'calendar', 'meals', 'home'], createdAt: iso(Date.now() - 30 * day), expiresAt: iso(Date.now() + 370 * day) };
 on('get', '/displays', () => ok([wall]));
 on('put', '/displays/{displayId}/view', ({ body: { viewId } }) => {
   delete wall.viewId;

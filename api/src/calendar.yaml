@@ -183,6 +183,101 @@ calendars:
         $ref: common.yaml#/responses/UnprocessableEntity
       default:
         $ref: common.yaml#/responses/Error
+houseCalendars:
+  post:
+    operationId: addHouseCalendar
+    summary: Allow the house to send one calendar, such as an iCloud one
+    description: |
+      For calendars that only something in the house can read. It stays empty until the house sends
+      events for `key` (replaceHouseEvents); the house can't add a calendar itself. 409
+      `calendar_exists` when another one has that key; 422 `too_many_calendars` past 50.
+    tags: [calendar]
+    x-actors: [adult]
+    x-command: true
+    x-body-limit: 1024
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/schemas/NewHouseCalendar'
+          example: { name: Family, key: family, color: teal, showOnDisplay: true }
+    responses:
+      '201':
+        description: Added
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/CalendarSource'
+      '400':
+        $ref: common.yaml#/responses/BadRequest
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '409':
+        $ref: common.yaml#/responses/Conflict
+      '413':
+        $ref: common.yaml#/responses/TooLarge
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
+      default:
+        $ref: common.yaml#/responses/Error
+houseEvents:
+  post:
+    operationId: replaceHouseEvents
+    summary: The house sends every event of one calendar for a span of days
+    description: |
+      Replaces what that calendar has on the household days [`from`, `to`): events that touch those days
+      and aren't sent again are gone. Two empty lists mean there is nothing on. Events on later days
+      stay; those that ended before yesterday are deleted. All of it counts, or nothing.
+
+      Send titles and times only, for the days shown, at least once an hour: the calendar counts as out
+      of date 3 hours after the last call, by the server's clock.
+
+      Only a calendar added with addHouseCalendar can be written: any other `calendar` is 404
+      `unknown_calendar`, the same whether or not it exists. 422 `invalid_span` when `from` is before
+      yesterday, `to` isn't after `from`, or it is more than 42 days; 422 `invalid_event` for an event
+      that doesn't touch the span, ends before it starts, or has the uid and start of another. Send a
+      new UUID as the Idempotency-Key each time.
+    tags: [calendar]
+    x-actors: [service]
+    x-scopes: ['calendar:report']
+    x-command: true
+    x-body-limit: 262144
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/schemas/HouseEvents'
+          example:
+            calendar: family
+            from: '2026-12-24'
+            to: '2027-01-07'
+            timed: [{ uid: a1f0c2, title: Swimming, start: '2026-12-26T16:00:00-05:00', end: '2026-12-26T17:00:00-05:00' }]
+            allDay: [{ uid: b7d3e9, title: Winter break, start: '2026-12-24', end: '2027-01-02' }]
+    responses:
+      '204':
+        description: Replaced
+      '400':
+        $ref: common.yaml#/responses/BadRequest
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '404':
+        $ref: common.yaml#/responses/NotFound
+      '413':
+        $ref: common.yaml#/responses/TooLarge
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
+      default:
+        $ref: common.yaml#/responses/Error
 calendarSource:
   parameters:
     - name: calendarId
@@ -335,10 +430,26 @@ schemas:
         description: Up to 4000 characters; never sent to displays
       recurring:
         type: boolean
+  OutdatedCalendar:
+    type: object
+    required: [calendar]
+    properties:
+      calendar:
+        $ref: '#/schemas/CalendarRef'
+      lastSyncAt:
+        type: string
+        format: date-time
+        description: When its events were last brought up to date; missing when never
   CalendarResponse:
     type: object
-    required: [events]
+    required: [events, outdated]
     properties:
+      outdated:
+        type: array
+        description: Calendars whose events may be old, to say so beside them. No update for 3 hours.
+        maxItems: 50
+        items:
+          $ref: '#/schemas/OutdatedCalendar'
       events:
         type: array
         items:
@@ -359,7 +470,8 @@ schemas:
         enum: [series, occurrence]
   CalendarErrorCode:
     type: string
-    enum: [timeout, not_found, access_denied, too_large, invalid_calendar, too_many_events, rate_limited, token_expired]
+    description: '`house_silent`: the house sent nothing for 3 hours (its calendars only)'
+    enum: [timeout, not_found, access_denied, too_large, invalid_calendar, too_many_events, rate_limited, token_expired, house_silent]
   CalendarSource:
     type: object
     required: [id, name, provider, color, showOnDisplay, status, version]
@@ -370,7 +482,8 @@ schemas:
         type: string
       provider:
         type: string
-        enum: [ics, google, icloud]
+        description: '`house`: sent by something in the house (replaceHouseEvents)'
+        enum: [ics, google, house]
       color:
         $ref: children.yaml#/schemas/ProfileColor
       showOnDisplay:
@@ -386,6 +499,9 @@ schemas:
       googleConnectionId:
         $ref: common.yaml#/schemas/Id
         description: For a Google calendar, the account it is followed through
+      houseKey:
+        $ref: common.yaml#/schemas/HouseKey
+        description: For a calendar the house sends, the name it sends it under
       version:
         type: integer
   CalendarList:
@@ -417,6 +533,83 @@ schemas:
         $ref: children.yaml#/schemas/ProfileColor
       showOnDisplay:
         type: boolean
+  NewHouseCalendar:
+    type: object
+    additionalProperties: false
+    required: [name, key, color, showOnDisplay]
+    properties:
+      name:
+        $ref: '#/schemas/CalendarName'
+      key:
+        $ref: common.yaml#/schemas/HouseKey
+      color:
+        $ref: children.yaml#/schemas/ProfileColor
+      showOnDisplay:
+        type: boolean
+  HouseEventUid:
+    type: string
+    description: |
+      The same for one event in every call, and for each time a repeating event happens; with `start` it
+      keeps who the event is for. Send a hash of the calendar's own ID, not the ID.
+    minLength: 1
+    maxLength: 64
+    pattern: '^[A-Za-z0-9_-]+$'
+  HouseEventTitle:
+    type: string
+    description: Missing means busy
+    minLength: 1
+    maxLength: 200
+  HouseEvents:
+    type: object
+    additionalProperties: false
+    required: [calendar, from, to, timed, allDay]
+    properties:
+      calendar:
+        $ref: common.yaml#/schemas/HouseKey
+      from:
+        type: string
+        format: date
+      to:
+        type: string
+        format: date
+        description: Exclusive
+      timed:
+        type: array
+        maxItems: 300
+        items:
+          type: object
+          additionalProperties: false
+          required: [uid, start, end]
+          properties:
+            uid:
+              $ref: '#/schemas/HouseEventUid'
+            title:
+              $ref: '#/schemas/HouseEventTitle'
+            start:
+              type: string
+              format: date-time
+            end:
+              type: string
+              format: date-time
+      allDay:
+        type: array
+        maxItems: 100
+        items:
+          type: object
+          additionalProperties: false
+          required: [uid, start, end]
+          properties:
+            uid:
+              $ref: '#/schemas/HouseEventUid'
+            title:
+              $ref: '#/schemas/HouseEventTitle'
+            start:
+              type: string
+              format: date
+            end:
+              type: string
+              format: date
+              description: Exclusive
   CalendarEdit:
     type: object
     additionalProperties: false
