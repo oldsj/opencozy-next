@@ -331,6 +331,7 @@ const events = [event('Swimming', 0, 16, ['abby']), event('Dentist', 1, 9, ['ezr
 
 on('get', '/auth/me', () => ok(me()));
 on('post', '/auth/logout', gone);
+on('post', '/auth/logout-others', gone);
 on('get', '/household', () => ok(household));
 on('patch', '/household', ({ body }) => {
   Object.assign(household, { name: body.name ?? household.name, timeZone: body.timeZone ?? household.timeZone, version: household.version + 1 });

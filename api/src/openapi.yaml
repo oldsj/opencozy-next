@@ -95,6 +95,8 @@ tags:
 paths:
   /auth/logout:
     $ref: auth.yaml#/logout
+  /auth/logout-others:
+    $ref: auth.yaml#/logoutOthers
   /auth/me:
     $ref: auth.yaml#/me
   /started:

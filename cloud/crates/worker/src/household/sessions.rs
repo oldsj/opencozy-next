@@ -14,7 +14,7 @@ use crate::{
 };
 use api::{
     access::Kind,
-    requests::{PhonesChange, PhonesRead},
+    requests::{AuthChange, PhonesChange, PhonesRead},
     types::{ListPhoneSessionsAnswer, PhoneSelf, PhoneSession, PhoneSignedIn},
 };
 use base64ct::{Base64UrlUnpadded, Encoding};
@@ -141,6 +141,20 @@ pub fn sign_out(change: &Change, door: &str) -> Result<Answer, Fault> {
     let of = phone.map_or_else(|| door.to_owned(), |phone| phone.to_string());
     credentials::remove(change, &[Kind::Adult, Kind::Phone, Kind::Display], &of)?;
     nothing()
+}
+
+pub fn change_browsers(
+    change: &Change,
+    caller: &Caller,
+    wanted: AuthChange,
+) -> Result<Answer, Fault> {
+    match wanted {
+        AuthChange::LogoutOthers => {
+            credentials::close_other_browsers(change, caller)?;
+            nothing()
+        }
+        AuthChange::Logout => Err(not_found()), // the Worker answers it: `front.rs`
+    }
 }
 
 /// A session for the web view of this phone's app, in place of the one it had. It ends with the phone's at
