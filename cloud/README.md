@@ -59,7 +59,8 @@ example. The shared files get one line each, in alphabetical order.
    in `jobs.rs`. A handler never waits: whatever asks the outside world is a job. It can run twice, so store what
    it has done. Rows with an end get a `clean`, called from `clean_up`.
 7. **Notifications.** `push::parents(change, What::…)` tells the parents, `push::device(change, id)` wakes a child's
-   device. Both only write a job. What is in `Asked` has to be in the inbox.
+   device. Both only write a job. An `Asked` is sent only while its item is in the inbox. When one leaves it other than
+   by a parent's answer, say `Answered`. `local/outside/apple.mjs` stands in for Apple in tests and keeps what was sent.
 8. **Tests.** A file in `local/things/` that makes one of each of your things and says what a good request looks like.
    With it `test/access.test.mjs` asks each of your operations as everybody, from both families. Then
    `test/<area>.test.mjs` for what must hold: money, points, safety, time. `home.pass(seconds)` moves a family's clock.

@@ -2,6 +2,7 @@
 //! `/signin` and `/.well-known` comes in here, and whatever isn't a file.
 mod access_token;
 mod answer;
+mod apple;
 mod crash;
 mod directory;
 mod door;

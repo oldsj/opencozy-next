@@ -2,7 +2,7 @@
 //! after Access has said whose address it is.
 use super::{
     credentials::{self, Caller, New},
-    jobs, not_ready, people, sign_in_first,
+    jobs, not_ready, people, push, sign_in_first,
     work::{Change, Look},
 };
 use crate::{
@@ -137,13 +137,13 @@ pub fn read(look: &Look, caller: &Caller, wanted: PhonesRead) -> Result<Answer, 
     match wanted {
         PhonesRead::GetPhoneSession => ok(&PhoneSelf {
             me: people::my(look, caller)?,
-            push_muted_until: None,
+            push_muted_until: push::muted(look, caller)?.muted_until,
             session: must(phones(look, Some(caller.id), caller.id)?.pop())?,
         }),
         PhonesRead::ListPhoneSessions => ok(&ListPhoneSessionsAnswer {
             items: phones(look, None, caller.id)?,
         }),
-        PhonesRead::GetPushMute => not_ready(),
+        PhonesRead::GetPushMute => ok(&push::muted(look, caller)?),
     }
 }
 
@@ -151,7 +151,11 @@ pub fn change(change: &Change, caller: &Caller, wanted: PhonesChange) -> Result<
     let phone = match wanted {
         PhonesChange::PhoneSignOut => caller.id,
         PhonesChange::RevokePhoneSession { phone_session_id } => phone_session_id,
-        _ => return not_ready(),
+        PhonesChange::CreatePhoneWebSession => return not_ready(),
+        PhonesChange::RegisterPhonePush { body } => return push::register(change, caller, &body),
+        PhonesChange::UnregisterPhonePush => return push::unregister(change, caller),
+        PhonesChange::SetPushMute { body } => return push::mute(change, caller, &body),
+        PhonesChange::PhoneSignIn { .. } => return Err(not_found()), // the Worker asks for it: `swap`
     };
     if credentials::remove(change, &[Kind::Phone], &phone.to_string())? {
         nothing()
@@ -169,7 +173,7 @@ fn phones(look: &Look, only: Option<Uuid>, current: Uuid) -> Result<Vec<PhoneSes
             'expiresAt', strftime('%FT%TZ', until, 'unixepoch'),
             'lastUsedAt', strftime('%FT%TZ', used, 'unixepoch'),
             'current', json(iif(credential.id = ?1->>'current', 'true', 'false')),
-            'pushRegistered', json('false')) AS json
+            'pushRegistered', json(iif(EXISTS (SELECT 1 FROM push_address WHERE push_address.credential = credential.id), 'true', 'false'))) AS json
          FROM credential JOIN adult ON adult.id = credential.adult
          WHERE kind = 'phone' AND until > ?1->>'now' AND credential.id = coalesce(?1->>'only', credential.id)
          ORDER BY credential.created, credential.rowid",

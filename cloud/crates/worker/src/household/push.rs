@@ -1,23 +1,70 @@
 //! Notifications: to parents, when something needs them, and silent ones that wake a child's device.
-//! Whoever has news calls `parents` or `device` in the middle of a change. That only writes a job,
-//! so it is stored together with the change, and nobody waits for Apple.
-use super::{jobs::Kind, work::Change};
-use crate::fault::Fault;
-use serde::Serialize;
+//! Whoever has news calls `parents` or `device` in the middle of a change. That only writes jobs,
+//! so they are stored together with the change, and nobody waits for Apple.
+use super::{
+    Household,
+    credentials::Caller,
+    inbox,
+    jobs::Kind,
+    live::Topic,
+    work::{Change, Look},
+};
+use crate::{
+    answer::{Answer, nothing, ok},
+    apple::{self, Notification, Sent},
+    fault::{Fault, must, refuse},
+    runtime::{hash, now_ms},
+};
+use api::types::{PushMute, PushRegistration, SetPushMuteBody};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::panic::Location;
 use uuid::Uuid;
 
-/// What parents hear about. It has no names: Apple can read a notification. The same one twice
-/// in a row is one notification, so give the ID of what it is about.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+const HOUR_S: i64 = 60 * 60;
+const DAY_S: i64 = 24 * HOUR_S;
+/// News older than this isn't sent any more, and Apple doesn't keep it longer for a phone that is off.
+const NEWS_S: i64 = DAY_S;
+/// A device that wakes later than this has asked by itself.
+const WAKE_S: i64 = HOUR_S;
+/// Apple's proof is good for an hour.
+const PROOF_MS: i64 = 50 * 60 * 1000;
+const LONGEST_MUTE_S: i64 = 90 * DAY_S;
+
+pub const STEPS: &[&str] = &["
+    -- Where Apple finds the app of a parent's phone or a child's device. It goes with the credential, so
+    -- whoever is signed out or removed gets nothing more.
+    CREATE TABLE push_address (
+        credential TEXT PRIMARY KEY REFERENCES credential (id) ON DELETE CASCADE,
+        token TEXT NOT NULL, -- sealed
+        hash TEXT NOT NULL UNIQUE, -- of the token: one app is in one place
+        environment TEXT NOT NULL CHECK (environment IN ('development', 'production')),
+        registered INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE push_mute (
+        adult TEXT PRIMARY KEY REFERENCES adult (id),
+        until INTEGER NOT NULL
+    ) STRICT;
+    -- What shows Apple that we are the sender, sealed. There is at most one row.
+    CREATE TABLE push_proof (
+        one INTEGER PRIMARY KEY CHECK (one = 1),
+        proof TEXT NOT NULL,
+        made INTEGER NOT NULL -- in milliseconds
+    ) STRICT;
+"];
+
+/// What parents hear about. It has no names: Apple can read a notification.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[allow(
     dead_code,
     reason = "the areas that tell parents something come one by one"
 )]
 pub enum What {
-    /// This item came into the inbox. `inbox.rs` says when it has left.
+    /// This item came into the inbox.
     Asked(Uuid),
-    /// This item needs no parent any more: its notification goes away, silently.
+    /// This item left the inbox: its notification goes away, silently. `inbox.rs` says so after a
+    /// parent's answer, and `people.rs` when a child is archived. An area that takes one back says it itself.
     Answered(Uuid),
     /// This child's device hasn't been heard from for days.
     DeviceSilent(Uuid),
@@ -29,15 +76,268 @@ pub enum What {
     BackupFailed,
 }
 
+/// A notification on its way: the key of its job.
+#[derive(Serialize, Deserialize)]
+struct Message {
+    /// The credential of the phone or the device.
+    to: Uuid,
+    /// Without one it only wakes the app.
+    what: Option<What>,
+    at: i64,
+}
+
 /// Tells every parent's phone.
 pub fn parents(change: &Change, what: What) -> Result<(), Fault> {
-    let key = serde_json::to_string(&what)?;
-    change.later(Kind::TellParents, &key, change.now.at)
+    let phones: Vec<Uuid> = change.rows(
+        "SELECT json_quote(credential) AS json FROM push_address
+         JOIN credential ON credential.id = push_address.credential WHERE kind = 'phone'",
+        json!({}),
+    )?;
+    for phone in phones {
+        send_later(change, phone, Some(what))?;
+    }
+    Ok(())
 }
 
 /// Wakes this child's device, so that it asks what has changed. It shows nothing. `device` is the
 /// ID of its credential.
 #[allow(dead_code, reason = "the devices' own area calls it")]
 pub fn device(change: &Change, device: Uuid) -> Result<(), Fault> {
-    change.later(Kind::WakeDevice, &device.to_string(), change.now.at)
+    send_later(change, device, None)
+}
+
+fn send_later(change: &Change, to: Uuid, what: Option<What>) -> Result<(), Fault> {
+    let at = change.now.at;
+    let key = serde_json::to_string(&Message { to, what, at: at.0 })?;
+    change.later(Kind::SendPush, &key, at)
+}
+
+/// What a notification says, if a person sees it; what it replaces; and what the app knows it by, which it
+/// reads under `opencozy`.
+type Words = (Option<[&'static str; 2]>, String, Value);
+
+fn words(what: Option<What>) -> Words {
+    let notice = |title, text, replaces| {
+        let app = json!({"type": "notice"});
+        (Some([title, text]), replaces, app)
+    };
+    match what {
+        None => (None, "sync".into(), json!({"type": "sync"})),
+        Some(What::Asked(item)) => (
+            Some(["Something needs your OK", "Open OpenCozy to see it."]),
+            item.to_string(),
+            json!({"type": "approval.pending", "itemId": item}),
+        ),
+        Some(What::Answered(item)) => (
+            None,
+            item.to_string(),
+            json!({"type": "approval.resolved", "itemId": item}),
+        ),
+        Some(What::DeviceSilent(device)) => notice(
+            "A child’s iPad has gone quiet",
+            "It hasn’t been in touch for three days. Check that it is on and online.",
+            format!("device/{device}"),
+        ),
+        Some(What::HouseSilent) => notice(
+            "Your home has lost touch with OpenCozy",
+            "Paid TV time can’t start until it is back.",
+            "house".into(),
+        ),
+        Some(What::HouseBack) => notice(
+            "Your home is back in touch",
+            "Paid TV time can start again.",
+            "house".into(),
+        ),
+        Some(What::WallMoved(wall)) => notice(
+            "A wall screen is on another network",
+            "If you didn’t move it, remove it in OpenCozy.",
+            format!("wall/{wall}"),
+        ),
+        Some(What::BackupFailed) => notice(
+            "Last night’s backup didn’t work",
+            "OpenCozy still works. The newest backup is an older one.",
+            "backup".into(),
+        ),
+    }
+}
+
+/// The job: one notification to one phone or device. After an error it is tried again.
+pub async fn send(household: &Household, key: &str) -> Result<(), Fault> {
+    let message: Message = serde_json::from_str(key)?;
+    if message.ready(household)?.is_none() {
+        return Ok(());
+    }
+    let Some(proof) = proof(household).await? else {
+        return Ok(()); // it isn't set up
+    };
+    // Again, right before it goes out: somebody may have signed out while the proof was made.
+    let Some((address, notification)) = message.ready(household)? else {
+        return Ok(());
+    };
+    let place = message.to.to_string();
+    let token = household.seal("push")?.open_text(&place, &address.token)?;
+    let env = &household.env;
+    let sent = apple::send(env, &proof, &token, address.development, &notification);
+    // The log gets the line, and never what Apple said.
+    match sent.await? {
+        Sent::Yes => Ok(()),
+        // Unless the app has registered a new one meanwhile.
+        Sent::NoSuchAddress => household.store.run(
+            "DELETE FROM push_address WHERE hash = ?1->>'hash'",
+            json!({"hash": address.hash}),
+        ),
+        Sent::NotUs => {
+            household.store.run("DELETE FROM push_proof", json!({}))?;
+            Err(Fault::broken(Location::caller()))
+        }
+        Sent::Later => Err(Fault::broken(Location::caller())),
+        Sent::Never => {
+            Fault::broken(Location::caller());
+            Ok(())
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Address {
+    token: String,
+    hash: String,
+    development: bool,
+    muted: bool,
+}
+
+impl Message {
+    /// Where it goes and what it says now. `None` if it has no use any more.
+    fn ready(&self, household: &Household) -> Result<Option<(Address, Notification)>, Fault> {
+        let now = household.now()?;
+        let look = Look::new(&household.store, &now);
+        let until = self.at + if self.what.is_some() { NEWS_S } else { WAKE_S };
+        if now.at.0 >= until {
+            return Ok(None);
+        }
+        let address: Option<Address> = look.one(
+            "SELECT json_object('token', token, 'hash', hash,
+                'development', json(iif(environment = 'development', 'true', 'false')),
+                'muted', json(iif(push_mute.until > ?1->>'now', 'true', 'false'))) AS json
+             FROM push_address JOIN credential ON credential.id = push_address.credential
+                LEFT JOIN push_mute ON push_mute.adult = credential.adult
+             WHERE credential.id = ?1->>'to' AND (credential.until IS NULL OR credential.until > ?1->>'now')",
+            json!({"to": self.to, "now": now.at.0}),
+        )?;
+        let (words, replaces, mut app) = words(self.what);
+        let Some(address) = address.filter(|to| words.is_none() || !to.muted) else {
+            return Ok(None);
+        };
+        let mut aps = match words {
+            Some([title, body]) => {
+                json!({"alert": {"title": title, "body": body}, "sound": "default"})
+            }
+            None => json!({"content-available": 1}),
+        };
+        if let Some(What::Asked(item) | What::Answered(item)) = self.what {
+            let waiting = inbox::waiting(&look)?;
+            // It may have been tried before, and answered since. Then it must not come back.
+            if words.is_some() {
+                if waiting.iter().all(|one| one.id != item) {
+                    return Ok(None);
+                }
+                let aps = must(aps.as_object_mut())?;
+                aps.insert("badge".into(), waiting.len().into());
+                aps.insert("thread-id".into(), "opencozy-approvals".into());
+            }
+            must(app.as_object_mut())?.insert("pendingCount".into(), waiting.len().into());
+        }
+        let notification = Notification {
+            shown: words.is_some(),
+            replaces,
+            until,
+            payload: json!({"aps": aps, "opencozy": app}),
+        };
+        Ok(Some((address, notification)))
+    }
+}
+
+/// The proof from before, while it is good, or a new one.
+async fn proof(household: &Household) -> Result<Option<String>, Fault> {
+    const PLACE: &str = "proof";
+    let seal = household.seal("push")?;
+    let kept: Option<String> = household.store.one(
+        "SELECT json_quote(proof) AS json FROM push_proof WHERE made > ?1->>'oldest'",
+        json!({"oldest": now_ms() - PROOF_MS}),
+    )?;
+    if let Some(kept) = kept {
+        return seal.open_text(PLACE, &kept).map(Some);
+    }
+    let new = apple::proof(&household.env).await?;
+    if let Some(new) = &new {
+        household.store.run(
+            "INSERT INTO push_proof (one, proof, made) VALUES (1, ?1->>'proof', ?1->>'made')
+             ON CONFLICT DO UPDATE SET proof = excluded.proof, made = excluded.made",
+            json!({"proof": seal.close_text(PLACE, new)?, "made": now_ms()}),
+        )?;
+    }
+    Ok(new)
+}
+
+/// From now on this phone or device gets notifications there. An app that was signed in as another
+/// one before gets none for that one any more.
+pub fn register(
+    change: &Change,
+    caller: &Caller,
+    body: &PushRegistration,
+) -> Result<Answer, Fault> {
+    let token = body.token.to_ascii_lowercase();
+    let hash = hash(format!("push:{token}"));
+    change.run(
+        "DELETE FROM push_address WHERE hash = ?1->>'hash'",
+        json!({"hash": hash}),
+    )?;
+    let seal = change.seal("push")?;
+    change.run(
+        "INSERT INTO push_address (credential, token, hash, environment, registered)
+         VALUES (?1->>'id', ?1->>'token', ?1->>'hash', ?1->>'environment', ?1->>'now')
+         ON CONFLICT (credential) DO UPDATE SET token = excluded.token, hash = excluded.hash,
+            environment = excluded.environment, registered = excluded.registered",
+        json!({
+            "id": caller.id, "token": seal.close_text(&caller.id.to_string(), &token)?, "hash": hash,
+            "environment": body.environment, "now": change.now.at.0,
+        }),
+    )?;
+    change.tell(Topic::Credentials, None);
+    ok(&json!({"environment": body.environment, "registeredAt": change.time()?}))
+}
+
+pub fn unregister(change: &Change, caller: &Caller) -> Result<Answer, Fault> {
+    change.run(
+        "DELETE FROM push_address WHERE credential = ?1->>'id'",
+        json!({"id": caller.id}),
+    )?;
+    change.tell(Topic::Credentials, None);
+    nothing()
+}
+
+/// Until when this parent's phones show nothing, if that isn't over.
+pub fn muted(look: &Look, caller: &Caller) -> Result<PushMute, Fault> {
+    let until: Option<i64> = look.one(
+        "SELECT CAST(until AS TEXT) AS json FROM push_mute WHERE adult = ?1->>'adult' AND until > ?1->>'now'",
+        json!({"adult": caller.adult, "now": look.now.at.0}),
+    )?;
+    let time = |until| must(jiff::Timestamp::from_second(until).ok());
+    Ok(PushMute {
+        muted_until: until.map(time).transpose()?,
+    })
+}
+
+pub fn mute(change: &Change, caller: &Caller, body: &SetPushMuteBody) -> Result<Answer, Fault> {
+    let now = change.now.at.0;
+    let until = body.until.map(jiff::Timestamp::as_second);
+    if until.is_some_and(|until| until <= now || until > now + LONGEST_MUTE_S) {
+        return refuse(400, "invalid_until", "Choose a time in the next 90 days.");
+    }
+    change.run(
+        "INSERT INTO push_mute (adult, until) VALUES (?1->>'adult', ?1->>'until')
+         ON CONFLICT DO UPDATE SET until = excluded.until",
+        json!({"adult": must(caller.adult)?, "until": until.unwrap_or(0)}),
+    )?;
+    ok(&muted(change, caller)?)
 }
