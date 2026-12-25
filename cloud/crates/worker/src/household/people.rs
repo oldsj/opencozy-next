@@ -36,7 +36,8 @@ const COLORS: [ProfileColor; 8] = [
     ProfileColor::Sand,
 ];
 
-pub const STEPS: &[&str] = &["
+pub const STEPS: &[&str] = &[
+    "
     CREATE TABLE household (
         one INTEGER PRIMARY KEY CHECK (one = 1), -- there is one row
         id TEXT NOT NULL,
@@ -63,7 +64,12 @@ pub const STEPS: &[&str] = &["
         archived INTEGER,
         version INTEGER NOT NULL DEFAULT 1
     ) STRICT;
-"];
+",
+    "
+    -- A hash of what the operator made it from.
+    ALTER TABLE household ADD COLUMN asked TEXT;
+",
+];
 
 /// The time, with this family's zone and first day.
 pub fn now(store: &Store, at: Moment) -> Result<Now, Fault> {
@@ -98,13 +104,24 @@ pub fn none_yet(store: &Store) -> Result<(), Fault> {
     }
 }
 
-/// The first row, whose first day is today.
-pub fn found(change: &Change, id: Uuid, name: &str, zone: &str) -> Result<(), Fault> {
+/// The first row, whose first day is today. `asked` is the hash of what it is made from.
+pub fn found(change: &Change, id: Uuid, name: &str, zone: &str, asked: &str) -> Result<(), Fault> {
     change.run(
-        "INSERT INTO household (one, id, name, zone, first_day)
-         VALUES (1, ?1->>'id', ?1->>'name', ?1->>'zone', ?1->>'first_day')",
-        json!({"id": id, "name": name.trim(), "zone": zone, "first_day": change.now.first_day}),
+        "INSERT INTO household (one, id, name, zone, first_day, asked)
+         VALUES (1, ?1->>'id', ?1->>'name', ?1->>'zone', ?1->>'first_day', ?1->>'asked')",
+        json!({
+            "id": id, "name": name.trim(), "zone": zone, "first_day": change.now.first_day, "asked": asked,
+        }),
     )
+}
+
+/// Whether this object's family was made from that.
+pub fn made_from(store: &Store, asked: &str) -> Result<bool, Fault> {
+    let same: Option<bool> = store.one(
+        "SELECT 'true' AS json FROM household WHERE asked = ?1->>'asked'",
+        json!({"asked": asked}),
+    )?;
+    Ok(same.is_some())
 }
 
 /// One child, archived or not.

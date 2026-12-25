@@ -63,7 +63,7 @@ async function question(line, { ask, next, say }) {
   const call = file === undefined ? read(body) : { Import: !trying };
   const object = where === "new" ? randomUUID() : where;
   if (where === "new") say(`The new object is ${object}`);
-  const warning = await undoable(call, () => ask(`/ask/${object}`, '"Who"'));
+  const warning = await careful(call, () => ask(`/ask/${object}`, '"Who"'));
   if (warning) {
     say(`${warning.says} Type the family's ID to go on.`);
     if ((await next()) !== warning.family) throw new Error("that isn't its ID. Nothing was changed.");
@@ -74,18 +74,19 @@ async function question(line, { ask, next, say }) {
   return status < 300;
 }
 
-/** What nobody can simply undo is shown once more, with the family that it is about. */
-async function undoable(call, who) {
+/** What nobody can simply undo, or what lets somebody in, is shown once more, with the family that it is about. */
+async function careful(call, who) {
   const when = (backup) => new Date(backup.split("/")[1]).toLocaleString("en-US", { dateStyle: "full", timeStyle: "long" });
   if (call.Restore) return { family: call.Restore.split("/")[0], says: `This brings back family ${call.Restore.split("/")[0]} as it was on ${when(call.Restore)}.` };
-  if (!call.TakeOver && !call.Import && call.Started !== false) return undefined;
+  if (!call.TakeOver && !call.Import && !call.AddParent && call.Started !== false) return undefined;
   const { status, json } = await who();
   if (status !== 200) throw new Error("there is no family in that object.");
   const { household: family, backup } = JSON.parse(json);
   const from = backup ? `which was filled with the backup from ${when(backup)}` : "which was never filled with a backup";
   if (call.Import) return { family, says: `Family ${family} gets what is in the file, once. It is in this object, ${from}.` };
+  if (call.AddParent) return { family, says: `Family ${family} gets one more parent, who can do everything there. Those who are there hear of it.` };
   if (!call.TakeOver) return { family, says: `Family ${family} goes back to the app from before. What it did here stays in this object, ${from}.` };
-  return { family, says: `Family ${family} is in this object from now on, ${from}. What came later elsewhere is lost.` };
+  return { family, says: `Family ${family} is in this object from now on, ${from}. What came later elsewhere is lost. Look at the children and their devices then: whoever was archived since is back, and a device is with the child who had it.` };
 }
 
 function read(text) {

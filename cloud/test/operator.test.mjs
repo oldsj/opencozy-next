@@ -1,11 +1,13 @@
 // The operator's way in: only with the key, only for a while, and gone at the end, whatever happens.
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { experimental_readRawConfig } from "wrangler";
+import * as apple from "../local/outside/apple.mjs";
 import { here, start, token } from "../local/world.mjs";
 import { operate } from "../operator/ask.mjs";
 
@@ -107,6 +109,47 @@ test("a family that is refused leaves nothing behind", async () => {
     assert.deepEqual(await ask("families"), ["[]"]);
   }, { goOn: true });
   assert.equal(error, undefined);
+});
+
+test("a family that was made halfway is finished in the same object", async () => {
+  const [household, object] = [crypto.randomUUID(), crypto.randomUUID()];
+  const { error } = await session(async ({ ask, world }) => {
+    // It ended right after the Directory had heard of it.
+    await world.object("DIRECTORY", "directory", { Make: { household, store: object, started: false } });
+    const [made] = await ask(`${object} ${file(maple)}`);
+    assert.equal(JSON.parse(made.slice(4)).household, household);
+    assert.equal((await world.signIn(token("olive@example.test"))).headers.get("Location"), "/");
+    // Or right before it could answer.
+    assert.deepEqual(await ask(`${object} ${file(maple)}`), [made]);
+    assert.match((await ask(`${object} ${file({ ...maple, name: "Harbor House" })}`))[0], /^409 .*not_empty/);
+    assert.deepEqual(JSON.parse(await ask("families")), [{ household, object, started: false }]);
+  }, { goOn: true });
+  assert.equal(error, undefined);
+});
+
+test("a parent who is added from outside comes into the family that was meant, and the others hear of it", async () => {
+  const { error, said } = await session(async ({ ask, world }) => {
+    const home = await world.family({ name: "Maple House", adults: [["Olive", "olive@example.test"]], children: ["Robin"] });
+    await world.family({ name: "Harbor House", adults: [["Ash", "ash@example.test"]], children: [] });
+    const [phone, address] = [await home.as("phone"), randomBytes(32).toString("hex")];
+    assert.equal((await phone.send("PUT", "/phone/session/push", { token: address, environment: "production" })).status, 200);
+    const enters = async () => (await world.signIn(token("basil@example.test"))).headers.get("Location");
+    const add = async (parent, family) => {
+      const [warning] = await ask(`${home.store} ${outside(JSON.stringify({ AddParent: parent }))}`);
+      assert.ok(warning.includes(home.household), warning);
+      return (await ask(family)).at(-1);
+    };
+    const basil = { name: "Basil", email: "Basil@Example.test" };
+    assert.match(await add(basil, "yes"), /Nothing was changed/);
+    assert.match(await add({ ...basil, email: "ash@example.test" }, home.household), /^409 .*address_unavailable/);
+    assert.match(await add({ ...basil, email: "basil" }, home.household), /^422 .*bad_parent/);
+    assert.equal(await enters(), "/login?error=no_adult");
+    assert.match(await add(basil, home.household), /^200 /);
+    assert.equal(await enters(), "/");
+    assert.deepEqual((await apple.to(address)).map(({ payload }) => payload.aps.alert.title), ["A parent was added"]);
+  }, { goOn: true });
+  assert.equal(error, undefined);
+  assert.doesNotMatch(said.join("\n"), /Olive|Basil|Maple|example\.test/i);
 });
 
 test("a refusal ends it, and what can't be undone wants the family's ID", async () => {
