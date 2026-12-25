@@ -327,6 +327,14 @@ pub struct CalendarSource {
         skip_serializing_if = "Option::is_none"
     )]
     pub last_sync_at: Option<Timestamp>,
+    /// Only for a link, the parent who added it
+    #[serde(
+        rename = "madeBy",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub made_by: Option<Maker>,
     pub name: String,
     /// `house`: sent by something in the house (replaceHouseEvents)
     pub provider: CalendarSourceProvider,
@@ -2053,7 +2061,7 @@ pub struct ListRedemptionsQuery {
     pub status: Option<RedemptionStatus>,
 }
 
-/// The parent who paired or made it, also one who was removed. Missing when nobody noted it.
+/// The parent who paired, made or added it, also one who was removed. Missing when nobody noted it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Maker {
     pub id: Uuid,
@@ -2965,7 +2973,7 @@ impl Limits for RejectInboxItemBody {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RemoveAdultQuery {
-    /// Also remove the wall displays, children's devices and keys that they paired or made (`madeBy`)
+    /// Also remove the wall displays, children's devices, keys and calendar links that they paired, made or added (`madeBy`)
     #[serde(rename = "withMade", default)]
     pub with_made: bool,
 }

@@ -125,7 +125,7 @@ adult:
     parameters:
       - name: withMade
         in: query
-        description: Also remove the wall displays, children's devices and keys that they paired or made (`madeBy`)
+        description: Also remove the wall displays, children's devices, keys and calendar links that they paired, made or added (`madeBy`)
         schema:
           type: boolean
           default: false
@@ -162,7 +162,7 @@ schemas:
         pattern: '^[^@\s]+@[^@\s]+$'
   Maker:
     type: object
-    description: The parent who paired or made it, also one who was removed. Missing when nobody noted it.
+    description: The parent who paired, made or added it, also one who was removed. Missing when nobody noted it.
     required: [id, name]
     properties:
       id:

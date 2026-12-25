@@ -362,7 +362,7 @@ on('get', '/recipes/{recipeId}', ({ path }) => ok(must(recipes.find((r) => r.id 
 on('get', '/calendar', () => ok({ events, outdated: [{ calendar: grandparents, lastSyncAt: iso(Date.now() - 5 * 60 * minute) }] }));
 on('get', '/calendar/events/{eventId}', ({ path }) => ok(must(events.find((e) => e.id === path.eventId))));
 let calendars: S['CalendarSource'][] = [
-  { ...familyCalendar, provider: 'ics', showOnDisplay: true, status: 'ok', lastSyncAt: iso(), version: 1 },
+  { ...familyCalendar, provider: 'ics', madeBy: { id: 'adult-2', name: 'Alex' }, showOnDisplay: true, status: 'ok', lastSyncAt: iso(), version: 1 },
   { ...grandparents, provider: 'house', houseKey: 'grandparents', showOnDisplay: true, status: 'error', error: 'house_silent', lastSyncAt: iso(Date.now() - 5 * 60 * minute), version: 1 },
 ];
 on('get', '/calendars', () => ok({ calendars }));
@@ -461,7 +461,10 @@ on('put', '/adults/{adultId}', ({ path, body }) => {
   return ok(p);
 });
 on('delete', '/adults/{adultId}', ({ path, query }) => {
-  if (query.withMade) keys = keys.filter((k) => k.madeBy?.id !== path.adultId);
+  if (query.withMade) {
+    keys = keys.filter((k) => k.madeBy?.id !== path.adultId);
+    calendars = calendars.filter((c) => c.madeBy?.id !== path.adultId);
+  }
   parents = parents.filter((x) => x.id !== path.adultId);
   return gone();
 });
