@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClipboardCheck, Gift, House, Sunrise } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import {
   AppFrame,
@@ -22,7 +22,7 @@ import type { TaskRowCheck } from '@app/design';
 import { client, type Child, type TodayGroup, type TodayItem } from '../api/client';
 import { dayIn, useNow } from '../offline/clock';
 import { DeviceNotices, NoListYet } from '../offline/notices';
-import { useDevice } from '../offline/on-device';
+import { useDevice, usePoll } from '../offline/on-device';
 import { keep } from '../offline/saved';
 import { DisplayRewards } from './display-rewards';
 import { KidTv } from './display-tv';
@@ -58,6 +58,7 @@ function greeting(at: Date, timeZone: string) {
 // With `kid`, the same board on a child's own device (/kid): only their day, in their colour,
 // and Rewards without "Who's choosing?".
 export function TodayBoard({ household, kid }: { household: { name: string; timeZone: string }; kid?: Child | undefined }) {
+  const queryClient = useQueryClient();
   const device = useDevice();
   type Tab = 'today' | 'rewards';
   const [tab, setTab] = useState<Tab>(window.location.hash === '#rewards' ? 'rewards' : 'today');
@@ -76,7 +77,7 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
       return data;
     },
     staleTime: 5 * 60_000,
-    refetchInterval: 5 * 60_000,
+    refetchInterval: usePoll(5 * 60_000),
     ...keep,
   });
   const today = useQuery({
@@ -86,7 +87,7 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
       if (!data) throw new Error('Today could not be loaded.');
       return data;
     },
-    refetchInterval: 30_000,
+    refetchInterval: usePoll(30_000),
     ...keep,
   });
 
@@ -97,6 +98,9 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
   const now = clock(new Date(at), household.timeZone);
   // Midnight passed since: what is ticked now would count for yesterday, so the list goes.
   const over = today.data !== undefined && dayIn(household.timeZone, answeredAt) !== dayIn(household.timeZone, at);
+  useEffect(() => {
+    if (over) void queryClient.invalidateQueries();
+  }, [over, queryClient]);
 
   const tickOf = (item: TodayItem) =>
     device.ticks.some((t) => t.itemId === item.id && t.day === today.data?.householdDay && t.refused === undefined) ? (device.held ? 'held' : 'sending') : undefined;
@@ -168,7 +172,7 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
           <KidScreenTime kid={kid} />
         </>
       ) : (
-        <WallView session={session.isLoading ? undefined : (session.data ?? null)}>
+        <WallView session={session.isLoading ? undefined : (session.data ?? null)} at={at} kids={today.data?.children.map((c) => c.child)}>
           <PeopleBoard>
             {today.data?.children.map(({ child, groups }) => (
               <PersonCard

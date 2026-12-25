@@ -3,11 +3,12 @@ live:
     operationId: openLive
     summary: Live updates (WebSocket)
     description: |
-      A same-origin WebSocket that tells the client what to refetch. The server only sends; each
-      message is `{"topic": "...", "childId": "..."}` (childId when the change is about one
+      A same-origin WebSocket that tells the client what to refetch. The client sends nothing but the
+      text `ping`, to find out whether the connection still works; the answer is the text `pong`. Each
+      other message is `{"topic": "...", "childId": "..."}` (childId when the change is about one
       child), or `{"topic": "resync"}` when the server may have missed changes and the client
       should refetch everything. Messages carry no names or values. Topics: resync, household,
-      children, credentials, today, tv, calendar, meals, home (a home tile), views (a view, or which one a display
+      children, credentials, today (chores, routines, points and rewards), tv, calendar, meals, home (a home tile), views (a view, or which one a display
       shows, changed; every display gets it).
 
       A cookie-authenticated upgrade must carry an Origin equal to the app's own origin; the

@@ -4,13 +4,14 @@ import { useState, type ReactNode } from 'react';
 import { Button, Countdown, List, ListRow, Notice, Section } from '@app/design';
 
 import { client, errorMessage, useAttempts } from '../api/client';
-import { useOffline } from '../offline/on-device';
+import { useOffline, usePoll } from '../offline/on-device';
 import { clockLabel, clockSkew, minutesLabel, secondsUntil, tvTitle, TV_REFRESH_MS, useTicking } from './tv';
 
 const displayTvsKey = ['display', 'tvs'] as const;
 
 // The wall display's TVs, or null when this display may not see them (no `tv` scope).
 function useDisplayTvs() {
+  const poll = usePoll(TV_REFRESH_MS);
   return useQuery({
     queryKey: displayTvsKey,
     queryFn: async () => {
@@ -19,8 +20,8 @@ function useDisplayTvs() {
       if (!data) throw new Error('The TVs could not be loaded.');
       return { ...data, skew: clockSkew(data.serverTime, Date.now()) };
     },
-    // A display without TVs asks once; one with them keeps the countdowns fresh.
-    refetchInterval: (q) => (q.state.data === null ? false : TV_REFRESH_MS),
+    // A display without TVs asks once.
+    refetchInterval: (q) => (q.state.data === null ? false : poll(q)),
   });
 }
 

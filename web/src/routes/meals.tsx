@@ -6,8 +6,8 @@ import { Button, ButtonPrimary, Input, List, ListRow, Notice, PageHeader, Sectio
 import { $api, errorMessage, idempotencyKey, type Meal, type MealSlot, type RecipeSummary } from '../api/client';
 import { RouterButtonLink } from '../link';
 
-const slots: readonly MealSlot[] = ['breakfast', 'lunch', 'dinner'];
-const slotLabels: Record<MealSlot, string> = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner' };
+export const slots: readonly MealSlot[] = ['breakfast', 'lunch', 'dinner'];
+export const slotLabels: Record<MealSlot, string> = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner' };
 export const RECIPE_TITLE_MAX = 160;
 export const MEAL_NOTE_MAX = 200;
 

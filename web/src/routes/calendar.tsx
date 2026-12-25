@@ -74,7 +74,7 @@ function clock(iso: string): string {
 }
 
 /** When an event happens, as one short line. All-day ends are exclusive. */
-function when(e: Pick<CalendarEvent, 'allDay' | 'start' | 'end'>): string {
+export function when(e: Pick<CalendarEvent, 'allDay' | 'start' | 'end'>): string {
   if (!e.allDay) return `${clock(e.start)} – ${clock(e.end)}`;
   const last = addDays(e.end, -1);
   return last === e.start ? 'All day' : `All day · until ${dayLabel(last, { weekday: 'short' })}`;
@@ -84,7 +84,7 @@ function when(e: Pick<CalendarEvent, 'allDay' | 'start' | 'end'>): string {
 export const outdatedLabel = (list: components['schemas']['OutdatedCalendar'][]) =>
   list.map((o) => (o.lastSyncAt ? `${o.calendar.name} as of ${asOf(o.lastSyncAt, Date.now())}` : `${o.calendar.name}, never updated`)).join('; ');
 
-const titleOf = (e: Pick<CalendarEvent, 'title'>) => e.title ?? 'Busy';
+export const titleOf = (e: Pick<CalendarEvent, 'title'>) => e.title ?? 'Busy';
 
 function useChildren() {
   const children = $api.useQuery('get', '/children');
