@@ -1,7 +1,7 @@
 //! The path of a request for `/api`: the Worker checks what it can without a database, asks the
 //! Directory where the caller belongs, and hands over to that household, which decides.
 use crate::{
-    answer::{Answer, nothing, ok},
+    answer::{Answer, nothing, ok, switched},
     directory::{self, Leads},
     door::{self, Shown},
     fault::{Fault, not_found, refuse, refused},
@@ -17,7 +17,7 @@ use api::{
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
-use worker::{Env, Request, Url};
+use worker::{Env, Request, Response, Url};
 
 /// How long the Worker remembers where a door leads, so that callers who ask every few seconds
 /// don't ask the Directory each time. The household checks the credential every time.
@@ -49,6 +49,8 @@ thread_local! {
 pub struct Done {
     pub operation: Option<Operation>,
     pub cookie: Option<String>,
+    /// Live updates, in place of an answer.
+    pub socket: Option<Response>,
 }
 
 pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<Answer, Fault> {
@@ -81,6 +83,10 @@ pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<An
         return asked.answer(request, env, done).await;
     }
 
+    let listens = operation == Operation::OpenLive && opens_socket(request)?;
+    if listens && !from_our_page(request, &url)? {
+        return refuse(403, "cross_origin", "Cross-origin request refused.");
+    }
     let mut asked = Asked {
         method,
         path: path.to_owned(),
@@ -106,8 +112,19 @@ pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<An
             asked.wall = pairing::wall(request, env, &asked.body).await?;
         }
         asked.shown = shown;
-        let call = household::Call::Ask(asked.clone());
-        let answer: Answer = objects::household(env, &leads.store, &call).await?;
+        let answer: Answer = if listens {
+            let call = household::Call::Listen(asked.clone());
+            match objects::listen(env, &leads.store, &call).await? {
+                Ok(socket) => {
+                    done.socket = Some(socket);
+                    return Ok(switched());
+                }
+                Err(answer) => answer,
+            }
+        } else {
+            let call = household::Call::Ask(asked.clone());
+            objects::household(env, &leads.store, &call).await?
+        };
         // The Worker can still remember a door that has closed. A wall's browser may have a parent's old
         // session too, and must not hear that the wall itself is out.
         if answer.status != 401 {
@@ -164,6 +181,21 @@ fn from_another_site(request: &Request, here: &Url) -> Result<bool, Fault> {
     }
     let origin = header("Origin")?;
     Ok(origin.is_some_and(|origin| origin != here.origin().ascii_serialization()))
+}
+
+fn opens_socket(request: &Request) -> Result<bool, Fault> {
+    let upgrade = request.headers().get("Upgrade")?;
+    Ok(upgrade.is_some_and(|to| to.eq_ignore_ascii_case("websocket")))
+}
+
+/// Any site's page can open a WebSocket here, and the browser sends our cookies along. So a cookie only
+/// counts together with our own address. The iPhone app has a token and sends no address.
+fn from_our_page(request: &Request, here: &Url) -> Result<bool, Fault> {
+    let headers = request.headers();
+    Ok(match headers.get("Origin")? {
+        Some(origin) => origin == here.origin().ascii_serialization(),
+        None => headers.get("Authorization")?.is_some(),
+    })
 }
 
 /// The few operations that are open to everybody.

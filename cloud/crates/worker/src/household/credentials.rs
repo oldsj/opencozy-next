@@ -82,6 +82,7 @@ pub struct Caller {
     pub scopes: Vec<String>,
     children: Option<Vec<Uuid>>,
     pub signed_in: Option<i64>,
+    pub until: Option<i64>,
     used: Option<i64>,
     /// The door of the waiting wall whose code they entered (`Asked::wall`).
     #[serde(skip)]
@@ -114,6 +115,10 @@ impl Caller {
         matches!(self.kind, Kind::Adult | Kind::Phone)
     }
 
+    pub const fn is_wall(&self) -> bool {
+        matches!(self.kind, Kind::Display)
+    }
+
     pub fn signed_in_recently(&self, now: &Now) -> bool {
         self.signed_in.is_some_and(|at| now.at.0 - at <= RECENT_S)
     }
@@ -124,7 +129,7 @@ impl Caller {
 pub fn find(store: &Store, now: &Now, asked: &Asked) -> Result<Option<Caller>, Fault> {
     let caller: Option<Caller> = store.one(
         "SELECT json_object('id', id, 'kind', kind, 'adult', adult, 'device', device, 'scopes', json(scopes),
-            'children', json(children), 'signed_in', signed_in, 'used', used) AS json
+            'children', json(children), 'signed_in', signed_in, 'until', until, 'used', used) AS json
          FROM credential WHERE door = ?1->>'door' AND (until IS NULL OR until > ?1->>'now')",
         json!({"door": asked.shown.door(), "now": now.at.0}),
     )?;
@@ -274,19 +279,25 @@ pub fn add(change: &Change, id: Uuid, new: &New, door: &str) -> Result<(), Fault
 }
 
 /// Ends every credential with this ID or door, of this parent, or opened by this device. Whoever holds
-/// one is out with their next request. Says whether there was any.
+/// one is out with their next request, and their live updates end. Says whether there was any.
 pub fn remove(change: &Change, kinds: &[Kind], of: &str) -> Result<bool, Fault> {
-    let doors: Vec<String> = change.returning(
+    #[derive(Deserialize)]
+    struct Ended {
+        id: Uuid,
+        door: String,
+    }
+    let ended: Vec<Ended> = change.returning(
         "DELETE FROM credential
          WHERE ?1->>'of' IN (id, door, adult, device) AND kind IN (SELECT value FROM json_each(?1->'kinds'))
-         RETURNING json_quote(door) AS json",
+         RETURNING json_object('id', id, 'door', door) AS json",
         json!({"of": of, "kinds": kinds}),
     )?;
-    for door in &doors {
+    for Ended { id, door } in &ended {
         close_door(change, door)?;
+        change.ended(*id);
     }
     change.tell(Topic::Credentials, None);
-    Ok(!doors.is_empty())
+    Ok(!ended.is_empty())
 }
 
 /// From now on this door leads here, until that second.
@@ -334,9 +345,10 @@ pub async fn send_doors(household: &Household) -> Result<(), Fault> {
 pub fn clean(change: &Change) -> Result<(), Fault> {
     let now = json!({"now": change.now.at.0});
     // Their doors have the same end, and the Directory throws those away by itself.
-    change.run(
-        "DELETE FROM credential WHERE until < ?1->>'now'",
+    let ended: Vec<Uuid> = change.returning(
+        "DELETE FROM credential WHERE until < ?1->>'now' RETURNING json_quote(id) AS json",
         now.clone(),
     )?;
+    ended.into_iter().for_each(|id| change.ended(id));
     change.run("DELETE FROM nonce WHERE until < ?1->>'now'", now)
 }

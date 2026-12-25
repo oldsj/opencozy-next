@@ -8,4 +8,7 @@ export async function make({ home, display }) {
   return { displayId: (await home.as("display")).id, wallCode: body.code };
 }
 
+/** The walk doesn't open a WebSocket. */
+export const refused = { openLive: 426 };
+
 export const bodies = { createDisplay: ({ wallCode }, body) => ({ ...body, code: wallCode }) };
