@@ -1,23 +1,19 @@
 //! The family: the household itself, its parents and its children.
-#[cfg(feature = "local")]
-use super::credentials;
 use super::{
-    credentials::Caller,
+    credentials::{self, Caller},
     inbox,
     live::Topic,
     push::{self, What},
     work::{Change, Look},
 };
-#[cfg(feature = "local")]
-use crate::door;
 use crate::{
     answer::{Answer, created, ok},
+    door,
     fault::{Fault, must, not_found, refuse, stale},
     store::Store,
 };
-#[cfg(feature = "local")]
-use api::access::Kind;
 use api::{
+    access::Kind,
     requests::{AuthRead, ChildrenChange, ChildrenRead, HouseholdChange, HouseholdRead},
     types::{Child, Household, ListChildrenAnswer, Me, MeAdult, ProfileColor},
 };
@@ -259,7 +255,13 @@ fn room_for_one(change: &Change) -> Result<usize, Fault> {
     Ok(there.len())
 }
 
-// Adding and removing parents comes with step 8 of the plan. Until then only tests do it.
+/// Every parent who hasn't been removed: their ID and address.
+pub fn adults(look: &Look) -> Result<Vec<(Uuid, String)>, Fault> {
+    look.rows(
+        "SELECT json_array(id, email) AS json FROM adult WHERE removed IS NULL",
+        json!({}),
+    )
+}
 
 /// From now on whoever has this address can sign in, unless another household has them.
 #[cfg(feature = "local")]
@@ -278,7 +280,6 @@ pub fn add_adult(change: &Change, name: &str, address: &str) -> Result<Uuid, Fau
 }
 
 /// Ends all of their sessions, on phones and in assistants too.
-#[cfg(feature = "local")]
 pub fn remove_adult(change: &Change, adult: Uuid) -> Result<(), Fault> {
     let address: Option<String> = change
         .returning(

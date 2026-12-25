@@ -17,8 +17,9 @@ test/            Tests against the built Worker
 `cargo install worker-build@0.9.0 --locked`, and `npm ci` once.
 
 `make dev` starts the app with two made-up families: open http://localhost:5173/signin and choose who you are, a
-parent, the wall or a child. The browser is that one from then on, so take a private window for a second one. The web app
-reloads as you edit it. For the server, stop it and start it again, which also makes the families anew.
+parent, the wall or a child. The first time it installs `worker-build` if that is missing, which takes a few minutes.
+A browser is one person at a time, so take a private window for a second one. The web app reloads as you edit it. For
+the server, stop it and start it again, which also makes the families anew.
 `make dev WEB_PORT=5183 API_PORT=8797` runs a second one beside it. Safari doesn't take the cookies on localhost.
 
 ## The path of a request
@@ -87,12 +88,55 @@ delete what they have saved), and a command sent again later, also with a child'
   read again, such as a calendar link, is stored as `change.seal("calendar")?.close_text(&row_id, &link)?` gives it.
 - Put anything behind the feature `local` that a real household could need, or reach it from a request.
 
+## Backups
+
+`household/backup.rs` writes one each night at 3 AM, on the family's clock: every table, as it finds them in the
+database, so yours is in it without a word from you. It holds only `TEXT` and `INTEGER` columns, exactly; with any other
+it fails. It is sealed with `SEAL_KEY` and lies in R2 as `<household>/<time>`. After 30 days it goes. When none has worked
+for six hours, the parents are told.
+
+`household/restore.rs` brings one back. The operator asks the objects, as `{"Operator": …}`:
+
+1. `"BackUp"`, at the object that has the family, if it still answers: what came after the last backup is lost otherwise.
+2. `{"Restore": "<household>/<time>"}`, at an object with a new name. It takes all of the file or nothing, reads it again
+   from its tables, and answers how many rows it has. Nobody can ask it yet.
+3. `{"TakeOver": {"lost": false, "parents": []}}`, at the same one. The old object stops, and then the Directory sends
+   everybody to the new one. If it fails, ask again; if it refuses, the family stays where it is. With `lost` it goes on
+   although the old one doesn't answer.
+
+- An object that has stopped closes its sockets and refuses everything (503 `moved`), and the Worker asks the Directory
+  again. It keeps its data, and `TakeOver` at that one is the way back, also when step 3 stopped halfway.
+- Before an object does its jobs, it asks the Directory whether the family is still there, and stops if not. So one that
+  was lost and wakes up later doesn't back up its old copy, or send anything.
+- Codes that open something once don't come back. If your area has any, add a line in `still_open`.
+- Whoever was removed since the backup stays out: a parent, a phone, a wall, a child's device, a key. Whoever came since
+  has to sign in or pair again. A parent whose address was changed since is out too, unless their ID is in `parents`. It
+  refuses to leave a family without a parent.
+- The bucket gets a rule, once, so that nobody can delete a backup in its first 14 days:
+  `wrangler r2 bucket lock add opencozy-backups two-weeks "" --retention-days 14`.
+- `SEAL_KEY` isn't in the backups. Without it they are worth nothing, so it has to be kept somewhere else too.
+
+### When the Directory is lost or wrong
+
+Nobody finds their family without it, and it isn't in the backups. All it knows can be told again by the households:
+
+- **Doors are missing:** `"OpenDoors"` at an object sends all of its doors again. A door too many does no harm, because
+  the household checks for itself who comes in.
+- **It is gone:** `{"TakeOver": {"lost": true, "parents": []}}` at each object that has a family. If that is gone too,
+  restore a backup into a new one first. The Directory then learns the family and all of its doors; nobody can tell who was
+  removed since that backup. It counts as started, so not before the move, please. Which object a family was in is in its
+  newest backup in R2, as the metadata `object`.
+- **Rewinding it:** Cloudflare can take an object's database back to any moment of the last 30 days, but only from its own
+  code (`getBookmarkForTime`, `onNextSessionRestoreBookmark`), and we have none for that. Because of the two above we don't
+  need it. If it is ever done: the doors opened since are missing, and a family that moved since is sent to the object it
+  left. So ask for `"OpenDoors"` at each object, and then for `TakeOver` at those that had moved.
+
 ## What isn't here yet
 
 - Limits on how often somebody may try to sign in, needed before the first deploy. Pairing a wall has one
   (`limit::tries`).
 - Adding a household, and parents to it. Only tests do it now (`household/local.rs`, `people::add_adult`).
-- Restoring a backup into a new object. The Worker remembers for a minute which object a door leads to, so the old one
-  can still be asked. It has to refuse from the moment the new one takes over, and close its sockets (`live.rs`).
+- The operator's way in. Making a household, `Operator` (above) and the import are asked straight at an object, which
+  only a program that holds the binding can do. Tests do it with `world.object`.
 - The import. A household that hasn't started answers 409 `not_started` to all but `/started` and what is in
   `BEFORE_THE_START` (`front.rs`), so the import has to go in there.

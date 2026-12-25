@@ -2,7 +2,7 @@
 use super::{
     chores::{Kind, Task, task, tasks},
     credentials::Caller,
-    inbox::Decision,
+    inbox::{Decision, not_a_time_request},
     live::Topic,
     people,
     points::{self, Note},
@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     answer::{Answer, ok},
-    fault::{Fault, must, not_found, refuse},
+    fault::{Fault, must, not_found},
 };
 use api::{
     requests::{TodayChange, TodayRead},
@@ -327,10 +327,7 @@ pub fn decide(
             on_day.reject(item, reason.as_ref().map(|reason| reason.trim().into()))?;
             DecisionState::Rejected
         }
-        Decision::Time(_) => {
-            let words = "Only a request for more time is answered this way.";
-            return refuse(422, "not_a_time_request", words);
-        }
+        Decision::Time(_) => return Err(not_a_time_request()),
     };
     save(change, &on_day)?;
     change.run(

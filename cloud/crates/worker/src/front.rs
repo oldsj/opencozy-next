@@ -155,6 +155,11 @@ async fn leads(env: &Env, door: String) -> Result<Option<Leads>, Fault> {
     Ok(Some(leads))
 }
 
+/// A family has moved to another object. The Directory knows which.
+pub fn forget_ways() {
+    KNOWN.with_borrow_mut(HashMap::clear);
+}
+
 async fn body(request: &mut Request, limit: usize) -> Result<String, Fault> {
     let body = match request.stream() {
         Ok(stream) => read(stream, limit).await?,

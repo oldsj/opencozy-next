@@ -40,14 +40,19 @@ setup: ## Install web dependencies and the browser `make design` uses
 .PHONY: dev
 dev: WEB_PORT ?= 5173
 dev: API_PORT ?= 8787
-dev: cloud/node_modules web/node_modules ## The app with hot reload, the server and two made-up families: http://localhost:5173/signin (WEB_PORT, API_PORT; needs worker-build, see cloud/README.md)
-	cd cloud && WEB_PORT=$(WEB_PORT) API_PORT=$(API_PORT) npm run dev
+dev: cloud/node_modules web/node_modules ## The app with hot reload, the server and two made-up families: http://localhost:5173/signin (WEB_PORT, API_PORT; needs Node 24 and rustup)
+	@# rustup's Rust first: Homebrew's can't build for WebAssembly.
+	cd cloud && export PATH="$$(dirname "$$(rustup which cargo)"):$$HOME/.cargo/bin:$$PATH" && \
+	{ command -v worker-build >/dev/null || cargo install worker-build@0.9.0 --locked; } && \
+	WEB_PORT=$(WEB_PORT) API_PORT=$(API_PORT) npm run dev
 
 cloud/node_modules: cloud/package-lock.json
 	cd cloud && npm ci && touch node_modules
 
 web/node_modules: web/pnpm-lock.yaml
-	$(PNPM) install --frozen-lockfile && touch web/node_modules
+	@# Without pnpm, corepack (part of Node 24) fetches the version that web/package.json names.
+	cd web && export COREPACK_ENABLE_DOWNLOAD_PROMPT=0 && \
+	$$(command -v pnpm || echo corepack pnpm) install --frozen-lockfile && touch node_modules
 
 .PHONY: dev-go
 dev-go: .env db-up ## The frozen Go server with hot reload: Go API on :8080 (air), Vite on http://localhost:5173
