@@ -53,7 +53,7 @@ export function RecipesPage() {
           </List>
         </Section>
       ) : (
-        recipes.isSuccess && <EmptyState variant="surface" icon={BookOpen} title="No recipes yet" description="Add the family’s favourites to plan meals with them." />
+        recipes.isSuccess && <EmptyState variant="surface" icon={BookOpen} title="No recipes yet" description="Add the family’s favorites to plan meals with them." />
       )}
     </>
   );

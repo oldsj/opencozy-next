@@ -1,5 +1,5 @@
-import { useQuery, type QueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useEffect, type ReactNode } from 'react';
 import {
   Outlet,
   createRootRouteWithContext,
@@ -7,12 +7,14 @@ import {
   createRouter,
   redirect,
   useMatches,
+  useRouter,
   type RouterHistory,
 } from '@tanstack/react-router';
 
 import { meQuery, onSignedOut } from './api/client';
 import { AdultShell } from './shell';
 import { LoginPage } from './routes/login';
+import { NotFoundPage } from './routes/not-found';
 import { appPath, isSignInError, type SignInError } from './signin';
 import { HomePage } from './routes/home';
 import { HomeTilesPage } from './routes/home-tiles';
@@ -67,10 +69,25 @@ async function signedIn({ context, location }: { context: RouterContext; locatio
   return { me };
 }
 
-// Signed in: the adult shell, with its navigation. Signed out (the sign-in page): one quiet column.
-function PageLayout() {
+// Signed in: the adult shell, with its navigation. Signed out: the sign-in page in one quiet column, and
+// nothing of the family, on the screen or in memory. Whoever signs out, or finds the session ended, only
+// sets `me` to null; the rest happens here, once the shell and the page in it are gone and ask nothing more.
+function PageLayout(): ReactNode {
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const me = useQuery(meQuery).data;
+  const onSignIn = useMatches({ select: (matches) => matches.some((m) => m.staticData.signIn) });
+  useEffect(() => {
+    if (me !== null) return;
+    const kept = queryClient.getQueryCache().find({ queryKey: meQuery.queryKey });
+    queryClient.removeQueries({ predicate: (q) => q !== kept });
+    queryClient.getMutationCache().clear();
+    router.clearCache();
+    const { pathname, href } = router.latestLocation;
+    if (pathname !== '/login') void router.navigate({ to: '/login', search: { ended: true, next: href } });
+  }, [me, queryClient, router]);
   if (me) return <AdultShell me={me} />;
+  if (me === null && !onSignIn) return null;
   return (
     <main className="mx-auto max-w-2xl px-4 py-10">
       <Outlet />
@@ -99,7 +116,7 @@ const homeRoute = createRoute({
 const loginRoute = createRoute({
   getParentRoute: () => pageRoute,
   path: '/login',
-  staticData: { title: 'Sign in' },
+  staticData: { title: 'Sign in', signIn: true },
   // ?ended=true: sent here because the session ended. ?error=<code>: a sign-in that failed.
   // ?next=<path>: the page to come back to.
   validateSearch: (search: Record<string, unknown>): { ended?: boolean; error?: SignInError; next?: string } => ({
@@ -367,19 +384,17 @@ const routeTree = rootRoute.addChildren([
 
 /** `history` only for the click-through (web/demo), which keeps its address elsewhere. */
 export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {
-  const router = createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent', ...(history ? { history } : {}) });
-  // A 401 on a signed-in page: forget the session and sign in again.
-  onSignedOut(() => {
-    if (queryClient.getQueryData(meQuery.queryKey) === null) return;
-    queryClient.setQueryData(meQuery.queryKey, null);
-    void router.navigate({ to: '/login', search: { ended: true, next: router.state.location.href } });
-  });
+  const router = createRouter({ routeTree, context: { queryClient }, defaultPreload: 'intent', defaultNotFoundComponent: NotFoundPage, ...(history ? { history } : {}) });
+  // A 401 on a signed-in page: PageLayout goes to the sign-in page.
+  onSignedOut(() => { queryClient.setQueryData(meQuery.queryKey, null); });
   return router;
 }
 
 declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
     title?: string;
+    /** The sign-in page: the one page that shows to nobody in particular. */
+    signIn?: boolean;
   }
   interface Register {
     router: ReturnType<typeof createAppRouter>;

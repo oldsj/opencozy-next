@@ -200,7 +200,7 @@ export function ConnectionsPage() {
             ]}
           />
           <p className="m-0 text-muted-foreground">{kindLabels[kind].detail}</p>
-          <Input label="Name" hint="So you recognise it later, such as Router." maxLength={80} value={name} onChange={(e) => { setName(e.target.value); }} required />
+          <Input label="Name" hint="So you recognize it later, such as Router." maxLength={80} value={name} onChange={(e) => { setName(e.target.value); }} required />
           <Section title="It can" description={kind === 'service' ? 'One thing for each key. Add another connection for the rest.' : undefined}>
             <List>
               {kindScopes[kind].map((scope) => (

@@ -12,7 +12,7 @@ import { EditError } from './edit-error';
 // keeps their points and history.
 export function ChildrenPage() {
   const queryClient = useQueryClient();
-  const children = $api.useQuery('get', '/children');
+  const children = $api.useQuery('get', '/children', { params: { query: { includeArchived: true } } });
   const refresh = () => queryClient.invalidateQueries();
   const add = $api.useMutation('post', '/children', { onSuccess: refresh });
   // A stale save refetches, so the next try starts from the newer version.
@@ -48,7 +48,7 @@ export function ChildrenPage() {
 
   return (
     <>
-      <PageHeader title="Children" description="Who the family board is for. Each child has their own colour, list and points." actions={<ButtonPrimary onClick={openAdd}>Add a child</ButtonPrimary>} />
+      <PageHeader title="Children" description="Who the family board is for. Each child has their own color, list and points." actions={<ButtonPrimary onClick={openAdd}>Add a child</ButtonPrimary>} />
       {children.isError && <Notice tone="error">{errorMessage(children.error)}</Notice>}
       {update.error && !renaming && !archiving && <Notice tone="error">{errorMessage(update.error)}</Notice>}
       {children.isSuccess && (
@@ -112,7 +112,7 @@ export function ChildrenPage() {
         open={adding}
         onClose={() => { setAdding(false); }}
         title="Add a child"
-        description="They get a colour of their own; their list starts empty."
+        description="They get a color of their own; their list starts empty."
         footer={
           <>
             <Button onClick={() => { setAdding(false); }}>Cancel</Button>

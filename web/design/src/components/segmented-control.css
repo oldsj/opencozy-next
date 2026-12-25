@@ -35,6 +35,14 @@
   transition: background-color var(--duration-quick) var(--ease-out), color var(--duration-quick) var(--ease-out), box-shadow var(--duration-quick) var(--ease-out);
 }
 
+/* Seven days fit a phone: each gives way before the last is cut off. */
+.oc-segmented--days .oc-segmented__option {
+  width: 3rem;
+  min-width: 0;
+  flex: 0 1 auto;
+  padding: 0;
+}
+
 .oc-segmented__option:hover {
   color: var(--foreground);
 }

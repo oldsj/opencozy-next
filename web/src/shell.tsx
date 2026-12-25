@@ -124,10 +124,9 @@ function AccountFooter({ me }: { me: Me }) {
   const navigate = useNavigate();
   const logout = $api.useMutation('post', '/auth/logout', {
     onSuccess: () => {
-      // Nothing of the household stays in memory once signed out.
-      queryClient.clear();
-      queryClient.setQueryData(meQuery.queryKey, null);
+      // First where to go, then nobody is signed in: PageLayout (router.tsx) forgets the family.
       void navigate({ to: '/login' });
+      queryClient.setQueryData(meQuery.queryKey, null);
     },
   });
   const others = $api.useMutation('post', '/auth/logout-others');
