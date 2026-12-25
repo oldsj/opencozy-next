@@ -210,6 +210,14 @@ test("a family arrives with every point and second, and nothing from before can 
   const tables = await home.rows("SELECT json_quote(name) AS json FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name <> 'sqlite_sequence'");
   const all = await home.everything();
   assert.deepEqual(tables.filter((table) => !NOT_MOVED[table] && !(all[table]?.length > 0)), [], "a table that nobody thought of");
+
+  // A month later the parents' answers are thrown away. The chore with a date is still open in the app from before.
+  await home.rows("DELETE FROM finish WHERE decided IS NOT NULL");
+  const [first] = (await back.get("/household/since-switch")).body.children;
+  assert.deepEqual(first.done.map(({ title, points, paid }) => [title, points, paid]), [["Return the books", 2, true], ["Feed the cat", 5, true], ["Feed the cat", 5, false]]);
+  await home.pass(31 * 86_400);
+  const [month] = (await (await home.as("adult")).get("/household/since-switch")).body.children;
+  assert.deepEqual(month.done, [{ day: home.today(2), title: "Return the books", kind: "chore", points: 2, paid: true }]);
 });
 
 test("what doesn't add up leaves nothing", async () => {

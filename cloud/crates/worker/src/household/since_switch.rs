@@ -91,14 +91,16 @@ pub fn read(look: &Look) -> Result<Answer, Fault> {
     })
 }
 
+/// From the occurrence, which stays: its finish is thrown away after a while.
 fn done(look: &Look, child: Uuid) -> Result<Vec<DoneHere>, Fault> {
     look.rows(
-        "SELECT json_object('day', occurrence.day, 'title', finish.title, 'kind', task.kind, 'points', finish.points,
+        "SELECT json_object('day', occurrence.day, 'title', coalesce(finish.title, task.title), 'kind', task.kind,
+            'points', coalesce(finish.points, occurrence.points),
             'paid', json(iif(occurrence.state = 'done', 'true', 'false'))) AS json
-         FROM occurrence JOIN finish ON finish.id = occurrence.finish JOIN task ON task.id = occurrence.task
-         WHERE occurrence.child = ?1->>'child' AND occurrence.day >= ?1->>'first'
+         FROM occurrence JOIN task ON task.id = occurrence.task LEFT JOIN finish ON finish.id = occurrence.finish
+         WHERE occurrence.child = ?1->>'child' AND occurrence.finish IS NOT NULL AND occurrence.day >= ?1->>'first'
             AND (occurrence.day > ?1->>'before' OR task.date IS NOT NULL)
-         ORDER BY occurrence.day DESC, finish.at DESC, finish.rowid DESC",
+         ORDER BY occurrence.day DESC, finish.at DESC, occurrence.rowid DESC",
         json!({
             "child": child, "first": look.now.first_day, "before": day::add_days(look.now.today(), -DAYS),
         }),
