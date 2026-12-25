@@ -35,6 +35,8 @@ pub const STEPS: &[&str] = &["
 pub enum Kind {
     CleanUp,
     SendDoors,
+    TellParents,
+    WakeDevice,
 }
 
 /// Does a job. One that changes something does it in `household.change`. One that asks the outside
@@ -44,6 +46,8 @@ async fn run(household: &Household, kind: Kind, _key: &str) -> Result<(), Fault>
     match kind {
         Kind::CleanUp => household.change(&household.now()?, clean_up),
         Kind::SendDoors => credentials::send_doors(household).await,
+        // Nothing is sent yet. Apple comes with the next change to `push.rs`.
+        Kind::TellParents | Kind::WakeDevice => Ok(()),
     }
 }
 
