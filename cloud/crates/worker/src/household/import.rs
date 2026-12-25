@@ -8,16 +8,16 @@ use super::{
     live::Topic,
     people,
     points::{self, KindName, Note},
-    restore,
+    restore, tvs,
     work::Change,
 };
 use crate::{
     answer::{Answer, ok},
     door,
-    fault::{Fault, must, refuse, refused},
+    fault::{Fault, refuse, refused},
     runtime,
 };
-use api::types::{RoutineStepsItem as Step, Target, ViewCard};
+use api::types::{MealSlot, OpenHours, RoutineStepsItem as Step, Target, ViewCard};
 use jiff::{Timestamp, civil::Date};
 use rules::{
     Moment,
@@ -28,7 +28,10 @@ use rules::{
 };
 use serde::Deserialize;
 use serde_json::json;
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    num::NonZeroU32,
+};
 use uuid::Uuid;
 use worker::Request;
 
@@ -45,6 +48,12 @@ const FILLED: &[&str] = &[
     "credit",
     "hours",
     "lock_message",
+    "award_rule",
+    "learning_link",
+    "learning_award",
+    "recipe",
+    "meal",
+    "tv",
     "view",
 ];
 
@@ -119,6 +128,35 @@ enum Line {
         reason: Option<String>,
         finishes: Vec<Finish>,
     },
+    /// What an activity in a learning app is worth.
+    AwardRule {
+        id: Uuid,
+        activity: String,
+        points: i64,
+        daily_limit: i64,
+        archived: bool,
+        version: i64,
+    },
+    LearningLink {
+        child: Uuid,
+        provider: String,
+        account: String,
+        at: Timestamp,
+    },
+    /// What was paid for something a child did in a learning app, also if it was taken back.
+    LearningAward {
+        id: Uuid,
+        /// The app's ID for it, written as the contract does. So it isn't paid again when it is sent again.
+        event: Uuid,
+        child: Uuid,
+        rule: Uuid,
+        rule_version: i64,
+        points: i64,
+        day: Date,
+        provider: String,
+        account: String,
+        activity: String,
+    },
     /// A change of a child's points, oldest first.
     Entry {
         id: Uuid,
@@ -137,6 +175,31 @@ enum Line {
         child: Uuid,
         screen: Target,
         seconds: i64,
+    },
+    Recipe {
+        id: Uuid,
+        title: String,
+        servings: i64,
+        ingredients: Vec<String>,
+        steps: Vec<String>,
+        archived: bool,
+        version: i64,
+    },
+    Meal {
+        id: Uuid,
+        date: Date,
+        slot: MealSlot,
+        recipe: Uuid,
+        version: i64,
+    },
+    Tv {
+        id: Uuid,
+        /// The house calls it `tv-` and this.
+        number: NonZeroU32,
+        name: String,
+        room: Option<String>,
+        hours: Option<OpenHours>,
+        created: Timestamp,
     },
     View {
         id: Uuid,
@@ -166,6 +229,7 @@ struct Finish {
 enum Source {
     Day { task: Uuid, day: Date },
     Redemption(Uuid),
+    LearningAward(Uuid),
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
@@ -194,21 +258,22 @@ pub async fn import(
         return refuse(413, "too_large", words);
     };
     let now = household.now()?;
-    let mut answer = None;
+    let mut tried = None;
     let kept = household.change(&now, |change| {
-        let done = Import::new(change).all(&file);
-        let fine = done.is_ok();
-        answer = Some(done);
-        if fine && keep {
-            Ok(())
-        } else {
-            refuse(409, "not_kept", "Nothing was kept.")
+        let report = Import::new(change).all(&file)?;
+        if keep {
+            return Ok(report);
         }
+        tried = Some(report);
+        refuse(409, "only_tried", "Nothing was kept.") // so it is all undone
     });
     household.settle().await;
-    let Report { lines, by_nobody } = must(answer)??;
+    let Report { lines, by_nobody } = match tried {
+        Some(report) => report,
+        None => kept?,
+    };
     ok(&json!({
-        "match": true, "kept": kept.is_ok(), "lines": lines, "byNobodyHere": by_nobody,
+        "match": true, "kept": keep, "lines": lines, "byNobodyHere": by_nobody,
     }))
 }
 
@@ -428,6 +493,63 @@ impl<'a> Import<'a> {
                 }
                 "day"
             }
+            Line::AwardRule {
+                id,
+                activity,
+                points,
+                daily_limit,
+                archived,
+                version,
+            } => {
+                self.change.run(
+                    "INSERT INTO award_rule (id, activity, points, daily_limit, archived, version)
+                     VALUES (?1->>'id', ?1->>'activity', ?1->>'points', ?1->>'limit', ?1->>'archived', ?1->>'version')",
+                    json!({
+                        "id": id, "activity": activity, "points": points, "limit": daily_limit, "archived": archived,
+                        "version": version,
+                    }),
+                )?;
+                "awardRule"
+            }
+            Line::LearningLink {
+                child,
+                provider,
+                account,
+                at,
+            } => {
+                self.change.run(
+                    "INSERT INTO learning_link (id, child, provider, account, at)
+                     VALUES (?1->>'id', ?1->>'child', ?1->>'provider', ?1->>'account', ?1->>'at')",
+                    json!({
+                        "id": self.change.new_id()?, "child": child, "provider": provider, "account": account,
+                        "at": self.past(at)?,
+                    }),
+                )?;
+                "learningLink"
+            }
+            Line::LearningAward {
+                id,
+                event,
+                child,
+                rule,
+                rule_version,
+                points,
+                day,
+                provider,
+                account,
+                activity,
+            } => {
+                self.change.run(
+                    "INSERT INTO learning_award (id, event, child, rule, rule_version, points, day, provider, account, activity)
+                     VALUES (?1->>'id', ?1->>'event', ?1->>'child', ?1->>'rule', ?1->>'version', ?1->>'points', ?1->>'day',
+                        ?1->>'provider', ?1->>'account', ?1->>'activity')",
+                    json!({
+                        "id": id, "event": event, "child": child, "rule": rule, "version": rule_version, "points": points,
+                        "day": day, "provider": provider, "account": account, "activity": activity,
+                    }),
+                )?;
+                "learningAward"
+            }
             Line::Entry {
                 id,
                 child,
@@ -440,7 +562,7 @@ impl<'a> Import<'a> {
             } => {
                 let source = match source {
                     Source::Day { task, day } => day::occurrence_id(task, day),
-                    Source::Redemption(id) => id,
+                    Source::Redemption(id) | Source::LearningAward(id) => id,
                 };
                 let note = Note {
                     title: &title,
@@ -477,6 +599,58 @@ impl<'a> Import<'a> {
                     seconds -= some;
                 }
                 "time"
+            }
+            Line::Recipe {
+                id,
+                title,
+                servings,
+                ingredients,
+                steps,
+                archived,
+                version,
+            } => {
+                self.change.run(
+                    "INSERT INTO recipe (id, title, servings, ingredients, steps, archived, version)
+                     VALUES (?1->>'id', ?1->>'title', ?1->>'servings', ?1->>'ingredients', ?1->>'steps', ?1->>'archived',
+                        ?1->>'version')",
+                    json!({
+                        "id": id, "title": title, "servings": servings, "ingredients": ingredients, "steps": steps,
+                        "archived": archived, "version": version,
+                    }),
+                )?;
+                "recipe"
+            }
+            Line::Meal {
+                id,
+                date,
+                slot,
+                recipe,
+                version,
+            } => {
+                self.change.run(
+                    "INSERT INTO meal (id, date, slot, recipe, version)
+                     VALUES (?1->>'id', ?1->>'date', ?1->>'slot', ?1->>'recipe', ?1->>'version')",
+                    json!({"id": id, "date": date, "slot": slot, "recipe": recipe, "version": version}),
+                )?;
+                "meal"
+            }
+            Line::Tv {
+                id,
+                number,
+                name,
+                room,
+                hours,
+                created,
+            } => {
+                tvs::open_hours(hours.as_ref())?;
+                self.change.run(
+                    "INSERT INTO tv (id, number, name, room, open_hours, created)
+                     VALUES (?1->>'id', ?1->>'number', ?1->>'name', ?1->>'room', ?1->>'hours', ?1->>'created')",
+                    json!({
+                        "id": id, "number": number, "name": name, "room": room, "hours": hours, "created": self.past(created)?,
+                    }),
+                )?;
+                "tv"
             }
             Line::View {
                 id,
@@ -549,6 +723,8 @@ impl<'a> Import<'a> {
                 "SELECT 'true' AS json FROM entry
                  WHERE NOT EXISTS (SELECT 1 FROM occurrence WHERE occurrence.id = entry.source AND occurrence.child = entry.child)
                     AND NOT EXISTS (SELECT 1 FROM redemption WHERE redemption.id = entry.source AND redemption.child = entry.child)
+                    AND NOT EXISTS (SELECT 1 FROM learning_award WHERE learning_award.id = entry.source
+                        AND learning_award.child = entry.child)
                  LIMIT 1",
             ),
             (
@@ -562,6 +738,12 @@ impl<'a> Import<'a> {
                 "A parent said yes to a chore or routine that wasn't paid.",
                 "SELECT 'true' AS json FROM finish WHERE approved = 1
                     AND NOT EXISTS (SELECT 1 FROM entry WHERE entry.id = finish.id AND entry.kind = 'award')
+                 LIMIT 1",
+            ),
+            (
+                "Something done in a learning app wasn't paid, or not that much.",
+                "SELECT 'true' AS json FROM learning_award WHERE NOT EXISTS (SELECT 1 FROM entry
+                    WHERE entry.source = learning_award.id AND entry.kind = 'award' AND entry.points = learning_award.points)
                  LIMIT 1",
             ),
             (

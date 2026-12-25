@@ -125,8 +125,8 @@ It needs `npx wrangler login`, or `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TO
 
 - `@` and a path instead of the question reads it from a file. Real names belong there, and the file outside of every Git
   repository; the script refuses it otherwise.
-- `import`, `Restore`, `TakeOver` and `{"Started": false}` say which family and which backup they are about, and want the family's
-  ID on the next line.
+- `import`, `Restore`, `TakeOver` and `{"Started": false}` say which family and which backup they are about, and want the
+  family's ID on the next line.
 - When the lines come from a file or a program, the first refusal ends it.
 - Later parents are added in the app (`household/adults.rs`). Access has a list of addresses of its own, so theirs goes in
   there too.
@@ -149,14 +149,15 @@ seconds of the file's last line. If not, it says `no match` and for how many chi
 by its number. It never says what is in it.
 
 The next day is then the household's first. Nothing dated earlier can be ticked, approved or paid here, late or not,
-because it may have been paid there. A parent can still take back what was.
+because it may have been paid there. A parent can still take back what was. What a learning app sends has no date, only
+an ID, and the IDs that were paid come along. So one that is sent again isn't paid again, and a new one counts at once.
 
 ### The file
 
 JSON, one object per line, `{"<kind>": {…}}`, at most 16 MB: that is some 25,000 finished chores. A line comes after
 those that it names. A kind or a field that isn't here is refused, so nothing gets lost without a word. Times are UTC
 (`2026-03-09T12:00:00Z`) and never later than now, days are `2026-03-09`, IDs are the old ones, and what there isn't is
-`null`.
+`null`. `archived` is a time, but for rules and recipes just `true` or `false`.
 
 | Kind | |
 | --- | --- |
@@ -169,8 +170,14 @@ those that it names. A kind or a field that isn't here is refused, so nothing ge
 | `redemption` | `id`, `reward`, `child`, `title`, `cost`, `target`, `minutes`, `at`, `fulfilled`, `cancelled`, `version`. One of the two times has to be there: what still waits doesn't come along |
 | `task` | `id`, `kind` (`chore` or `routine`), `child`, `title`, `points`, `days` (Sunday 1, Monday 2, Tuesday 4, up to Saturday 64, added together) or 0 and a `date`, `steps` (`id`, `title`), `created`, `archived`, `version` |
 | `day` | A task on one day: `task`, `day`, `child`, `points`, `ticked` (steps), `reason` if it was sent back, and `finishes`: `id`, `title`, `points`, `at`, `approved`, `decided`, `by`. A `finish` that was approved has the ID of its points |
-| `entry` | A change of points, oldest first: `id`, `child`, `kind` (`award`, `reversal`, `spend`, `refund`), `points` (below 0 for a reversal and a spend), `for` (`{"day": {"task": …, "day": …}}` or `{"redemption": …}`), `title`, `by`, `at`. Each has to be what `rules::points` would make of it |
+| `entry` | A change of points, oldest first: `id`, `child`, `kind` (`award`, `reversal`, `spend`, `refund`), `points` (below 0 for a reversal and a spend), `for` (`{"day": {"task": …, "day": …}}`, `{"redemption": …}` or `{"learningAward": …}`), `title`, `by`, `at`. Each has to be what `rules::points` would make of it |
+| `awardRule` | What an activity in a learning app is worth, also an archived one: `id`, `activity`, `points`, `dailyLimit`, `archived`, `version` |
+| `learningLink` | `child`, `provider`, `account`, `at` |
+| `learningAward` | What was paid for something done there, also if it was taken back: `id`, `event` (the app's ID for it, a UUID), `child`, `rule`, `ruleVersion`, `points`, `day`, `provider`, `account`, `activity` |
 | `time` | Banked time: `child`, `screen` (`ipad` or `tv`), `seconds`. It arrives as a gift from nobody |
+| `recipe` | `id`, `title`, `servings`, `ingredients`, `steps`, `archived`, `version` |
+| `meal` | `id`, `date`, `slot`, `recipe`, `version` |
+| `tv` | `id`, `number` (the house calls it `tv-` and this: from 1, in the order they were made), `name`, `room`, `hours` when it is simply online, as in the contract, `created` |
 | `view` | `id`, `name`, `cards` as in the contract, `version` |
 | `totals` | The last line, a list with every child of the household once: `child`, `points`, `ipad`, `tv` |
 
@@ -178,13 +185,9 @@ those that it names. A kind or a field that isn't here is refused, so nothing ge
 
 A kind of line in `Line` and what `Import::line` does with it, your tables in `FILLED`, and a row above. Points only
 through `points::bring`, time only through `bank::changed`. `test/import.test.mjs` asks about every table that is neither
-filled nor in its list. These are missing, because their tables are:
+filled nor in its list. Points for something else need another `Source`, and a check in `nothing_is_loose`.
 
-- **Recipes and the meal plan.**
-- **Learning:** the links to the children, and the IDs of the awards that were paid, so that one that is sent again isn't
-  paid again. Their points need a third `Source`. A new award has to refuse a day before the first one, as chores do.
-- **TVs:** numbered from 1 in the order they were made. Not their addresses, nor what the house calls them.
-- **Blocked websites.**
+Blocked websites are missing, because their table is.
 
 ## Backups
 

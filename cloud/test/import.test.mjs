@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { randomUUID as id } from "node:crypto";
 import { after, test } from "node:test";
-import { start } from "../local/world.mjs";
+import { caller, start } from "../local/world.mjs";
 
 const world = await start();
 after(() => world.close());
@@ -17,9 +17,12 @@ const NOT_MOVED = {
   credential: "everybody signs in and pairs again",
   device: "paired again",
   door_change: "what the Directory hasn't heard yet",
+  house: "when the house last asked",
   household: "made before",
   job: "what is to be done next",
+  key_rule: "a learning app gets a new key",
   link: "opens a device's page once, within minutes",
+  lock_event: "what happened on a locked device",
   nonce: "signatures that were used",
   pairing: "a device that is being paired",
   push_address: "a phone registers again",
@@ -27,13 +30,19 @@ const NOT_MOVED = {
   push_proof: "what shows Apple that it is us",
   step: "the versions of the tables",
   tile: "new here",
+  time_request: "nothing waits, and a yes is in the balance",
+  told: "what a device paired here was told",
+  tv_opening: "who opened a TV there",
+  tv_question: "nothing waits",
+  tv_session: "who watched there. Its seconds are off the balance",
+  unlock: "nothing runs, and its seconds are off the balance",
   wall_network: "where a wall was",
   wall_view: "a wall is paired again",
 };
 
 const at = (day, time = "12:00") => `${day}T${time}:00Z`;
 
-/** A made-up family as the file has it: Robin has 11 points and some time, Wren none. */
+/** A made-up family as the file has it: Robin has 16 points and some time, Wren is archived and has time too. */
 function family(home) {
   const [robin, wren] = home.children;
   const [day, before] = [home.today(-3), home.today(-4)];
@@ -41,6 +50,7 @@ function family(home) {
   const [brush, dress] = [id(), id()];
   const [paid, undone, back, again, routine] = [id(), id(), id(), id(), id()];
   const [eaten, canceled, bought] = [id(), id(), id()];
+  const [house, book, built, read, event, soup] = [id(), id(), id(), id(), id(), id()];
   const by = "old-user-1";
   const made = at(home.today(-20));
   const yes = (id, title, points, day, time) => ({ id, title, points, at: at(day, time), approved: true, decided: at(day, time), by });
@@ -66,6 +76,14 @@ function family(home) {
     { day: { task: morning, day, child: robin, points: 8, ticked: [brush], reason: "Socks!", finishes: [{ ...yes(id(), "Morning", 8, day, "07:00"), approved: false }] } },
     { entry: { id: paid, child: robin, kind: "award", points: 5, for: { day: { task: cat, day: before } }, title: "Feed the cat", by, at: at(before) } },
     { entry: { id: routine, child: robin, kind: "award", points: 8, for: { day: { task: morning, day: before } }, title: "Morning", by: "old-user-2", at: at(before, "13:00") } },
+    { awardRule: { id: house, activity: "build_house", points: 7, dailyLimit: 70, archived: false, version: 2 } },
+    { awardRule: { id: book, activity: "read_book", points: 3, dailyLimit: 3, archived: true, version: 1 } },
+    { learningLink: { child: robin, provider: "minecraft", account: "Builder_7", at: made } },
+    { learningAward: { id: built, event: event.toUpperCase(), child: robin, rule: house, ruleVersion: 1, points: 5, day: before, provider: "minecraft", account: "Builder_7", activity: "build_house" } },
+    { learningAward: { id: read, event: id(), child: robin, rule: book, ruleVersion: 1, points: 3, day, provider: "minecraft", account: "Builder_7", activity: "read_book" } },
+    { entry: { id: id(), child: robin, kind: "award", points: 5, for: { learningAward: built }, title: "build_house", by: null, at: at(before, "14:00") } },
+    { entry: { id: id(), child: robin, kind: "award", points: 3, for: { learningAward: read }, title: "read_book", by: null, at: at(day, "06:00") } },
+    { entry: { id: id(), child: robin, kind: "reversal", points: -3, for: { learningAward: read }, title: "read_book", by, at: at(day, "06:30") } },
     { entry: { id: undone, child: robin, kind: "award", points: 5, for: { day: { task: cat, day } }, title: "Feed the cat", by, at: at(day, "08:00") } },
     { entry: { id: back, child: robin, kind: "reversal", points: -5, for: { day: { task: cat, day } }, title: "Feed the cat", by, at: at(day, "08:30") } },
     { entry: { id: again, child: robin, kind: "award", points: 5, for: { day: { task: cat, day } }, title: "Feed the cat", by, at: at(day, "09:00") } },
@@ -75,10 +93,16 @@ function family(home) {
     { entry: { id: id(), child: robin, kind: "spend", points: -3, for: { redemption: bought }, title: "30 minutes of iPad", by: null, at: at(day, "11:10") } },
     { time: { child: robin, screen: "ipad", seconds: 90_001 } },
     { time: { child: robin, screen: "tv", seconds: 59 } },
+    { time: { child: wren, screen: "ipad", seconds: 61 } },
+    { time: { child: wren, screen: "tv", seconds: 62 } },
+    { recipe: { id: soup, title: "Soup", servings: 4, ingredients: ["Leeks", "Potatoes"], steps: ["Cook it"], archived: false, version: 3 } },
+    { meal: { id: id(), date: home.today(1), slot: "dinner", recipe: soup, version: 1 } },
+    { tv: { id: id(), number: 1, name: "Den TV", room: "Den", hours: { start: "18:00", end: "19:00", days: ["sat"] }, created: made } },
+    { tv: { id: id(), number: 2, name: "Playroom TV", room: null, hours: null, created: made } },
     { view: { id: id(), name: "Kitchen", cards: [{ kind: "today", size: "full" }], version: 1 } },
-    { totals: [{ child: robin, points: 11, ipad: 90_001, tv: 59 }, { child: wren, points: 0, ipad: 0, tv: 0 }] },
+    { totals: [{ child: robin, points: 16, ipad: 90_001, tv: 59 }, { child: wren, points: 0, ipad: 61, tv: 62 }] },
   ];
-  return { lines, day, before, cat, morning, books, bought, paid, again };
+  return { lines, day, before, cat, morning, books, bought, paid, again, house, event, soup };
 }
 
 const write = (lines) => lines.map((line) => JSON.stringify(line)).join("\n") + "\n";
@@ -92,7 +116,7 @@ const here = (name) => world.family({ name, adults: [["Olive", `${name.split(" "
 
 test("a family arrives with every point and second, and nothing from before can be paid again", async () => {
   const home = await world.family({ name: "Maple House", adults: [["Olive", "olive@example.test"]], children: ["Robin", "Wren"], started: false });
-  const { lines, day, before, cat, morning, books, bought, paid, again } = family(home);
+  const { lines, day, before, cat, morning, books, bought, paid, again, house, event, soup } = family(home);
   const [robin, wren] = home.children;
   const empty = await home.everything();
 
@@ -101,39 +125,52 @@ test("a family arrives with every point and second, and nothing from before can 
   assert.deepEqual(await home.everything(), empty, "only tried");
   const { status, body } = await send(home, write(lines));
   assert.deepEqual([status, body.match, body.kept, body.byNobodyHere], [200, true, true, 2]);
-  assert.deepEqual(body.lines, { child: 2, day: 4, entry: 9, hours: 1, lockMessage: 1, parent: 2, redemption: 3, reward: 2, task: 3, time: 2, view: 1 });
+  assert.deepEqual(body.lines, { awardRule: 2, child: 2, day: 4, entry: 12, hours: 1, learningAward: 2, learningLink: 1, lockMessage: 1, meal: 1, parent: 2, recipe: 1, redemption: 3, reward: 2, task: 3, time: 4, tv: 2, view: 1 });
   assert.equal((await send(home, write(lines))).code, "not_empty", "once");
 
   await world.object("DIRECTORY", "directory", { Started: { household: home.household, started: true } });
   const adult = await home.as("adult");
   const get = async (path) => (await adult.get(path)).body;
   const history = await get(`/children/${robin}/history`);
-  assert.equal(history.balance, 11);
-  assert.deepEqual(history.entries.map(({ kind, points }) => [kind, points]), [["redeemed", -3], ["refunded", 4], ["redeemed", -4], ["redeemed", -4], ["earned", 5], ["reversed", -5], ["earned", 5], ["earned", 8], ["earned", 5]]);
+  assert.equal(history.balance, 16);
+  assert.deepEqual(history.entries.map(({ kind, points }) => [kind, points]), [["redeemed", -3], ["refunded", 4], ["redeemed", -4], ["redeemed", -4], ["earned", 5], ["reversed", -5], ["earned", 5], ["reversed", -3], ["earned", 3], ["earned", 5], ["earned", 8], ["earned", 5]]);
   assert.deepEqual([history.entries.at(-1).at, history.entries.at(-1).by, history.entries.at(-2).by], [at(before), "Olive", undefined]);
   assert.deepEqual((await get("/inbox")).items, []);
   assert.deepEqual((await get("/children?includeArchived=true")).items.map((child) => [child.id === wren, child.archived]), [[true, true], [false, false]]);
-  const left = await home.rows("SELECT json_array(screen, sum(seconds - used), max(seconds)) AS json FROM credit GROUP BY screen ORDER BY screen");
-  assert.deepEqual(left, [["ipad", 90_001, 86_400], ["tv", 59, 59]]);
+  const left = async (child) => home.rows(`SELECT json_array(screen, sum(seconds - used), max(seconds)) AS json FROM credit WHERE child = '${child}' GROUP BY screen ORDER BY screen`);
+  assert.deepEqual([await left(robin), await left(wren)], [[["ipad", 90_001, 86_400], ["tv", 59, 59]], [["ipad", 61, 61], ["tv", 62, 62]]]);
   const redemptions = (await get("/redemptions")).redemptions;
   assert.equal(redemptions.find(({ id }) => id === bought).cancellable, false, "its time is in the balance");
 
   // The day of the move, and the ones before, were paid there or not at all.
   const tick = (task, day) => adult.post(`/today/chores/${task}/complete`, { day });
   for (const late of [before, day, home.today(-1), home.today()]) assert.equal((await tick(cat, late)).body.error.code, "before_first_day", late);
-  assert.equal((await get(`/children/${robin}/history`)).balance, 11);
+  assert.equal((await get(`/children/${robin}/history`)).balance, 16);
   // A parent can still take one back, and then it stays unpaid.
   assert.equal((await adult.post(`/points/${again}/reverse`, {})).status, 200);
   assert.equal((await tick(cat, day)).body.error.code, "before_first_day");
   assert.equal((await adult.post(`/points/${paid}/reverse`, {})).status, 200);
-  assert.equal((await get(`/children/${robin}/history`)).balance, 1);
+  assert.equal((await get(`/children/${robin}/history`)).balance, 6);
+
+  // A learning app sends again what was paid there, and something new. That has no date, so it counts at once.
+  const wanted = { kind: "service", name: "Learning app", scopes: ["learning:award"], childIds: [robin], awardRuleIds: [house] };
+  const app = caller(world, { kind: "service", secret: (await adult.made("/credentials", wanted)).secret });
+  const did = (sourceEventId) => app.post("/learning/awards", { sourceEventId, externalId: "Builder_7", activityKey: "build_house" });
+  const [old, fresh] = [await did(event), await did(id())];
+  assert.deepEqual([old.status, old.body.points, old.body.balance, fresh.status, fresh.body.points, fresh.body.balance], [200, 5, 6, 201, 7, 13]);
+
+  const { days } = await get(`/meals?week=${home.today(1)}`);
+  assert.deepEqual(days.flatMap(({ meals }) => meals.map(({ slot, title, recipeId }) => [slot, title, recipeId])), [["dinner", "Soup", soup]]);
+  assert.deepEqual((await get(`/recipes/${soup}`)).ingredients, ["Leeks", "Potatoes"]);
+  assert.equal((await adult.post("/tvs", { name: "Attic TV" })).status, 201);
+  assert.deepEqual((await get("/tvs")).tvs.map(({ key, name }) => [key, name]).sort(), [["tv-1", "Den TV"], ["tv-2", "Playroom TV"], ["tv-3", "Attic TV"]]);
 
   // From the next day on it is an ordinary family, with the chore that has a date.
   await home.pass(2 * 86_400);
   const later = await home.as("adult");
   for (const task of [cat, books]) assert.equal((await later.post(`/today/chores/${task}/complete`, {})).status, 200);
   const { body: today } = await later.get("/today");
-  assert.deepEqual(today.children.map(({ child }) => child.points), [8]);
+  assert.deepEqual(today.children.map(({ child }) => child.points), [20]);
   assert.ok(today.children[0].groups.some((group) => group.id === morning && group.items.length === 2));
 
   const tables = await home.rows("SELECT json_quote(name) AS json FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name <> 'sqlite_sequence'");
@@ -156,7 +193,7 @@ test("what doesn't add up leaves nothing", async () => {
   const more = (kind, test, change) => changed(is(kind, test), (line) => ({ [kind]: { ...line[kind], ...change } }));
   const paidDay = (day) => day.day === whole.before && day.task === whole.cat;
   const wrong = {
-    "a point too many": [total({ points: 12 }), "no_match"],
+    "a point too many": [total({ points: 17 }), "no_match"],
     "a second of iPad time": [total({ ipad: 90_000 }), "no_match"],
     "a second of TV time": [total({ tv: 60 }), "no_match"],
     "a child without a total": [changed(is("totals"), ({ totals: [first] }) => ({ totals: [first] })), "no_match"],
@@ -166,7 +203,7 @@ test("what doesn't add up leaves nothing", async () => {
     "cut off": [whole.lines.slice(0, -1), "cut_off"],
     "more after the end": [[...whole.lines, whole.lines[1]], "bad_line"],
     "another format": [[{ move: { format: 2 } }, ...whole.lines.slice(1)], "bad_line"],
-    "a line it doesn't know": [whole.lines.toSpliced(1, 0, { recipe: { id: id() } }), "bad_line"],
+    "a line it doesn't know": [whole.lines.toSpliced(1, 0, { calendar: { id: id() } }), "bad_line"],
     "a field it doesn't know": [more("task", undefined, { color: "red" }), "bad_line"],
     "a chore that waits for a parent": [more("day", paidDay, { finishes: [{ ...whole.lines.find(is("day", paidDay)).day.finishes[0], approved: null, decided: null }] }), "bad_line"],
     "a reward that waits for a parent": [more("redemption", undefined, { fulfilled: null }), "bad_line"],
@@ -181,6 +218,10 @@ test("what doesn't add up leaves nothing", async () => {
     "a sibling's day": [more("day", paidDay, { child: wren }), "loose_end"],
     "a yes with an ID of its own": [more("day", paidDay, { finishes: [{ ...whole.lines.find(is("day", paidDay)).day.finishes[0], id: id() }] }), "loose_end"],
     "a yes that wasn't paid": [changed(is("entry", ({ id }) => id === whole.paid)), "loose_end"],
+    "an event that wasn't paid": [changed(is("entry", (entry) => entry.for.learningAward !== undefined)), "loose_end"],
+    "an event worth more than was paid": [more("learningAward", undefined, { points: 6 }), "loose_end"],
+    "an event paid twice": [changed(is("learningAward"), (line) => [line, { learningAward: { ...line.learningAward, id: id(), event: line.learningAward.event.toLowerCase() } }]), "bad_line"],
+    "two TVs with one number": [more("tv", undefined, { number: 2 }), "bad_line"],
     "a reward that wasn't paid for": [changed(is("entry", (entry) => entry.for.redemption === whole.bought)), "loose_end"],
   };
   for (const [what, [lines, code]] of Object.entries(wrong)) {
