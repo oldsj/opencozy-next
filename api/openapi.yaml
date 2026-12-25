@@ -3840,6 +3840,7 @@ paths:
         - name: expectedVersion
           in: query
           required: true
+          example: 1
           schema:
             type: integer
             minimum: 1
