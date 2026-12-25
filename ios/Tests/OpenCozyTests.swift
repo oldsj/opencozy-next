@@ -75,6 +75,13 @@ struct UnlockPolicyTests {
         #expect(UnlockPolicy.remaining(state, clock: clock) == nil)
     }
 
+    /// Too small a step to count as a change wins nothing either: the shorter remainder counts.
+    @Test func wallClockSetBackALittleWinsNothing() throws {
+        var clock = synced.advanced(by: 10 * 60)
+        clock.wall = clock.wall.addingTimeInterval(-59)
+        #expect(abs(try #require(UnlockPolicy.remaining(state, clock: clock)) - 20 * 60) < 0.001)
+    }
+
     @Test func wallClockSetForwardIsLocked() {
         var clock = synced.advanced(by: 60)
         clock.wall = clock.wall.addingTimeInterval(600)
@@ -213,7 +220,7 @@ struct DecodingTests {
     @Test func screenTime() throws {
         let json = """
         { "serverTime": "2026-11-07T10:00:00.000Z", "childId": "c1", "bankedSeconds": 1800,
-          "unlockedUntil": "2026-11-07T10:45:00.000Z", "allowanceSeconds": 300,
+          "unlockedUntil": "2026-11-07T10:45:00.000Z",
           "windows": [
             { "id": "w1", "startsAt": "2026-11-07T09:45:00.000Z", "endsAt": "2026-11-07T10:15:00.000Z" },
             { "id": "w2", "startsAt": "2026-11-07T10:15:00.000Z", "endsAt": "2026-11-07T10:45:00.000Z" } ],
@@ -230,21 +237,10 @@ struct DecodingTests {
 
     @Test func lockedChild() throws {
         let json = """
-        { "serverTime": "2026-11-07T10:00:00Z", "childId": "c1", "bankedSeconds": 0, "allowanceSeconds": 0, "windows": [] }
+        { "serverTime": "2026-11-07T10:00:00Z", "childId": "c1", "bankedSeconds": 0, "windows": [] }
         """
         let r = try decode(ScreenTime.self, json)
         #expect(r.unlockedUntil == nil)
-        #expect(r.lockAt == nil)
-    }
-
-    /// Design §3 rule 6: the device locks within the allowance, even with more window to come.
-    @Test func lockAtIsCappedByTheAllowance() throws {
-        let long = FixtureAPI.screenTime(unlockedMinutes: 45)
-        #expect(long.lockAt!.timeIntervalSince(long.serverTime) == 300)
-        #expect(long.isCapped)
-        let short = FixtureAPI.screenTime(unlockedMinutes: 2)
-        #expect(short.lockAt == short.unlockedUntil)
-        #expect(!short.isCapped)
     }
 }
 
@@ -320,32 +316,27 @@ struct RefreshQueueTests {
 struct DeviceRejectionTests {
     struct RejectingAPI: OpenCozyAPI {
         let status: Int
-        func device() async throws -> DeviceInfo { throw APIError.server(status: status, message: "Rejected") }
+        var code: String?
+        func device() async throws -> DeviceInfo { throw APIError.server(status: status, message: "Rejected", code: code) }
         func screenTime(childId: String) async throws -> (ScreenTime, receivedAt: Date) {
             try await FixtureAPI(unlockedMinutes: 20).screenTime(childId: childId)
         }
-        func webSession() async throws -> DeviceWebSession { throw APIError.server(status: status, message: "Rejected") }
+        func webSession() async throws -> DeviceWebSession { throw APIError.server(status: status, message: "Rejected", code: code) }
     }
 
-    @Test(arguments: [401, 403])
-    func rejectedSyncLocksImmediately(status: Int) async {
-        let model = AppModel(preview: RejectingAPI(status: status))
-        await model.refresh()
-        #expect(model.accessProblem != nil)
-        #expect(model.unlockedUntil == nil)
-    }
-
-    @Test(arguments: [401, 403])
-    func rejectedWebSessionLocksToo(status: Int) async {
-        let model = AppModel(preview: RejectingAPI(status: status), config: WebSessionTests.config())
+    /// A refused sync locks too: `LockTests`.
+    @Test(arguments: [(401, "unauthorized"), (403, "forbidden")])
+    func rejectedWebSessionLocks(status: Int, code: String) async {
+        let model = AppModel(preview: RejectingAPI(status: status, code: code), config: WebSessionTests.config())
         await #expect(throws: APIError.self) { try await model.webSessionURL() }
         #expect(model.accessProblem != nil)
         #expect(model.unlockedUntil == nil)
     }
 
-    @Test func otherErrorsDontLock() async {
-        let model = AppModel(preview: RejectingAPI(status: 409))
-        await model.refresh()
+    @Test(arguments: [401, 403, 409])
+    func someoneElsesErrorDoesNot(status: Int) async {
+        let model = AppModel(preview: RejectingAPI(status: status), config: WebSessionTests.config())
+        await #expect(throws: APIError.self) { try await model.webSessionURL() }
         #expect(model.accessProblem == nil)
     }
 }

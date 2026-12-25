@@ -2,8 +2,9 @@ import Foundation
 
 enum APIError: Error, Equatable, LocalizedError {
     /// The server answered with a status and an `{ "error": { "code", "message" } }`
-    /// body (`message` is safe to show).
-    case server(status: Int, message: String)
+    /// body (`message` is safe to show). `code` is nil when the answer isn't OpenCozy's: an error
+    /// page from Cloudflare, or a hotel's Wi-Fi sign-in page.
+    case server(status: Int, message: String, code: String? = nil)
     /// No usable response (offline, timeout, TLS, …). Safe to retry.
     case transport(String)
     case decoding(String)
@@ -11,7 +12,7 @@ enum APIError: Error, Equatable, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .server(let status, let message): "\(message) (\(status))"
+        case .server(let status, let message, _): "\(message) (\(status))"
         case .transport(let message): "Can't reach OpenCozy: \(message)"
         case .decoding(let message): "Unexpected response from OpenCozy: \(message)"
         case .notConfigured: "A parent needs to finish setup."
@@ -19,15 +20,22 @@ enum APIError: Error, Equatable, LocalizedError {
     }
 
     /// Whether a command with the same request ID should be retried later.
-    /// 5xx (including 503) and transport failures may not have been recorded.
+    /// 5xx (including 503), transport failures and answers that aren't OpenCozy's may not have
+    /// been recorded.
     var isRetryable: Bool {
         switch self {
         case .transport: true
-        case .server(let status, _): status >= 500
+        case .server(let status, _, let code): status >= 500 || code == nil
         case .decoding, .notConfigured: false
         }
     }
 
+    /// OpenCozy itself refuses this device: its own JSON error, with the code that belongs to the
+    /// status. Only this locks. Any other 401 or 403 says nothing about the device.
+    var isRefusal: Bool {
+        guard case .server(let status, _, let code) = self else { return false }
+        return (status == 401 && code == "unauthorized") || (status == 403 && code == "forbidden")
+    }
 }
 
 /// The calls the kid device makes natively. Everything else (Today, rewards,
@@ -41,6 +49,9 @@ protocol OpenCozyAPI: Sendable {
     func webSession() async throws -> DeviceWebSession
     /// Sends shield events recorded offline; returns the IDs the server holds.
     func screenTimeEvents(_ events: [ScreenTimeEventUpload]) async throws -> Set<String>
+    /// Tells the server that this device no longer stays open for `window`, which a parent ended,
+    /// or for any behind it.
+    func confirmLocked(window: String) async throws
     /// Asks a parent for more time (a request queued on the lock screen). `requestId` is the
     /// Idempotency-Key, so a resent ask is made once.
     func askForTime(childId: String, requestId: String) async throws -> TimeRequestStatus
@@ -51,6 +62,7 @@ protocol OpenCozyAPI: Sendable {
 extension OpenCozyAPI {
     func webSession() async throws -> DeviceWebSession { throw APIError.notConfigured }
     func screenTimeEvents(_ events: [ScreenTimeEventUpload]) async throws -> Set<String> { Set(events.map(\.id)) }
+    func confirmLocked(window: String) async throws { throw APIError.notConfigured }
     func askForTime(childId: String, requestId: String) async throws -> TimeRequestStatus { TimeRequestStatus(id: requestId, state: .pending) }
     func registerPushToken(_ request: PushTokenRequest) async throws {}
 }
@@ -89,6 +101,12 @@ struct HTTPOpenCozyAPI: OpenCozyAPI {
                                 as: ScreenTimeEventsResponse.self).recorded)
     }
 
+    func confirmLocked(window: String) async throws {
+        // The key is the window's, so sending it again is the same request, also after a restart.
+        _ = try await http.send("POST", "device/screen-time/locked", body: ScreenTimeLockedRequest(window: window),
+                                headers: ["Idempotency-Key": "locked:\(window)"])
+    }
+
     func askForTime(childId: String, requestId: String) async throws -> TimeRequestStatus {
         try await http.post("children/\(childId)/time-requests", body: EmptyRequest(),
                             headers: ["Idempotency-Key": requestId], as: TimeRequestStatus.self)
@@ -114,6 +132,9 @@ struct ScreenTimeEventUpload: Encodable, Equatable, Sendable {
 
 struct ScreenTimeEventsRequest: Encodable, Sendable { var events: [ScreenTimeEventUpload] }
 struct ScreenTimeEventsResponse: Decodable, Sendable { var recorded: [String] }
+
+/// `POST /api/device/screen-time/locked` → 204.
+struct ScreenTimeLockedRequest: Encodable, Sendable { var window: String }
 
 /// `{}`: for POSTs whose meaning is all in the signed headers.
 struct EmptyRequest: Encodable, Sendable {}
@@ -235,10 +256,10 @@ struct APITransport: Sendable {
             return try await perform(req).checked()
         case .device(let signer):
             let first = try await perform(signed(req, signer))
-            // A 401 may only mean our clock is off. If the server's Date header
+            // OpenCozy's 401 may only mean our clock is off. If the server's Date header
             // disagrees by more than 30 s, correct the offset and retry once with a
             // fresh nonce and timestamp.
-            if first.status == 401, let serverNow = first.serverDate,
+            if first.status == 401, first.error?.isRefusal == true, let serverNow = first.serverDate,
                abs(serverNow.timeIntervalSince(signer.clock.now(local: first.receivedAt))) > 30 {
                 signer.clock.observe(serverTime: serverNow, receivedAt: first.receivedAt)
                 return try await perform(signed(req, signer)).checked()
@@ -259,11 +280,15 @@ struct APITransport: Sendable {
         var receivedAt: Date
         var serverDate: Date?
 
+        /// Nil for a 2xx.
+        var error: APIError? {
+            guard !(200..<300).contains(status) else { return nil }
+            return .server(status: status, message: ErrorBody.message(in: data) ?? HTTPURLResponse.localizedString(forStatusCode: status),
+                           code: ErrorBody.code(in: data))
+        }
+
         func checked() throws -> (Data, Date) {
-            guard (200..<300).contains(status) else {
-                let message = ErrorBody.message(in: data) ?? HTTPURLResponse.localizedString(forStatusCode: status)
-                throw APIError.server(status: status, message: message)
-            }
+            if let error { throw error }
             return (data, receivedAt)
         }
     }
@@ -302,6 +327,11 @@ struct APITransport: Sendable {
         static func message(in data: Data) -> String? {
             if let body = try? JSONDecoder().decode(Current.self, from: data) { return body.error.message }
             return (try? JSONDecoder().decode(Previous.self, from: data))?.error
+        }
+
+        /// Nil when the body isn't this server's error.
+        static func code(in data: Data) -> String? {
+            (try? JSONDecoder().decode(Current.self, from: data))?.error.code
         }
     }
 }

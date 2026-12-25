@@ -18,18 +18,14 @@ struct FixtureAPI: OpenCozyAPI {
         (Self.screenTime(unlockedMinutes: unlockedMinutes), Date())
     }
 
-    /// The child's iPad time now: a window ending in `unlockedMinutes` (the allowance as the
-    /// server caps it), or locked.
-    static func screenTime(unlockedMinutes: Int?, now: Date = Date(), allowance: Int = 300) -> ScreenTime {
+    /// The child's iPad time now: a window ending in `unlockedMinutes`, or locked.
+    static func screenTime(unlockedMinutes: Int?, now: Date = Date()) -> ScreenTime {
         let windows = unlockedMinutes.map { minutes in
             [ScreenTimeWindow(id: "00000000-0000-4000-8000-0000000000d1",
                               startsAt: now.addingTimeInterval(Double(minutes * 60 - 15 * 60)),
                               endsAt: now.addingTimeInterval(Double(minutes * 60)))]
         } ?? []
-        let until = windows.last?.endsAt
-        return ScreenTime(serverTime: now, childId: childId, bankedSeconds: 0, unlockedUntil: until,
-                          allowanceSeconds: until.map { min(Int($0.timeIntervalSince(now)), allowance) } ?? 0,
-                          windows: windows)
+        return ScreenTime(serverTime: now, childId: childId, bankedSeconds: 0, unlockedUntil: windows.last?.endsAt, windows: windows)
     }
 
     func webSession() async throws -> DeviceWebSession {
