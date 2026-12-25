@@ -93,6 +93,22 @@ delete what they have saved), and a command sent again later, also with a child'
   read again, such as a calendar link, is stored as `change.seal("calendar")?.close_text(&row_id, &link)?` gives it.
 - Put anything behind the feature `local` that a real household could need, or reach it from a request.
 
+## What Access has to be set to
+
+Signing in relies on these settings in Cloudflare Access, and the Worker can't see whether they are right:
+
+- **An application for one path**, `/signin` on the app's own host. Its audience tag is `ACCESS_AUDIENCE`, the team's name
+  `ACCESS_TEAM` (`wrangler.jsonc`).
+- **Session duration: the shortest, "immediate timeout".** With a longer one Access sends the token it made before. The
+  Worker takes only one that is at most two minutes old and that it hasn't seen, so signing in a second time fails, and
+  with it everything that asks for a fresh sign-in.
+- **A second check at every login** (Face ID, a fingerprint or a security key), and the shortest global session. Without
+  it Access may make a new token without asking anybody, and then a fresh sign-in shows only that the browser is the same.
+- **Exact addresses** in the policy, one per parent. Never everybody with a Google account.
+
+Try them after each change: sign in, sign in again within two minutes, and again after five. Each time it has to work and
+to ask for the second check. This comes from Cloudflare's documentation and hasn't been tried on a real account yet.
+
 ## The operator
 
 Whoever runs the installation makes families, starts them, and brings back backups. No request from outside leads to any

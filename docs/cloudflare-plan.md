@@ -95,7 +95,7 @@ This changes three things in the rewrite:
 
 **When the house and the server lose each other,** each side alerts the parents by itself, since either one can be the
 one that is down. Paid TV time doesn't start until they are back in touch. The Go server doesn't
-have this rule and `crates/rules` follows Go, so step 6 adds it.
+have this rule; `crates/rules` does.
 
 ## 3. Design
 
