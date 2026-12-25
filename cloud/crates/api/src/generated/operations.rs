@@ -54,6 +54,7 @@ pub enum Operation {
     RegisterDevicePush,
     UnregisterDevicePush,
     RecordScreenTimeEvents,
+    ConfirmScreenTimeLocked,
     GetDeviceWebSession,
     CreateDeviceWebSession,
     ListDevices,
@@ -136,7 +137,7 @@ pub enum Operation {
 }
 
 impl Operation {
-    pub const ALL: [Self; 123] = [
+    pub const ALL: [Self; 124] = [
         Self::Logout,
         Self::GetMe,
         Self::GetCalendar,
@@ -181,6 +182,7 @@ impl Operation {
         Self::RegisterDevicePush,
         Self::UnregisterDevicePush,
         Self::RecordScreenTimeEvents,
+        Self::ConfirmScreenTimeLocked,
         Self::GetDeviceWebSession,
         Self::CreateDeviceWebSession,
         Self::ListDevices,
@@ -855,6 +857,19 @@ impl Operation {
                 command: true,
                 recorded: true,
                 body_limit: 8192,
+            },
+            Self::ConfirmScreenTimeLocked => &Rule {
+                id: "confirmScreenTimeLocked",
+                method: "POST",
+                path: "/device/screen-time/locked",
+                actors: &[Kind::Device],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
+                body_limit: 128,
             },
             Self::GetDeviceWebSession => &Rule {
                 id: "getDeviceWebSession",
@@ -2318,6 +2333,9 @@ pub enum ScreentimeChange {
     RecordScreenTimeEvents {
         body: RecordScreenTimeEventsBody,
     },
+    ConfirmScreenTimeLocked {
+        body: ConfirmScreenTimeLockedBody,
+    },
     SetWebFilter {
         body: WebFilterEdit,
     },
@@ -2577,6 +2595,11 @@ pub fn read(
         }
         Operation::RecordScreenTimeEvents => {
             Request::ScreentimeChange(ScreentimeChange::RecordScreenTimeEvents {
+                body: from_body(body)?,
+            })
+        }
+        Operation::ConfirmScreenTimeLocked => {
+            Request::ScreentimeChange(ScreentimeChange::ConfirmScreenTimeLocked {
                 body: from_body(body)?,
             })
         }
