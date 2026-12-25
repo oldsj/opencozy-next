@@ -37,7 +37,8 @@ use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use work::{Change, Effects, Look};
 use worker::{
-    DurableObject, Env, Request, Response, Result as WorkerResult, State, Storage, durable_object,
+    DurableObject, Env, Error, Request, Response, Result as WorkerResult, State, Storage,
+    WebSocket, WebSocketIncomingMessage, durable_object,
 };
 
 /// Every part that has tables. One line per area, by name: so two branches rarely touch the same place.
@@ -64,6 +65,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
         Wanted::DisplaysRead(wanted) => displays::read(look, caller, wanted),
         Wanted::HouseholdRead(wanted) => people::read_household(look, caller, wanted),
         Wanted::InboxRead(wanted) => inbox::read(look, caller, wanted),
+        Wanted::LiveRead(_) => refuse(426, "upgrade_required", "Open this as a WebSocket."),
         Wanted::PhonesRead(wanted) => sessions::read(look, caller, wanted),
         Wanted::PointsRead(wanted) => points::read(look, caller, wanted),
         Wanted::TodayRead(wanted) => today::read(look, caller, wanted),
@@ -130,8 +132,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::LinkLearner,
     Operation::UnlinkLearner,
     Operation::AwardLearning,
-    // live
-    Operation::OpenLive,
     // mcp
     Operation::CallMcp,
     // meals
@@ -206,6 +206,8 @@ pub const NOT_READY: &[Operation] = &[
 pub enum Call {
     /// A request for `/api`: `Answer`.
     Ask(Asked),
+    /// The same for `openLive`, opened as a WebSocket: the socket, or why not as `Answer`.
+    Listen(Asked),
     /// Somebody came through `/signin`: their session or code, or nothing if no parent here has this address.
     Enter {
         address: String,
@@ -251,6 +253,7 @@ pub struct Household {
 impl DurableObject for Household {
     fn new(state: State, env: Env) -> Self {
         let store = Store::open(&state, AREAS);
+        live::answer_pings(&state);
         Self {
             state,
             env,
@@ -266,6 +269,10 @@ impl DurableObject for Household {
         };
         match call {
             Call::Ask(asked) => objects::answer(Ok(self.ask(asked).await)),
+            Call::Listen(asked) => match self.listen(&asked).await {
+                Ok(socket) => Ok(socket),
+                Err(fault) => objects::answer(Ok(Answer::from(fault))),
+            },
             Call::Enter { address, gives } => objects::answer(
                 self.once(|change| sessions::enter(change, &address, gives))
                     .await,
@@ -298,6 +305,30 @@ impl DurableObject for Household {
         let done = jobs::run_due(self).await;
         done.map_err(|_| "the jobs didn't run".into())
             .and_then(|()| Response::empty())
+    }
+
+    /// Whoever listens has nothing to say but `ping`, which doesn't get here.
+    async fn websocket_message(
+        &self,
+        socket: WebSocket,
+        _: WebSocketIncomingMessage,
+    ) -> WorkerResult<()> {
+        live::hang_up(&socket);
+        Ok(())
+    }
+
+    async fn websocket_close(
+        &self,
+        _: WebSocket,
+        _: usize,
+        _: String,
+        _: bool,
+    ) -> WorkerResult<()> {
+        Ok(()) // the runtime has answered it
+    }
+
+    async fn websocket_error(&self, _: WebSocket, _: Error) -> WorkerResult<()> {
+        Ok(())
     }
 }
 
@@ -349,7 +380,10 @@ impl Household {
     /// about new and closed doors.
     async fn settle(&self) {
         let effects = self.effects.take();
-        live::tell(&self.state, &effects.told);
+        live::end(&self.state, &effects.ended);
+        if let Ok(at) = self.at() {
+            live::tell(&self.state, &effects.told, at);
+        }
         if effects.jobs {
             let _ = jobs::set_alarm(self).await; // it has logged why. The next change sets it
         }
@@ -381,15 +415,32 @@ impl Household {
         answer.unwrap_or_else(Answer::from)
     }
 
-    fn decide(&self, asked: &Asked) -> Result<Answer, Fault> {
+    async fn listen(&self, asked: &Asked) -> Result<Response, Fault> {
+        if !credentials::signature_fits(&self.store, asked, self.at()?).await? {
+            return Err(sign_in_first());
+        }
+        // Nothing waits between the check and the open socket, or the credential could end unnoticed.
+        let now = self.now()?;
+        let (_, _, caller) = self.admit(asked, &now)?;
+        live::open(&self.state, &caller, now.at)
+    }
+
+    /// Who asks for what, if they may.
+    fn admit(&self, asked: &Asked, now: &Now) -> Result<(Operation, Parameters, Caller), Fault> {
         let Found::Operation(operation, parameters) = api::find(&asked.method, &asked.path) else {
             return Err(not_found());
         };
-        let rule = operation.rule();
+        let look = Look::new(&self.store, now);
+        let caller = credentials::find(&self.store, now, asked)?.ok_or_else(sign_in_first)?;
+        allowed(&look, operation.rule(), &parameters, &caller)?;
+        Ok((operation, parameters, caller))
+    }
+
+    fn decide(&self, asked: &Asked) -> Result<Answer, Fault> {
         let now = self.now()?;
+        let (operation, parameters, caller) = self.admit(asked, &now)?;
+        let rule = operation.rule();
         let look = Look::new(&self.store, &now);
-        let caller = credentials::find(&self.store, &now, asked)?.ok_or_else(sign_in_first)?;
-        allowed(&look, rule, &parameters, &caller)?;
         if NOT_READY.contains(&operation) {
             return not_ready();
         }

@@ -1293,10 +1293,12 @@ export interface paths {
          *     children, credentials, today (chores, routines, points and rewards), tv, calendar, meals, home (a home tile), views (a view, or which one a display
          *     shows, changed; every display gets it).
          *
-         *     A cookie-authenticated upgrade must carry an Origin equal to the app's own origin; the
-         *     library's own same-host check stays on as well. The credential is checked again every
-         *     60 seconds, and the socket closes when it is revoked or expires. A display receives only
-         *     topics its display scopes cover.
+         *     A cookie-authenticated upgrade must carry an Origin equal to the app's own origin. The socket
+         *     closes (1008) when its credential is removed, when it sends anything but `ping`, and when the same
+         *     credential opens more than 20. Once the credential has run out, the socket hears nothing more and
+         *     closes with the next change, or within a day. A display receives only topics about what its scopes
+         *     let it fetch: `household`, `children`, `today` and `views` with `today`, the others with the scope of
+         *     the same name, and never `credentials`.
          */
         get: operations["openLive"];
         put?: never;
