@@ -374,7 +374,8 @@ fn still_open(change: &Change, open: &[String], parents: &[Uuid]) -> Result<Vec<
         if open.contains(&door) {
             stay.push(door);
         } else {
-            credentials::remove(change, &[kind, Kind::DeviceWeb], &id.to_string())?;
+            let pages = [kind, Kind::DeviceWeb, Kind::Adult]; // and what it opened in a browser
+            credentials::remove(change, &pages, &id.to_string())?;
         }
     }
     let mut again = Vec::new();
@@ -391,6 +392,8 @@ fn still_open(change: &Change, open: &[String], parents: &[Uuid]) -> Result<Vec<
     if people::adults(change)?.is_empty() {
         return refuse(409, "no_parent", "No parent could come in.");
     }
+    // A code that waited that night may have been used since. One line per table that has any.
+    change.run("DELETE FROM code", json!({}))?;
     // The Directory counts anew, and what it hadn't heard on that night is long over.
     change.run("DELETE FROM door_change", json!({}))?;
     for door in again {

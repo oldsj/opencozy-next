@@ -45,17 +45,21 @@ async function until(what, done) {
 test("a family comes back as it was, in one place only, and without those who were removed since", async () => {
   const home = await world.family({ name: 'Maple "House" 🍁', adults: [["Olive", "olive@example.test"], ["Basil", "basil@example.test"]], children: ["Robin", "Wren"] });
   const [childId] = home.children;
-  const [adult, display, phone, lost] = await Promise.all(["adult", "display", "phone", "phone"].map((kind) => home.as(kind)));
+  const [adult, display, phone, lost, wall, key] = await Promise.all(["adult", "display", "phone", "phone", "display", "service"].map((kind) => home.as(kind)));
   const all = await home.as("display", { scopes: ["today", "chores:complete", "points:read"] });
   for (const area of areas) await area.make({ home, adult, display: all, childId });
   const chore = await adult.made("/chores", { childId, title: "Feed the cat", points: 7 });
-  const key = crypto.randomUUID();
-  const paid = await adult.post(`/today/chores/${chore.id}/complete`, {}, { key });
+  const command = crypto.randomUUID();
+  const paid = await adult.post(`/today/chores/${chore.id}/complete`, {}, { key: command });
   assert.equal(paid.status, 200);
   // More than one piece and more than one page of rows.
   await home.rows(`WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 5000)
     INSERT INTO task (id, kind, child, title, points, days, since, steps, created, archived)
     SELECT 'old-' || n, 'chore', '${childId}', 'Bücher ' || n || hex(randomblob(60)), 9007199254740993, 1, '2026-01-01', '[]', 1, 1 FROM n`);
+  const device = await home.as("device");
+  const page = await home.as("device-web", { device: device.id });
+  const [door] = await home.rows(`SELECT json_quote(door) AS json FROM credential WHERE id = '${device.id}'`);
+  await home.rows(`INSERT INTO code (door, adult, challenge, until) VALUES ('a code that waits', '${home.adults[0]}', '', 9999999999)`);
   const history = await adult.get(`/children/${childId}/history`);
 
   const { body: file } = await operator(home.store, "BackUp");
@@ -63,8 +67,9 @@ test("a family comes back as it was, in one place only, and without those who we
   assert.ok(before.task.length > 5000 && before.entry.length > 0 && before.command.length > 0);
   // What happens after it isn't in it, but whoever is out stays out.
   assert.equal((await adult.post("/chores", { childId, title: "Too late", points: 1 })).status, 201);
-  assert.equal((await adult.send("DELETE", `/phones/${lost.id}`)).status, 204);
+  for (const path of [`/phones/${lost.id}`, `/displays/${wall.id}`, `/credentials/${key.id}`]) assert.equal((await adult.send("DELETE", path)).status, 204);
   await home.removeAdult(home.adults[1]);
+  await world.object("DIRECTORY", "directory", { Doors: { household: home.household, doors: [{ number: 1_000_000, key: door, until: null, open: false }] } });
 
   const [old, store] = [home.store, crypto.randomUUID()];
   assert.equal((await operator(store, { Restore: file })).status, 200);
@@ -81,9 +86,11 @@ test("a family comes back as it was, in one place only, and without those who we
   // The Worker still remembers the old one, once.
   assert.deepEqual([(await adult.get("/children")).body.error?.code, (await adult.get("/children")).status], ["moved", 200]);
   assert.deepEqual((await adult.get(`/children/${childId}/history`)).body, history.body);
-  const again = await adult.post(`/today/chores/${chore.id}/complete`, {}, { key });
+  const again = await adult.post(`/today/chores/${chore.id}/complete`, {}, { key: command });
   assert.deepEqual([again.headers.get("Idempotent-Replayed"), again.text], ["true", paid.text]);
-  assert.deepEqual([(await phone.get("/children")).status, (await display.get("/household")).status, (await lost.get("/children")).status], [200, 403, 401]);
+  assert.deepEqual([(await phone.get("/children")).status, (await display.get("/household")).status], [200, 403]);
+  for (const out of [lost, wall, key, device, page]) assert.equal((await out.get("/children")).status, 401, out.kind);
+  assert.deepEqual((await tables(store)).code, []);
   const enters = async (email) => (await world.signIn(token(email))).headers.get("Location");
   assert.deepEqual([await enters("olive@example.test"), await enters("basil@example.test")], ["/", "/login?error=no_adult"]);
   assert.equal((await operator(store, over)).status, 204, "asked twice");

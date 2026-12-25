@@ -107,8 +107,10 @@ for six hours, the parents are told.
   and `TakeOver` at that one is the way back, also when step 3 stopped halfway.
 - Before an object does its jobs, it asks the Directory whether the family is still there, and stops if not. So one that
   was lost and wakes up later doesn't back up its old copy, or send anything.
-- Whoever was removed since the backup stays out, and whoever came since has to sign in or pair again. A parent whose
-  address was changed since is out too, unless their ID is in `parents`. It refuses to leave a family without a parent.
+- Codes that open something once don't come back. If your area has any, add a line in `still_open`.
+- Whoever was removed since the backup stays out: a parent, a phone, a wall, a child's device, a key. Whoever came since
+  has to sign in or pair again. A parent whose address was changed since is out too, unless their ID is in `parents`. It
+  refuses to leave a family without a parent.
 - The bucket gets a rule, once, so that nobody can delete a backup in its first 14 days:
   `wrangler r2 bucket lock add opencozy-backups two-weeks "" --retention-days 14`.
 - `SEAL_KEY` isn't in the backups. Without it they are worth nothing, so it has to be kept somewhere else too.
