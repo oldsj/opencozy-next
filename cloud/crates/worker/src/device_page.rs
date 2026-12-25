@@ -40,7 +40,7 @@ async fn let_in(request: &Request, env: &Env) -> Result<Option<String>, Fault> {
         return Ok(None);
     }
     let door = door::of_link(&token);
-    let Some(leads) = front::leads(env, door.clone()).await? else {
+    let Some(leads) = front::leads(request, env, door.clone()).await? else {
         return Ok(None);
     };
     objects::household(env, &leads.store, &household::Call::OpenPage(door)).await
