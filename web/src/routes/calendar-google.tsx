@@ -1,9 +1,9 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { Button, ConfirmDialog, List, ListRow, Notice, profileColors, Section, Sheet, Tag } from '@app/design';
 
-import { $api, errorMessage, idempotencyKey, useAttempts } from '../api/client';
+import { $api, errorMessage, idempotencyKey, meQuery, useAttempts } from '../api/client';
 import type { components } from '../api/schema.gen';
 
 type GoogleConnection = components['schemas']['GoogleConnection'];
@@ -38,13 +38,15 @@ export function useConnectGoogle() {
 const refreshKeys = [['get', '/calendars'], ['get', '/calendar'], ['get', '/calendar/google/connections']];
 
 /**
- * The household's Google accounts: choose each one's calendars, sign in again, or disconnect.
+ * The household's Google accounts: choose each one's calendars (only whoever connected it), sign in
+ * again, or disconnect.
  * `choose` opens the picker for one account (after coming back from Google, the new one).
  */
 export function GoogleAccounts({ choose, onChoose, usedColors }: { choose: string | null; onChoose: (id: string | null) => void; usedColors: Color[] }) {
   const queryClient = useQueryClient();
   const refresh = () => Promise.all(refreshKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
   const accounts = $api.useQuery('get', '/calendar/google/connections');
+  const me = useQuery(meQuery).data?.adult.id;
   const connect = useConnectGoogle();
   const disconnect = $api.useMutation('delete', '/calendar/google/connections/{connectionId}', { onSuccess: refresh });
   const [leaving, setLeaving] = useState<GoogleConnection | null>(null);
@@ -66,7 +68,7 @@ export function GoogleAccounts({ choose, onChoose, usedColors }: { choose: strin
                 meta={
                   a.needsReconnect
                     ? 'Google stopped accepting this sign-in. Its calendars keep their events until you sign in again.'
-                    : `${String(a.calendars)} ${a.calendars === 1 ? 'calendar' : 'calendars'} followed`
+                    : `${String(a.calendars)} ${a.calendars === 1 ? 'calendar' : 'calendars'} followed${a.madeBy.id === me ? '' : ` · connected by ${a.madeBy.name}, who chooses them`}`
                 }
                 trailing={
                   <>
@@ -74,11 +76,11 @@ export function GoogleAccounts({ choose, onChoose, usedColors }: { choose: strin
                       <Button variant="primary" aria-label={`Sign in again: ${a.email}`} disabled={connect.pending} onClick={connect.start}>
                         Sign in again
                       </Button>
-                    ) : (
+                    ) : a.madeBy.id === me ? (
                       <Button aria-label={`Choose calendars from ${a.email}`} onClick={() => { onChoose(a.id); }}>
                         Choose calendars
                       </Button>
-                    )}
+                    ) : null}
                     <Button variant="quiet" aria-label={`Disconnect ${a.email}`} onClick={() => { disconnect.reset(); setLeaving(a); }}>
                       Disconnect…
                     </Button>

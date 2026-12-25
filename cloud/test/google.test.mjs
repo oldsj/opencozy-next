@@ -1,5 +1,6 @@
 // Google accounts: only the browser that went to Google can come back, once and soon. The token that stays
-// here is never seen again, private events have no title, and it is over when a parent or Google says so.
+// here is never seen again, only the parent who connected an account sees what is in it, and it is over when a
+// parent or Google says so.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, test } from "node:test";
@@ -36,8 +37,8 @@ async function family() {
   const adult = await home.as("adult");
   const accounts = async () => (await adult.get("/calendar/google/connections")).body.connections;
   const followed = async () => (await adult.get("/calendars")).body.calendars;
-  const follow = (connection, googleId) =>
-    adult.post(`/calendar/google/connections/${connection}/calendars`, { googleId, name: "Olive", color: "sky", showOnDisplay: true });
+  const follow = (connection, googleId, who = adult) =>
+    who.post(`/calendar/google/connections/${connection}/calendars`, { googleId, name: "Olive", color: "sky", showOnDisplay: true });
   const disconnect = ({ id, version }) => adult.send("DELETE", `/calendar/google/connections/${id}?expectedVersion=${version}`);
   const jobs = (kind) => home.rows(`SELECT json_quote(key) AS json FROM job WHERE kind = '${kind}'`);
   return Object.assign(home, { adult, email: `google${n}@example.test`, accounts, followed, follow, disconnect, jobs });
@@ -73,7 +74,7 @@ test("only the browser that went to Google comes back, once and within ten minut
   assert.equal((await home.accounts()).length, 1);
 });
 
-test("a calendar shows its times, without what is private, and nobody ever sees the token", async () => {
+test("a calendar shows its times, without what is private or not agreed to, and nobody ever sees the token", async () => {
   const home = await family();
   const { adult, email } = home;
   const at = (days, time) => ({ dateTime: `${day(days)}T${time}Z` });
@@ -83,6 +84,7 @@ test("a calendar shows its times, without what is private, and nobody ever sees 
     { id: "lesson_2", recurringEventId: "lesson", originalStartTime: at(2, "20:00:00"), summary: "Piano", start: at(2, "20:00:00"), end: at(2, "21:00:00") },
     { id: "doctor", summary: "The secret doctor", visibility: "private", start: at(3, "15:00:00"), end: at(3, "16:00:00") },
     { id: "trip", summary: "A trip", status: "tentative", start: { date: day(4) }, end: { date: day(6) } },
+    ...["accepted", "tentative", "needsAction", "declined"].map((responseStatus) => ({ id: responseStatus.toLowerCase(), summary: responseStatus, start: at(6, "15:00:00"), end: at(6, "16:00:00"), attendees: [{ email: "guest@example.test", responseStatus: "accepted" }, { email, self: true, responseStatus }] })),
     { id: "gone", summary: "Canceled", status: "cancelled", start: at(4, "15:00:00"), end: at(4, "16:00:00") },
     { id: "odd", summary: "Without a time" },
   ]);
@@ -103,6 +105,8 @@ test("a calendar shows its times, without what is private, and nobody ever sees 
     ["Piano", false, "confirmed"],
     [undefined, false, "confirmed"],
     ["A trip", true, "tentative"],
+    ["accepted", false, "confirmed"],
+    ["tentative", false, "confirmed"],
   ]);
   assert.equal(events[0].seriesId, events[1].seriesId);
   assert.deepEqual([events[3].start, events[3].end], [day(4), day(6)]);
@@ -178,6 +182,21 @@ test("a parent who disconnects takes the permission back, also when Google hears
   assert.equal(outcome(await connect(adult, `3.${email}`)).google, "connected", "one that is already there");
 });
 
+test("only the parent who connected an account sees its calendars, and the other one what was picked", async () => {
+  const home = await family();
+  const { adult, email } = home;
+  const ash = await home.as("adult", { adult: home.adults[1] });
+  const { connection } = outcome(await connect(ash, email));
+  assert.equal((await home.follow(connection, "maple@group.calendar.example.test", ash)).status, 201);
+  for (const refused of [await adult.get(`/calendar/google/connections/${connection}/calendars`), await home.follow(connection, email)]) {
+    assert.deepEqual([refused.status, code(refused)], [403, "not_yours"]);
+  }
+  const [{ id, version, name, color }] = await home.followed();
+  const hidden = await adult.send("PATCH", `/calendars/${id}`, { name, color, showOnDisplay: false, expectedVersion: version });
+  assert.equal(hidden.status, 200, hidden.text);
+  assert.equal((await adult.send("DELETE", `/calendars/${id}?expectedVersion=${hidden.body.version}`)).status, 204);
+});
+
 test("a parent who is removed takes along what they connected, unless another parent has taken it over", async () => {
   const home = await family();
   const { adult, email } = home;
@@ -186,7 +205,7 @@ test("a parent who is removed takes along what they connected, unless another pa
   const taken = `taken.${email}`;
   for (const one of [email, taken]) {
     const { connection } = outcome(await connect(ash, one));
-    assert.equal((await home.follow(connection, one)).status, 201);
+    assert.equal((await home.follow(connection, one, ash)).status, 201);
   }
   assert.equal(outcome(await connect(adult, taken)).google, "connected");
   assert.equal((await adult.send("DELETE", `/adults/${ashId}`)).status, 204);
