@@ -221,7 +221,7 @@ actor FakeParentServer {
 
     private func decide(_ id: String, _ state: Decision.State) throws -> Decision {
         guard approvals.contains(where: { $0.id == id }) else {
-            throw APIError.server(status: 409, message: "Someone already decided this one.")
+            throw APIError.server(status: 409, message: "Someone already decided this one.", code: "already_decided")
         }
         approvals.removeAll { $0.id == id }
         return Decision(id: id, state: state)

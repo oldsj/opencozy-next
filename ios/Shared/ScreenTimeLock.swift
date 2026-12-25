@@ -225,6 +225,10 @@ public struct ScreenTimeLock {
         // or a selection format change after an OS update.)
         guard let selection, !selection.isEmpty else { return .noSelection }
 
+        // The schedules that bring the shield back follow the wall clock. Turned back while nothing
+        // of ours runs, they would come late, so the clock can't be set by hand.
+        if settings.dateAndTime.requireAutomaticDateAndTime != true { settings.dateAndTime.requireAutomaticDateAndTime = true }
+
         let state = store.unlockState
         let decision = LockDecision.decide(state: state, bonus: store.oneMoreMinute, clock: clock, context: context,
                                            armedAtMonotonic: store.armedAtMonotonic)

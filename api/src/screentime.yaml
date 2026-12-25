@@ -4,6 +4,10 @@
 # the child's devices read the windows. A child's own spending is limited by their allowed hours
 # (refused outside them, cut off at their end); an adult's is not. Times are server time; the
 # household's zone decides allowed hours. TV time is the TV gate's (slice 9).
+#
+# A device stays open until the time it was last told, also without a connection. So time that a
+# parent ends early is only "ending" until the device says that it is no longer open for it
+# (`confirmScreenTimeLocked`), and only then does any of it go back to the bank.
 
 screenTime:
   get:
@@ -12,8 +16,9 @@ screenTime:
     description: >
       The banked time, the windows running or queued, where the child stands against their
       allowed hours, and their latest "Ask for more time" (while it waits, and for an hour after
-      the answer). A device stays unlocked at most `allowanceSeconds` (≤ 300) past `serverTime`
-      without asking again, so it locks when it loses the server.
+      the answer). A device stays unlocked until `unlockedUntil`, also when it loses the server.
+      With `ending`, it applies the earlier `unlockedUntil` first (absent: locks at once), and then
+      says so (`confirmScreenTimeLocked`).
     tags: [screentime]
     x-actors: [adult, phone, device, device-web, service, assistant]
     x-scopes: ['screentime:read']
@@ -145,9 +150,11 @@ end:
     operationId: endScreenTime
     summary: End a child's iPad time early, or cancel what is queued
     description: >
-      `now` locks the iPad now and cancels everything queued; `queued` lets the running window
-      finish and cancels only what is queued after it. The unused time is forfeited, unless
-      `refund` puts it back in the child's bank. 409 `nothing_to_end`.
+      `now` ends everything, so the iPad locks as soon as it hears; `queued` lets the running
+      window finish and ends only what is queued after it. The time is `ending` until the iPad
+      confirms. What is left then is forfeited, unless `refund` puts it back in the child's bank.
+      If the iPad never confirms, the windows run to their planned end and nothing comes back.
+      Until then no new time starts (409 `waiting_for_ipad`). 409 `nothing_to_end`.
     tags: [screentime]
     x-actors: [adult, phone, assistant]
     x-scopes: [screentime:grant]
@@ -354,6 +361,48 @@ events:
                   type: array
                   items:
                     $ref: common.yaml#/schemas/Id
+      '400':
+        $ref: common.yaml#/responses/BadRequest
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '413':
+        $ref: common.yaml#/responses/TooLarge
+      default:
+        $ref: common.yaml#/responses/Error
+locked:
+  post:
+    operationId: confirmScreenTimeLocked
+    summary: Say that this device is no longer open for time a parent ended
+    description: >
+      Sent once the device has stored and applied the earlier `unlockedUntil` that came with
+      `ending`, never before: the time could be used twice. It covers `window` and every ending
+      window behind it, which end when this arrives, by the server's clock. About a window that is
+      over, unknown or not ending it changes nothing, not even for those behind it. So 204 means
+      heard, not banked: the device reads its screen time again and confirms the next `ending`, if
+      there is one. It repeats a request until it is answered, with the same Idempotency-Key.
+    tags: [screentime]
+    x-actors: [device]
+    x-command: true
+    x-body-limit: 128
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [window]
+            properties:
+              window:
+                $ref: common.yaml#/schemas/Id
+          example: { window: 0195f2d4-0000-7000-8000-0000000000f1 }
+    responses:
+      '204':
+        description: Heard
       '400':
         $ref: common.yaml#/responses/BadRequest
       '401':
@@ -587,7 +636,7 @@ schemas:
       endsAt:
         type: string
         format: date-time
-        description: Its effective end, if a parent ended it early
+        description: Its effective end, if a parent ended it early; the planned end while it is `ending`
   TimeRequest:
     type: object
     required: [id, state, askedAt]
@@ -614,7 +663,7 @@ schemas:
     enum: ['30min', '1h', all_day, 'no']
   ScreenTime:
     type: object
-    required: [serverTime, childId, bankedSeconds, allowanceSeconds, windows, credits, webFilter]
+    required: [serverTime, childId, bankedSeconds, windows, credits, webFilter]
     properties:
       serverTime:
         type: string
@@ -627,12 +676,9 @@ schemas:
       unlockedUntil:
         type: string
         format: date-time
-        description: The end of the run of windows covering now; absent while locked
-      allowanceSeconds:
-        type: integer
-        minimum: 0
-        maximum: 300
-        description: How long a device may stay unlocked from serverTime without asking again
+        description: When the device locks, the end of the run of windows covering now without those that are `ending`; absent while locked
+      ending:
+        $ref: '#/schemas/Ending'
       windows:
         type: array
         description: Running and queued windows, in order
@@ -651,6 +697,22 @@ schemas:
           $ref: '#/schemas/Credit'
       webFilter:
         $ref: '#/schemas/WebFilter'
+  Ending:
+    type: object
+    description: Time a parent ended early, until the child's device says that it is no longer open for it
+    required: [window, until, refundSeconds]
+    properties:
+      window:
+        $ref: common.yaml#/schemas/Id
+        description: The first window that is ending; every window behind it is too
+      until:
+        type: string
+        format: date-time
+        description: When it all runs out by itself, with nothing put back
+      refundSeconds:
+        type: integer
+        minimum: 0
+        description: What would go back to the bank if the device confirmed now
   Credit:
     type: object
     description: Banked time with some left
@@ -719,6 +781,7 @@ schemas:
         type: integer
       refundedSeconds:
         type: integer
+        description: As if the iPad confirmed now; banked once it does, less what runs until then
       forfeitedSeconds:
         type: integer
       endedAt:

@@ -824,7 +824,7 @@ export interface paths {
         };
         /**
          * A child's iPad time now
-         * @description The banked time, the windows running or queued, where the child stands against their allowed hours, and their latest "Ask for more time" (while it waits, and for an hour after the answer). A device stays unlocked at most `allowanceSeconds` (≤ 300) past `serverTime` without asking again, so it locks when it loses the server.
+         * @description The banked time, the windows running or queued, where the child stands against their allowed hours, and their latest "Ask for more time" (while it waits, and for an hour after the answer). A device stays unlocked until `unlockedUntil`, also when it loses the server. With `ending`, it applies the earlier `unlockedUntil` first (absent: locks at once), and then says so (`confirmScreenTimeLocked`).
          */
         get: operations["getScreenTime"];
         put?: never;
@@ -886,7 +886,7 @@ export interface paths {
         put?: never;
         /**
          * End a child's iPad time early, or cancel what is queued
-         * @description `now` locks the iPad now and cancels everything queued; `queued` lets the running window finish and cancels only what is queued after it. The unused time is forfeited, unless `refund` puts it back in the child's bank. 409 `nothing_to_end`.
+         * @description `now` ends everything, so the iPad locks as soon as it hears; `queued` lets the running window finish and ends only what is queued after it. The time is `ending` until the iPad confirms. What is left then is forfeited, unless `refund` puts it back in the child's bank. If the iPad never confirms, the windows run to their planned end and nothing comes back. Until then no new time starts (409 `waiting_for_ipad`). 409 `nothing_to_end`.
          */
         post: operations["endScreenTime"];
         delete?: never;
@@ -969,6 +969,26 @@ export interface paths {
          * @description "One more minute", recorded by the app while it may have been offline and sent later, for this device's child. Each event is recorded once, `secondsAgo` before the server gets it (at most 7 days). `recorded` lists every accepted ID, including ones recorded before, so the app can drop them.
          */
         post: operations["recordScreenTimeEvents"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/device/screen-time/locked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say that this device is no longer open for time a parent ended
+         * @description Sent once the device has stored and applied the earlier `unlockedUntil` that came with `ending`, never before: the time could be used twice. It covers `window` and every ending window behind it, which end when this arrives, by the server's clock. About a window that is over, unknown or not ending it changes nothing, not even for those behind it. So 204 means heard, not banked: the device reads its screen time again and confirms the next `ending`, if there is one. It repeats a request until it is answered, with the same Idempotency-Key.
+         */
+        post: operations["confirmScreenTimeLocked"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2435,13 +2455,25 @@ export interface components {
              */
             grantedUntil?: string;
         };
+        /** @description Time a parent ended early, until the child's device says that it is no longer open for it */
+        Ending: {
+            /** @description The first window that is ending; every window behind it is too */
+            window: components["schemas"]["Id"];
+            /**
+             * Format: date-time
+             * @description When it all runs out by itself, with nothing put back
+             */
+            until: string;
+            /** @description What would go back to the bank if the device confirmed now */
+            refundSeconds: number;
+        };
         Window: {
             id: components["schemas"]["Id"];
             /** Format: date-time */
             startsAt: string;
             /**
              * Format: date-time
-             * @description Its effective end, if a parent ended it early
+             * @description Its effective end, if a parent ended it early; the planned end while it is `ending`
              */
             endsAt: string;
         };
@@ -2495,11 +2527,10 @@ export interface components {
             bankedSeconds: number;
             /**
              * Format: date-time
-             * @description The end of the run of windows covering now; absent while locked
+             * @description When the device locks, the end of the run of windows covering now without those that are `ending`; absent while locked
              */
             unlockedUntil?: string;
-            /** @description How long a device may stay unlocked from serverTime without asking again */
-            allowanceSeconds: number;
+            ending?: components["schemas"]["Ending"];
             /** @description Running and queued windows, in order */
             windows: components["schemas"]["Window"][];
             allowedHours?: components["schemas"]["AllowedHours"];
@@ -2575,6 +2606,7 @@ export interface components {
             /** @description Windows ended or cancelled */
             windows: number;
             cutSeconds: number;
+            /** @description As if the iPad confirmed now; banked once it does, less what runs until then */
             refundedSeconds: number;
             forfeitedSeconds: number;
             /** Format: date-time */
@@ -5482,6 +5514,46 @@ export interface operations {
                         recorded: components["schemas"]["Id"][];
                     };
                 };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            default: components["responses"]["Error"];
+        };
+    };
+    confirmScreenTimeLocked: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "window": "0195f2d4-0000-7000-8000-0000000000f1"
+                 *     }
+                 */
+                "application/json": {
+                    window: components["schemas"]["Id"];
+                };
+            };
+        };
+        responses: {
+            /** @description Heard */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];

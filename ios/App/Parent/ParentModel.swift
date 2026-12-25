@@ -370,7 +370,7 @@ final class ParentModel {
             } catch {
                 handle(error)
                 // 404/409: someone else acted or it was withdrawn; show the truth.
-                if case APIError.server(let status, _) = error, status == 404 || status == 409 {
+                if case APIError.server(let status, _, _) = error, status == 404 || status == 409 {
                     removeLocally(id)
                     let explanation = errorMessage
                     await refresh()
@@ -467,7 +467,7 @@ final class ParentModel {
             registeredPushToken = pushToken
         } catch {
             // Not fatal: the inbox still works by pull to refresh. Retried at next launch.
-            if case APIError.server(401, _) = error { handle(error) }
+            if case APIError.server(401, _, _) = error { handle(error) }
         }
     }
 
@@ -479,21 +479,21 @@ final class ParentModel {
         case APIError.transport:
             isUnreachable = true
             errorMessage = Self.unreachableMessage
-        case APIError.server(410, _):
+        case APIError.server(410, _, _):
             // This server answers the previous server's parent paths `update_app`; parent
             // mode on the phone moves to this server in a later update (slices 10 and 11).
             errorMessage = Self.parentModeLater
-        case APIError.server(401, let message) where signingIn:
+        case APIError.server(401, let message, _) where signingIn:
             errorMessage = message
-        case APIError.server(401, _):
+        case APIError.server(401, _, _):
             // An adult revoked this phone (or its session ended). Make it stick: no
             // automatic re-mint from the web sign-in until a manual sign-in here.
             store.webHandoffOff = true
             clearSession()
             errorMessage = "This phone was signed out of notifications. Sign in here to turn them back on."
-        case APIError.server(403, _) where signingIn:
+        case APIError.server(403, _, _) where signingIn:
             errorMessage = "That account doesn't manage an OpenCozy household."
-        case APIError.server(let status, let message) where status < 500:
+        case APIError.server(let status, let message, _) where status < 500:
             errorMessage = message
         case APIError.server:
             errorMessage = "OpenCozy had a problem. Try again in a moment."

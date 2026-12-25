@@ -187,6 +187,8 @@ paths:
     $ref: screentime.yaml#/timeRequests
   /device/screen-time-events:
     $ref: screentime.yaml#/events
+  /device/screen-time/locked:
+    $ref: screentime.yaml#/locked
   /household/web-filter:
     $ref: screentime.yaml#/webFilter
   /games/allowances:

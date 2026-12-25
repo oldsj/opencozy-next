@@ -54,9 +54,9 @@ final class KidWebSession {
             state = .signedIn
         } catch APIError.transport {
             state = .unreachable
-        } catch APIError.server(404, _) {
+        } catch APIError.server(404, _, _) {
             state = .failed(Self.unsupportedMessage)
-        } catch APIError.server(let status, _) where status >= 500 {
+        } catch APIError.server(let status, _, _) where status >= 500 {
             state = .failed("OpenCozy had a problem. Try again in a moment.")
         } catch {
             state = .failed(error.localizedDescription)

@@ -35,7 +35,7 @@ struct WebFilterTests {
     }
 
     @Test func screenTimeResponseDecodesTheLists() throws {
-        let base = #""serverTime":"2026-11-14T12:00:00.000Z","childId":"c1","bankedSeconds":0,"allowanceSeconds":0,"windows":[]"#
+        let base = #""serverTime":"2026-11-14T12:00:00.000Z","childId":"c1","bankedSeconds":0,"windows":[]"#
         let json = "{\(base),\"webFilter\":{\"gamePortals\":[\"poki.example\"],\"games\":[\"kids-games.example\"]}}"
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in

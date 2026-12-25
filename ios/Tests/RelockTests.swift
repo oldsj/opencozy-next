@@ -162,7 +162,7 @@ struct ShieldEventUploadTests {
 
     @Test func dropsARequestAParentJustRefused() async {
         let recorder = Recorder()
-        let model = AppModel(preview: RecordingAPI(recorder: recorder, accept: true, askFailure: .server(status: 409, message: "A parent just said no.")))
+        let model = AppModel(preview: RecordingAPI(recorder: recorder, accept: true, askFailure: .server(status: 409, message: "A parent just said no.", code: "asked_too_soon")))
         model.lock.store.queuedTimeRequest = nil
         TimeRequestQueue.ask(store: model.lock.store)
         await model.refresh()
