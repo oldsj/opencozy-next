@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { after, test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
+import * as apple from "../local/outside/apple.mjs";
 import { here, start, token } from "../local/world.mjs";
 
 const world = await start();
@@ -198,13 +199,18 @@ test("every night there is one, old ones go, and parents hear when it stops work
   await until("the next", async () => (await files(home)).some((name) => name > first));
   await until("the end of the first", async () => !(await files(home)).includes(first));
 
+  const address = randomBytes(32).toString("hex");
+  const phone = await home.as("phone");
+  assert.equal((await phone.send("PUT", "/phone/session/push", { token: address, environment: "production" })).status, 200);
   // A column that JSON can't hold exactly.
   await home.rows("CREATE TABLE odd (value REAL) STRICT");
   await home.pass(86_400);
   await until("a try", async () => (await state())[0] === 1);
   assert.deepEqual(await state(), [1, 0], "it may still work tonight");
   await home.pass(6 * 3600);
-  await until("the parents", async () => (await state())[1] === 1);
+  const [heard] = await apple.to(address);
+  assert.equal(heard.payload.aps.alert.title, "Last night’s backup didn’t work");
+  assert.deepEqual(await state(), [1, 1]);
   await home.rows("DROP TABLE odd");
   await home.pass(3600);
   await until("it works again", async () => (await state())[0] === 0);
