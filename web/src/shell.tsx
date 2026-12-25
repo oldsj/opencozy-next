@@ -65,6 +65,7 @@ const groups: readonly { label: string; items: readonly Item[] }[] = [
       { href: '/displays', label: 'Displays', icon: MonitorSmartphone, also: [/^\/views$/] },
       { href: '/devices', label: 'Devices', icon: Smartphone },
       { href: '/connections', label: 'Connections', icon: Plug },
+      { href: '/parents', label: 'Parents', icon: UserRound },
       { href: '/household', label: 'Household', icon: Settings },
     ],
   },

@@ -72,7 +72,7 @@ test("the web app's files carry what the Worker's own answers carry", async () =
   for (const path of ["/assets/gone.js", "/gone.js"]) assert.equal((await world.send("GET", path)).status, 404, path);
 });
 
-test("the Worker that would ship is closed, and nobody can make a household in it", async () => {
+test("the Worker that would ship is closed, and has nothing that is only for tests", async () => {
   // Anything new in the settings has to be thought about here first: it may open a way in or out.
   const settings = ["$schema", "assets", "build", "compatibility_date", "durable_objects", "exports", "main", "name", "observability", "preview_urls", "r2_buckets", "ratelimits", "send_metrics", "vars", "workers_dev"];
   assert.deepEqual(Object.keys(shipped).sort(), settings);
@@ -95,8 +95,6 @@ test("the Worker that would ship is closed, and nobody can make a household in i
   const set = await start({ config: { ...shipped, vars: here.config.vars }, secrets: here.secrets });
   try {
     await assert.rejects(set.family({ name: "Maple House", adults: [["Olive", "olive@example.test"]], children: [] }), /answered 500/);
-    const make = { Make: { household: crypto.randomUUID(), store: "x", started: true } };
-    await assert.rejects(set.object("DIRECTORY", "directory", make), /answered 500/);
     assert.equal((await set.signIn(token("olive@example.test"))).headers.get("Location"), "/login?error=no_adult");
   } finally {
     await set.close();

@@ -1,7 +1,8 @@
 // Children's devices: a code lets one in, once, and whoever takes a device away takes its page away too.
 import assert from "node:assert/strict";
-import { generateKeyPairSync, sign } from "node:crypto";
+import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { after, test } from "node:test";
+import * as apple from "../local/outside/apple.mjs";
 import { caller, point, start } from "../local/world.mjs";
 import { address } from "../local/things/displays.mjs";
 
@@ -126,4 +127,29 @@ test("nobody can try many codes", async () => {
   const headers = { "CF-Connecting-IP": address() };
   const tries = await Promise.all(Array.from({ length: 100 }, () => pair({ code: "ZZZZ-ZZZZ" }, { headers })));
   assert.ok(tries.some(({ status }) => status === 429));
+});
+
+test("parents hear once that a device is silent, and again only after it was back", async () => {
+  const { home, adult, robin } = await family();
+  const [ipad, gone] = [await home.as("device"), await home.as("device")];
+  const phone = randomBytes(32).toString("hex");
+  await (await home.as("phone")).send("PUT", "/phone/session/push", { token: phone, environment: "production" });
+  await adult.send("DELETE", `/devices/${gone.id}`);
+  const DAY = 24 * 60 * 60;
+  /** Lets days go by, and gives what parents were told by then. */
+  const told = async (days) => {
+    await home.pass(days * DAY + 60);
+    const due = "SELECT json_quote(key) AS json FROM job WHERE kind = 'send_push' OR (kind = 'device_silent' AND due <= unixepoch() + (SELECT seconds FROM clock))";
+    for (const end = Date.now() + 10_000; (await home.rows(due)).length > 0; ) assert.ok(Date.now() < end, "the household still has to look");
+    return apple.sent.filter(({ to, replaces }) => to === phone && replaces.startsWith("device/")).map(({ replaces }) => replaces);
+  };
+
+  assert.deepEqual(await told(2), []);
+  await ipad.get("/device");
+  assert.deepEqual(await told(2), [], "it asked two days ago");
+  assert.deepEqual(await told(1), [`device/${ipad.id}`]);
+  assert.equal((await told(4)).length, 1, "still silent");
+  await ipad.get(`/children/${robin}/screen-time`);
+  assert.equal((await told(1)).length, 1, "it is back");
+  assert.equal((await told(3)).length, 2, "and silent again");
 });
