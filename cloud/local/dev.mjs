@@ -6,8 +6,11 @@
 import { spawn } from "node:child_process";
 import { createServer, request } from "node:http";
 import { connect } from "node:net";
+import { Transform } from "node:stream";
 import { areas } from "./areas.mjs";
 import { SCOPES } from "./contract.mjs";
+import { consent } from "./outside/google.mjs";
+import { somebody } from "./things/google.mjs";
 import { here, start, token } from "./world.mjs";
 
 const { WEB_PORT, API_PORT } = process.env;
@@ -68,8 +71,23 @@ function passSocket(asked, socket) {
   socket.on("error", () => onward.destroy());
 }
 
+/** Google's page wouldn't know us, so the browser is sent to the one below. */
+function passToGoogle(asked, answer) {
+  const ours = (part, _, done) => done(null, String(part).replace("https://accounts.google.com", `http://localhost:${API_PORT}`));
+  const { hostname, port } = world.url;
+  asked.pipe(request({ hostname, port, method: asked.method, path: asked.url, headers: { ...asked.headers, host: vars.HOST } }, (got) => {
+    const { "content-length": _, ...headers } = got.headers; // it changes
+    got.pipe(new Transform({ transform: ours })).pipe(answer.writeHead(got.statusCode, headers));
+  }));
+}
+
 const front = createServer((asked, answer) => {
   const { pathname, searchParams } = new URL(asked.url, site);
+  if (pathname === "/api/calendar/google/connect") return passToGoogle(asked, answer);
+  if (pathname === "/o/oauth2/v2/auth") {
+    const back = consent(`https://accounts.google.com${asked.url}`, somebody);
+    return answer.writeHead(303, { Location: `${site}${back.pathname}${back.search}` }).end();
+  }
   if (pathname !== "/signin") return pass(asked, answer);
   const one = people[searchParams.get("as")];
   if (!one) return answer.writeHead(200, { "Content-Type": "text/html" }).end(choices(Object.fromEntries(searchParams)));

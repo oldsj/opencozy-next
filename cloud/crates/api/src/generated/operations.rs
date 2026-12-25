@@ -2317,9 +2317,17 @@ pub enum AdultsRead {
 /// `adults`, every other method.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdultsChange {
-    AddAdult { body: AdultEdit },
-    UpdateAdult { adult_id: Uuid, body: AdultEdit },
-    RemoveAdult { adult_id: Uuid },
+    AddAdult {
+        body: AdultEdit,
+    },
+    UpdateAdult {
+        adult_id: Uuid,
+        body: AdultEdit,
+    },
+    RemoveAdult {
+        adult_id: Uuid,
+        query: RemoveAdultQuery,
+    },
 }
 
 /// `auth`, GET.
@@ -2832,6 +2840,7 @@ pub fn read(
         }),
         Operation::RemoveAdult => Request::AdultsChange(AdultsChange::RemoveAdult {
             adult_id: parameters.read("adultId")?,
+            query: from_query(query, &[("withMade", Written::Flag)])?,
         }),
         Operation::Logout => Request::AuthChange(AuthChange::Logout),
         Operation::LogoutOthers => Request::AuthChange(AuthChange::LogoutOthers),

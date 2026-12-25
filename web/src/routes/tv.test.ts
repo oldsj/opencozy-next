@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { timeIn } from '../offline/clock';
-import { fromWeekdays, minutesLabel, openHours, secondsUntil, toWeekdays, whoChoices, type TvChild } from './tv';
+import { creditsNow, fromWeekdays, minutesLabel, openHours, secondsUntil, toWeekdays, whoChoices, type TvChild } from './tv';
 
 const kid = (over: Partial<TvChild>): TvChild => ({
   childId: 'c1', name: 'Abby', color: 'sky', tvSecondsRemaining: 1500, watchingTvId: null, hours: null, canWatch: true, canStartOwn: false, ...over,
@@ -31,6 +31,16 @@ describe('whoChoices', () => {
     expect(closed?.detail).toMatch(/^from 4:00/); // the family's clock, wherever this runs
     expect(closed?.disabled).toBe(true);
     expect(here?.disabled).toBe(false);
+  });
+});
+
+describe('creditsNow', () => {
+  it('counts a running session, oldest credit first', () => {
+    const credit = (id: string, usedSeconds: number) => ({ id, source: 'grant' as const, minutes: 10, seconds: 600, usedSeconds, createdAt: '2026-11-21T21:00:00Z' });
+    const left = (secondsRemaining: number) => creditsNow({ credits: [credit('a', 200), credit('b', 0)], secondsRemaining }).map((c) => [c.id, c.seconds - c.usedSeconds]);
+    expect(left(1000)).toEqual([['a', 400], ['b', 600]]); // nobody is watching
+    expect(left(900)).toEqual([['a', 300], ['b', 600]]);
+    expect(left(500)).toEqual([['b', 500]]);
   });
 });
 

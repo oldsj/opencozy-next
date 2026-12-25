@@ -26,7 +26,10 @@ pub fn read(look: &Look, caller: &Caller, wanted: CredentialsRead) -> Result<Ans
         CredentialsRead::ListCredentials => ok(&ListCredentialsAnswer {
             items: keys(look, None)?,
         }),
-        CredentialsRead::GetOwnCredential => ok(&key(look, caller.id)?),
+        CredentialsRead::GetOwnCredential => ok(&Credential {
+            made_by: None, // a program needs no parent's name
+            ..key(look, caller.id)?
+        }),
     }
 }
 
@@ -49,11 +52,13 @@ pub fn change(
 /// One of them or all, oldest first.
 fn keys(look: &Look, only: Option<Uuid>) -> Result<Vec<Credential>, Fault> {
     look.rows(
-        "SELECT json_object('id', id, 'kind', kind, 'name', name, 'scopes', json(scopes),
+        // `json_patch` leaves out what is null.
+        "SELECT json_patch('{}', json_object('id', id, 'kind', kind, 'name', name, 'scopes', json(scopes),
             'allChildren', json(iif(children IS NULL, 'true', 'false')),
             'childIds', json(coalesce(children, '[]')), 'awardRuleIds',
             json((SELECT json_group_array(rule) FROM key_rule WHERE key_rule.credential = credential.id)),
-            'createdAt', strftime('%FT%TZ', created, 'unixepoch')) AS json
+            'madeBy', json((SELECT json_object('id', adult.id, 'name', adult.name) FROM adult WHERE adult.id = maker)),
+            'createdAt', strftime('%FT%TZ', created, 'unixepoch'))) AS json
          FROM credential WHERE kind IN ('service', 'assistant') AND id = coalesce(?1->>'only', id)
          ORDER BY created, rowid",
         json!({"only": only}),
@@ -120,6 +125,7 @@ fn create(change: &Change, caller: &Caller, body: &CreateCredentialBody) -> Resu
         &New {
             kind,
             adult: caller.adult.filter(|_| kind == Kind::Assistant),
+            maker: caller.adult,
             device: None,
             scopes: &body.scopes,
             children,

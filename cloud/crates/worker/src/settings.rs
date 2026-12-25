@@ -60,6 +60,24 @@ impl Apple {
     }
 }
 
+/// Our client at Google, for reading calendars. It isn't the one with which Cloudflare signs parents in.
+pub struct Google {
+    pub id: String,
+    pub secret: String,
+    /// Where Google sends a parent back to. Google knows it too, and takes no other.
+    pub back: String,
+}
+
+impl Google {
+    pub fn from(env: &Env) -> Option<Self> {
+        Some(Self {
+            id: text(env, "GOOGLE_CLIENT_ID")?,
+            secret: env.secret("GOOGLE_CLIENT_SECRET").ok()?.to_string(),
+            back: format!("https://{}/api/calendar/google/callback", host(env)?),
+        })
+    }
+}
+
 fn text(env: &Env, name: &str) -> Option<String> {
     let text = env.var(name).ok()?.to_string();
     Some(text).filter(|text| !text.is_empty())

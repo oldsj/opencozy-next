@@ -1,6 +1,7 @@
 // A made-up family, kept in memory: a reload starts over. The rules are the server's in short
 // form, enough to click through; the real ones are in internal/server.
 import type { components } from '../src/api/schema.gen';
+import { creditsNow } from '../src/routes/tv';
 import { created, gone, must, ok, on, refuse } from './api';
 
 type S = components['schemas'];
@@ -139,7 +140,7 @@ function todayOf(k: Kid): S['TodayChild'] {
   const items = chores.filter((c) => c.childId === k.id && onToday(c)).map(choreItem);
   if (items.length) groups.push({ id: k.id, kind: 'chores', title: 'Chores', done: items.every((i) => i.state === 'complete'), pending: false, items });
   const all = groups.flatMap((g) => g.items);
-  const earnedToday = ledger.filter((e) => e.childId === k.id && isToday(e.at) && (e.kind === 'earned' || e.kind === 'reversed')).reduce((n, e) => n + e.points, 0);
+  const earnedToday = ledger.filter((e) => e.childId === k.id && e.at !== undefined && isToday(e.at) && (e.kind === 'earned' || e.kind === 'reversed')).reduce((n, e) => n + e.points, 0);
   return { child: { ...face(k), points: balance(k.id), earnedToday, completed: all.filter((i) => i.state !== 'open').length, total: all.length }, groups };
 }
 
@@ -389,12 +390,13 @@ on('delete', '/home/tiles/{tileId}', ({ path }) => {
   return gone();
 });
 on('get', '/calendar/google/connections', () => ok({ enabled: false, connections: [] }));
-on('get', '/credentials', () => ok({ items: [] }));
+let keys: S['Credential'][] = [{ id: 'key-1', kind: 'service', name: 'House', scopes: ['tv:gate'], allChildren: true, childIds: [], awardRuleIds: [], madeBy: { id: 'adult-2', name: 'Alex' }, createdAt: iso(Date.now() - 30 * day) }];
+on('get', '/credentials', () => ok({ items: keys }));
 on('get', '/learning/rules', () => ok({ rules: [{ id: 'rule-1', activityKey: 'reading', points: 3, dailyLimit: 2, version: 1, archived: false }] }));
 on('get', '/learning/links', () => ok({ links: [] }));
 const kitchenView: S['View'] = { id: id(), name: 'Kitchen', version: 1, cards: [{ kind: 'today', size: 'full' }, { kind: 'calendar', size: 'half' }, { kind: 'meals', size: 'half' }, { kind: 'home', size: 'full' }, { kind: 'tvs', size: 'full' }] };
 let views: S['View'][] = [kitchenView, { id: id(), name: 'Hallway', version: 1, cards: [{ kind: 'calendar', size: 'full' }] }];
-const wall: S['Display'] = { id: 'wall', name: 'Kitchen wall', scopes: ['today', 'tv', 'calendar', 'meals', 'home'], createdAt: iso(Date.now() - 30 * day), expiresAt: iso(Date.now() + 370 * day) };
+const wall: S['Display'] = { id: 'wall', name: 'Kitchen wall', scopes: ['today', 'tv', 'calendar', 'meals', 'home'], madeBy: { id: 'adult-1', name: parent }, createdAt: iso(Date.now() - 30 * day), expiresAt: iso(Date.now() + 370 * day) };
 on('get', '/displays', () => ok([wall]));
 on('put', '/displays/{displayId}/view', ({ body: { viewId } }) => {
   delete wall.viewId;
@@ -442,7 +444,8 @@ on('put', '/adults/{adultId}', ({ path, body }) => {
   parents = parents.map((x) => (x.id === p.id ? p : x));
   return ok(p);
 });
-on('delete', '/adults/{adultId}', ({ path }) => {
+on('delete', '/adults/{adultId}', ({ path, query }) => {
+  if (query.withMade) keys = keys.filter((k) => k.madeBy?.id !== path.adultId);
   parents = parents.filter((x) => x.id !== path.adultId);
   return gone();
 });
@@ -534,7 +537,7 @@ on('get', '/device/session', () => {
 });
 on('get', '/display/session', () => {
   const view = views.find((v) => v.id === wall.viewId);
-  return ok({ scopes: wall.scopes, ...(view ? { cards: view.cards } : {}) });
+  return ok({ household, scopes: wall.scopes, ...(view ? { cards: view.cards } : {}) });
 });
 on('get', '/today', () => ok({ householdDay: localDate(new Date()), serverTime: iso(), children: live().filter((k) => !deviceChild || k.id === deviceChild).map(todayOf) }));
 
@@ -640,6 +643,8 @@ on('post', '/children/{childId}/screen-time/spend', ({ path, body }) => {
 on('post', '/children/{childId}/screen-time/grant', ({ path, body }) => {
   const k = kidOf(path.childId);
   (body.target === 'tv' ? k.tv : k.ipad).push(credit(body.minutes, 'grant'));
+  const session = body.target === 'tv' ? watchingOf(k)?.session : null;
+  if (session?.endsAt) session.endsAt = iso(Date.parse(session.endsAt) + body.minutes * 60_000);
   if (body.startNow) {
     spendFrom(k.ipad, body.minutes * 60);
     run(k, body.minutes * 60, true);
@@ -755,16 +760,26 @@ on('post', '/tv-prompts/{promptId}/answer', ({ path, body }) => {
   const session = watch(t, body.answer === 'child' ? kidOf(body.childId ?? '') : null);
   return ok({ prompt: { id: path.promptId, version: 2, state: 'answered' }, session });
 });
-on('get', '/children/{childId}/tv', ({ path }) => {
+function childTv(k: Kid): S['ChildTv'] {
   settle();
-  const k = kidOf(path.childId);
   const t = watchingOf(k);
-  return ok({
+  return {
     serverTime: iso(), secondsRemaining: tvLeft(k), hours: hoursNow(k) ?? null,
     credits: k.tv.flatMap(({ source, ...c }) => (c.usedSeconds < c.seconds && source !== 'time_request' ? [{ ...c, source }] : [])),
     waiting: tvs.filter((x) => x.prompt).map((x) => ({ tvId: x.id, tvName: x.name, room: x.room })),
     watching: t?.session?.endsAt ? { tvId: t.id, tvName: t.name, endsAt: t.session.endsAt, secondsRemaining: tvLeft(k), endsWithHours: false } : null,
-  });
+  };
+}
+on('get', '/children/{childId}/tv', ({ path }) => ok(childTv(kidOf(path.childId))));
+on('post', '/children/{childId}/tv/credits/{creditId}/forfeit', ({ path }) => {
+  const k = kidOf(path.childId);
+  const now = must(creditsNow(childTv(k)).find((x) => x.id === path.creditId));
+  const forfeitedSeconds = now.seconds - now.usedSeconds;
+  must(k.tv.find((x) => x.id === now.id)).seconds -= forfeitedSeconds;
+  const t = watchingOf(k);
+  if (t?.session?.endsAt) t.session.endsAt = iso(Date.parse(t.session.endsAt) - forfeitedSeconds * 1000);
+  if (t && tvLeft(k) <= 0) charge(t, 'time_up');
+  return ok({ forfeitedSeconds, tv: childTv(k) });
 });
 on('post', '/children/{childId}/tv/watch', ({ path, body }) => {
   const k = kidOf(path.childId);

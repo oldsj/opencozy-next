@@ -71,12 +71,12 @@ test("a family comes back as it was, in one place only, and without those who we
   assert.equal((await adult.post("/chores", { childId, title: "Too late", points: 1 })).status, 201);
   for (const path of [`/phones/${lost.id}`, `/displays/${wall.id}`, `/credentials/${key.id}`]) assert.equal((await adult.send("DELETE", path)).status, 204);
   await home.removeAdult(home.adults[1]);
-  await world.object("DIRECTORY", "directory", { Doors: { household: home.household, doors: [{ number: 1_000_000, key: door, until: null, open: false }] } });
+  await world.object("DIRECTORY", "directory", { Doors: { household: home.household, store: home.store, doors: [{ number: 1_000_000, key: door, until: null, open: false }] } });
 
   const [old, store] = [home.store, crypto.randomUUID()];
   assert.equal((await operator(store, { Restore: file })).status, 200);
   const there = await tables(store);
-  assert.deepEqual(there.backup, [JSON.stringify([1, 1, null, 0, 1, file])], "it rests");
+  assert.deepEqual(JSON.parse(there.backup[0]).slice(0, 5), [1, 1, 0, 1, file], "it rests");
   assert.deepEqual({ ...there, backup: before.backup }, before);
   await assert.rejects(world.object("HOUSEHOLD", store, { SignOut: "x" }), /410/);
   assert.equal((await phone.get("/children")).status, 200, "the old one still answers");
@@ -147,6 +147,13 @@ test("no family is left without a parent, and an object that comes back too late
   await until("it rests again", async () => (await home.rows("SELECT CAST(resting AS TEXT) AS json FROM backup"))[0] === 1);
   assert.deepEqual(await files(home), [file]);
   assert.equal((await display.get("/today")).status, 200);
+  // Or somebody whom the Worker still sends there opens a door. Nobody who signs in later is kept out by that.
+  await home.rows("UPDATE backup SET resting = 0");
+  const nobodys = await home.as("display");
+  assert.deepEqual(await home.rows("SELECT CAST(resting AS TEXT) AS json FROM backup"), [1], "it stops at once");
+  assert.equal((await nobodys.get("/today")).status, 401);
+  const Cookie = (await world.signIn(token("willow@example.test"))).headers.get("Set-Cookie").split(";")[0];
+  assert.equal((await world.send("GET", "/api/children", { headers: { Cookie } })).status, 200);
 
   // The Directory loses the doors, and then everything.
   await world.object("DIRECTORY", "directory", { Move: { household: home.household, store, doors: [] } });
@@ -210,7 +217,7 @@ test("a backup opens only with the key, whole, unchanged and under its own name"
 
 test("every night there is one, old ones go, and parents hear when it stops working", async () => {
   const home = await world.family({ name: "Cedar House", adults: [["Olive", "cedar@example.test"]], children: ["Robin"] });
-  const state = async () => (await home.rows("SELECT json_array(failing IS NOT NULL, told) AS json FROM backup"))[0];
+  const state = async () => (await home.rows("SELECT json_array(told, worked) AS json FROM backup"))[0];
   await home.pass(86_400);
   const [first] = await until("the first", async () => ((await files(home)).length === 1 ? files(home) : undefined));
   const [due] = await home.rows("SELECT json_quote(strftime('%FT%TZ', due, 'unixepoch')) AS json FROM job WHERE kind = 'backup' AND tries = 0");
@@ -222,17 +229,22 @@ test("every night there is one, old ones go, and parents hear when it stops work
   const address = randomBytes(32).toString("hex");
   const phone = await home.as("phone");
   assert.equal((await phone.send("PUT", "/phone/session/push", { token: address, environment: "production" })).status, 200);
-  // A column that JSON can't hold exactly.
+  // The first night it fails, at a column that JSON can't hold exactly. The second it ends the whole runtime.
+  const [, worked] = await state();
   await home.rows("CREATE TABLE odd (value REAL) STRICT");
   await home.pass(86_400);
-  await until("a try", async () => (await state())[0] === 1);
-  assert.deepEqual(await state(), [1, 0], "it may still work tonight");
-  await home.pass(6 * 3600);
-  const [heard] = await apple.to(address);
-  assert.equal(heard.payload.aps.alert.title, "Last night’s backup didn’t work");
-  assert.deepEqual(await state(), [1, 1]);
+  await until("a try", async () => (await home.rows("SELECT CAST(tries AS TEXT) AS json FROM job WHERE kind = 'backup'"))[0] > 0);
+  assert.deepEqual(await state(), [0, worked], "it may still work tomorrow");
   await home.rows("DROP TABLE odd");
+  await home.rows("UPDATE clock SET crashes = 1");
+  await home.pass(30 * 3600).catch(() => {}); // the answer may be lost in the crash
+  const [heard] = await apple.to(address);
+  assert.equal(heard.payload.aps.alert.title, "Backups have stopped working");
+  await world.back();
+  assert.deepEqual(await state(), [1, worked]);
+  assert.ok(world.log().some((line) => /^panic at .*local\.rs/.test(line)), "it did crash");
+  await home.rows("UPDATE clock SET crashes = 0");
   await home.pass(3600);
   await until("it works again", async () => (await state())[0] === 0);
-  assert.deepEqual(await state(), [0, 0]);
+  assert.equal((await apple.to(address)).length, 1, "once");
 });

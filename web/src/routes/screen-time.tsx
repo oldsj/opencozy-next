@@ -66,7 +66,6 @@ export function ScreenTimePage() {
 
 function ChildScreenTime({ child }: { child: Child }) {
   const time = useFamilyTime();
-  const date = useFamilyTime(day);
   const queryClient = useQueryClient();
   const path = { params: { path: { childId: child.id } } };
   const query = $api.useQuery('get', '/children/{childId}/screen-time', path, { refetchInterval: 30_000 });
@@ -83,7 +82,6 @@ function ChildScreenTime({ child }: { child: Child }) {
 
   const [giving, setGiving] = useState(false);
   const [ending, setEnding] = useState<'now' | 'queued' | null>(null);
-  const [takingBack, setTakingBack] = useState<Credit | null>(null);
   const [editingHours, setEditingHours] = useState(false);
 
   const st = query.data;
@@ -96,11 +94,11 @@ function ChildScreenTime({ child }: { child: Child }) {
       { onSettled: attempts.settleIfAnswered(attempt), onSuccess: () => { setEnding(null); } },
     );
   };
-  const takeBack = (c: Credit) => {
-    const attempt = `forfeit:${c.id}`;
+  const takeBack = (creditId: string, done: () => void) => {
+    const attempt = `forfeit:${creditId}`;
     forfeit.mutate(
-      { params: { ...attempts.params(attempt), path: { childId: child.id, creditId: c.id } }, body: {} },
-      { onSettled: attempts.settleIfAnswered(attempt), onSuccess: () => { setTakingBack(null); } },
+      { params: { ...attempts.params(attempt), path: { childId: child.id, creditId } }, body: {} },
+      { onSettled: attempts.settleIfAnswered(attempt), onSuccess: done },
     );
   };
 
@@ -154,30 +152,13 @@ function ChildScreenTime({ child }: { child: Child }) {
             )}
             <Button variant="quiet" onClick={() => { setEditingHours(true); }}>Allowed hours…</Button>
           </div>
-          {st.credits.length > 0 && (
-            <List aria-label={`${child.name}’s banked time`}>
-              {st.credits.map((c) => (
-                <ListRow
-                  key={c.id}
-                  title={creditTitle(c)}
-                  meta={[`${minutesLabel(creditLeft(c))} left of ${minutesLabel(c.minutes)}`, date(c.createdAt)].join(' · ')}
-                  trailing={
-                    c.source === 'redemption' ? null : (
-                      <Button variant="quiet" aria-label={`Take back: ${creditTitle(c)}, ${child.name}`} onClick={() => { forfeit.reset(); setTakingBack(c); }}>
-                        Take back…
-                      </Button>
-                    )
-                  }
-                />
-              ))}
-            </List>
-          )}
+          <BankedTime name={child.name} credits={st.credits} inUse="Time already started isn’t touched." forfeit={forfeit} onTakeBack={takeBack} />
         </div>
       )}
 
       <GiveTime
         open={giving}
-        child={child}
+        name={child.name}
         pending={grant.isPending}
         error={grant.error}
         onClose={() => { setGiving(false); }}
@@ -197,17 +178,6 @@ function ChildScreenTime({ child }: { child: Child }) {
         onCancel={() => { setEnding(null); }}
         onEnd={endTime}
       />
-      <ConfirmDialog
-        open={takingBack !== null}
-        title={takingBack ? `Take back ${minutesLabel(creditLeft(takingBack))} from ${child.name}?` : ''}
-        description="The unused time leaves the bank. Time already started isn’t touched."
-        confirmLabel="Take back"
-        tone="danger"
-        pending={forfeit.isPending}
-        error={forfeit.error ? errorMessage(forfeit.error) : undefined}
-        onConfirm={() => { if (takingBack) takeBack(takingBack); }}
-        onCancel={() => { setTakingBack(null); }}
-      />
       {editingHours && st && (
         <AllowedHoursSheet child={child} hours={st.allowedHours} onClose={() => { setEditingHours(false); }} onSaved={(next) => { put(next); setEditingHours(false); }} />
       )}
@@ -215,16 +185,73 @@ function ChildScreenTime({ child }: { child: Child }) {
   );
 }
 
-function GiveTime({
+type BankedCredit = Pick<Credit, 'id' | 'source' | 'rewardTitle' | 'grantedBy' | 'minutes' | 'seconds' | 'usedSeconds' | 'createdAt'>;
+
+/** Where a child's banked time came from. What a parent gave can be taken back; bought time goes back with its reward. */
+export function BankedTime({
+  name,
+  credits,
+  inUse,
+  forfeit,
+  onTakeBack,
+}: {
+  name: string;
+  credits: readonly BankedCredit[];
+  /** What taking it back means for time in use now. */
+  inUse: string;
+  forfeit: { isPending: boolean; error: unknown; reset: () => void };
+  onTakeBack: (creditId: string, done: () => void) => void;
+}) {
+  const date = useFamilyTime(day);
+  const [takingBack, setTakingBack] = useState<BankedCredit | null>(null);
+  return (
+    <>
+      {credits.length > 0 && (
+        <List aria-label={`${name}’s banked time`}>
+          {credits.map((c) => (
+            <ListRow
+              key={c.id}
+              title={creditTitle(c)}
+              meta={[`${minutesLabel(creditLeft(c))} left of ${minutesLabel(c.minutes)}`, date(c.createdAt)].join(' · ')}
+              trailing={
+                c.source === 'redemption' ? null : (
+                  <Button variant="quiet" aria-label={`Take back: ${creditTitle(c)}, ${name}`} onClick={() => { forfeit.reset(); setTakingBack(c); }}>
+                    Take back…
+                  </Button>
+                )
+              }
+            />
+          ))}
+        </List>
+      )}
+      <ConfirmDialog
+        open={takingBack !== null}
+        title={takingBack ? `Take back ${minutesLabel(creditLeft(takingBack))} from ${name}?` : ''}
+        description={`The unused time leaves the bank. ${inUse}`}
+        confirmLabel="Take back"
+        tone="danger"
+        pending={forfeit.isPending}
+        error={forfeit.error ? errorMessage(forfeit.error) : undefined}
+        onConfirm={() => { if (takingBack) onTakeBack(takingBack.id, () => { setTakingBack(null); }); }}
+        onCancel={() => { setTakingBack(null); }}
+      />
+    </>
+  );
+}
+
+/** `tv`: TV time, which only starts when the child watches. */
+export function GiveTime({
   open,
-  child,
+  name,
+  tv = false,
   pending,
   error,
   onClose,
   onGive,
 }: {
   open: boolean;
-  child: Child;
+  name: string;
+  tv?: boolean;
   pending: boolean;
   error: unknown;
   onClose: () => void;
@@ -236,8 +263,8 @@ function GiveTime({
     <Sheet
       open={open}
       onClose={onClose}
-      title={`Give ${child.name} iPad time`}
-      description="It goes into the bank for them to start, or starts now."
+      title={`Give ${name} ${tv ? 'TV' : 'iPad'} time`}
+      description={tv ? 'It’s added to their TV time. If they’re watching now, they can watch longer.' : 'It goes into the bank for them to start, or starts now.'}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -250,7 +277,7 @@ function GiveTime({
       <div className="flex flex-col gap-4">
         {error ? <Notice tone="error">{errorMessage(error)}</Notice> : null}
         <SegmentedControl label="How long" value={minutes} onChange={setMinutes} options={giveMinutes.map((m) => ({ value: m, label: minutesLabel(Number(m)) }))} />
-        <Checkbox label="Start now" hint="Unlocks the iPad straight away, within allowed hours." checked={startNow} onChange={(e) => { setStartNow(e.target.checked); }} />
+        {!tv && <Checkbox label="Start now" hint="Unlocks the iPad straight away, within allowed hours." checked={startNow} onChange={(e) => { setStartNow(e.target.checked); }} />}
       </div>
     </Sheet>
   );

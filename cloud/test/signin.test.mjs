@@ -116,6 +116,14 @@ test("a parent's session that has ended doesn't end the wall's in the same brows
   assert.equal((await household()).status, 200);
 });
 
+test("a wall where a parent signs in is a wall no more", async () => {
+  const wall = await maple.as("display", { scopes: ["today"] });
+  const cookies = (await world.signIn(token(OLIVE), { cookie: wall.cookie })).headers.getSetCookie();
+  assert.match(cookies[1], /^__Host-display=; Path=\/; Max-Age=0;/);
+  assert.equal((await wall.get("/today")).status, 401);
+  assert.equal((await world.send("GET", "/api/auth/me", { headers: { Cookie: cookies[0].split(";")[0] } })).status, 200);
+});
+
 test("no parent signs in on a child's device", async () => {
   const cookie = "__Host-device=anything";
   refused(await world.signIn(token(OLIVE), { cookie }), "/login?error=kid_device");
