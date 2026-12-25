@@ -13,7 +13,7 @@ import { LEFT, move, TABLES, VERSION } from "../operator/old.mjs";
 const world = await start();
 after(() => world.close());
 
-const columns = (table) => TABLES[table].replace("|", "").split(/ +/);
+const columns = (table) => TABLES[table].replaceAll("|", "").split(/ +/);
 const field = (value) => (value === null ? "\\N" : String(value).replace(/[\\\t\n]/g, (sign) => ({ "\\": "\\\\", "\t": "\\t", "\n": "\\n" })[sign]));
 const copy = (table, names, rows) => [`COPY opencozy.${table} (${names.join(", ")}) FROM stdin;`, ...rows.map((row) => row.map(field).join("\t")), "\\.", ""];
 

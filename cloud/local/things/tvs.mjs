@@ -31,6 +31,10 @@ export const bodies = {
   closeTvs: ({ tvId }) => ({ tvIds: [tvId] }),
   startTvSession: ({ childId }, body) => ({ ...body, childId }),
   watchTv: ({ tvId }) => ({ tvId }),
+  // These need the TVs that `make` makes.
+  extendTvs: (_, body) => body,
+  openTvs: (_, body) => body,
+  reportTvPower: (_, body) => body,
 };
 
 /** Time that was bought goes back with its reward. */

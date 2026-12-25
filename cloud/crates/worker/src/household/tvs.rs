@@ -11,7 +11,7 @@ use super::{
     live::Topic,
     people,
     push::{self, What},
-    work::{Change, Look},
+    work::{Change, Look, timestamp},
 };
 use crate::{
     answer::{Answer, created, nothing, ok},
@@ -194,7 +194,7 @@ impl Row {
             name: self.name.clone(),
             room: self.room.clone(),
             power: self.power,
-            power_changed_at: self.power_at.map(|at| time(Moment(at))).transpose()?,
+            power_changed_at: self.power_at.map(|at| timestamp(Moment(at))).transpose()?,
             open_hours: self.open_hours.clone(),
             version: self.version,
         })
@@ -218,10 +218,6 @@ pub const fn power(power: Power) -> TvPower {
         Power::Off => TvPower::Off,
         Power::Unknown => TvPower::Unknown,
     }
-}
-
-fn time(at: Moment) -> Result<Timestamp, Fault> {
-    must(Timestamp::from_second(at.0).ok())
 }
 
 /// All TVs of the household and the children who may watch, as they are now.
@@ -772,7 +768,7 @@ impl State {
                 id: row.id,
                 name: row.name.clone(),
                 open_until: opened_until(change, tv)?,
-                open_closes_at: closes.map(time).transpose()?,
+                open_closes_at: closes.map(timestamp).transpose()?,
             })
         };
         let tvs = self.all().filter(|(row, _)| chosen.contains(&row.id));
@@ -836,10 +832,10 @@ impl State {
             },
             child_id: child,
             child_name: named.map(|child| child.name.clone()),
-            started_at: time(session.started)?,
+            started_at: timestamp(session.started)?,
             ended_at: None,
             end_reason: None,
-            ends_at: Some(time(ends)?),
+            ends_at: Some(timestamp(ends)?),
             seconds_remaining: Some(ends - now),
             ends_with_hours: session.hours_end == Some(ends)
                 && child.is_some_and(|child| now + self.left(look, child) > ends),
@@ -903,7 +899,7 @@ impl State {
                 id: question.id,
                 version: 1,
                 source: question.source,
-                created_at: time(Moment(question.created))?,
+                created_at: timestamp(Moment(question.created))?,
             })
         };
         let question = row.question.as_ref().filter(|_| tv.question.is_some());
@@ -919,7 +915,7 @@ impl State {
             open_hours,
             version,
             open: closes.is_some(),
-            open_closes_at: closes.map(time).transpose()?,
+            open_closes_at: closes.map(timestamp).transpose()?,
             open_until: opened_until(look, tv)?,
             open_reason: closes.map(|_| match hours {
                 Some(HoursNow::Open { .. }) => TvStateOpenReason::OpenHours,
@@ -968,20 +964,20 @@ impl State {
 
 fn opened_until(look: &Look, tv: &Tv) -> Result<Option<Timestamp>, Fault> {
     let until = tv.open_until.filter(|until| *until > look.now.at);
-    until.map(time).transpose()
+    until.map(timestamp).transpose()
 }
 
 fn window(hours: HoursNow) -> Result<WindowStatus, Fault> {
     Ok(match hours {
         HoursNow::Open { closes } => WindowStatus {
             open: true,
-            closes_at: Some(time(closes)?),
+            closes_at: Some(timestamp(closes)?),
             opens_at: None,
         },
         HoursNow::Closed { opens } => WindowStatus {
             open: false,
             closes_at: None,
-            opens_at: Some(time(opens)?),
+            opens_at: Some(timestamp(opens)?),
         },
     })
 }
