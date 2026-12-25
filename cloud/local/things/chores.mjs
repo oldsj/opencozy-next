@@ -1,4 +1,5 @@
-// Chores, routines, points and the inbox, for the walk through the contract (test/access.test.mjs).
+// Chores, routines, points and the inbox: for the walk through the contract (test/access.test.mjs), and
+// for `make dev`.
 
 /** Puts one of each into this family. What comes back fills the names in the contract's paths. */
 export async function make({ adult, display, childId }) {
@@ -26,3 +27,16 @@ export const bodies = {
 
 /** Where even a good request is refused, because of what `make` makes. */
 export const refused = { answerInboxItem: 422 };
+
+/** What `make dev` shows in each of its families. */
+export async function dev({ home, adult, display }) {
+  for (const childId of home.children) {
+    const paid = await adult.made("/chores", { childId, title: "Feed the cat", points: 5 });
+    const waiting = await adult.made("/chores", { childId, title: "Make the bed", points: 2 });
+    await adult.made("/chores", { childId, title: "Set the table", points: 3 });
+    await adult.made("/chores", { childId, title: "Rake the leaves", points: 8, date: home.today(1) });
+    await adult.made("/routines", { childId, title: "Bedtime", points: 2, steps: ["Brush teeth", "Pajamas", "Pick a book"] });
+    await adult.post(`/today/chores/${paid.id}/complete`);
+    await display.post(`/today/chores/${waiting.id}/complete`);
+  }
+}

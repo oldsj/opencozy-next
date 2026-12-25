@@ -105,6 +105,7 @@ make fmt       # eslint --fix
 make lint      # tsc, eslint, redocly
 make design    # design system: build previews, check tokens, @dsCard markers, axe
 make test      # vitest
+make dev       # the app and the server with two made-up families, on http://localhost:5173/signin (cloud/README.md)
 make demo      # the click-through (web/demo): a made-up family, no server
 make security  # pnpm audit, osv-scanner on the web and Rust lockfiles
 make cloud     # the server: generated code, format, clippy, tests, the Worker built and asked (needs worker-build)

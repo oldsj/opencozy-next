@@ -5,6 +5,7 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "build": "cd crates/worker && worker-build --release && worker-build --release --out-dir build-local . --features local",
+    "dev": "cd crates/worker && worker-build --dev --out-dir build-local . --features local && cd ../.. && node local/dev.mjs",
     "test": "npm run build && node --test --test-force-exit --test-concurrency=4"
   },
   "devDependencies": {
