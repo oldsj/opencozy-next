@@ -11,6 +11,7 @@ use super::{
     live::Topic,
     not_ready, people,
     push::{self, What},
+    wakes,
     work::{Change, Look, timestamp},
 };
 use crate::{
@@ -390,6 +391,7 @@ fn end(
         let kept = ipad.unlocked_until(now);
         Ok((unused.len(), unused.iter().sum::<i64>(), back, kept))
     })?;
+    wakes::begin(change, child)?;
     ok(&EndResult {
         cut_seconds: cut,
         ended_at: (what == End::Now).then(|| change.time()).transpose()?,
