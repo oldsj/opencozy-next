@@ -334,6 +334,7 @@ on('patch', '/household', ({ body }) => {
   Object.assign(household, { name: body.name ?? household.name, timeZone: body.timeZone ?? household.timeZone, version: household.version + 1 });
   return ok(household);
 });
+on('get', '/household/export', () => ok({ about: 'A made-up family', household, children: live() }));
 on('get', '/household/web-filter', () => ok(webFilter));
 on('put', '/household/web-filter', ({ body }) => ok((webFilter = body)));
 on('get', '/meals', ({ query }) => ok(mealWeek(query.week)));

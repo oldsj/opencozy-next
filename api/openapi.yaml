@@ -260,6 +260,31 @@ paths:
           $ref: '#/components/responses/UnprocessableEntity'
         default:
           $ref: '#/components/responses/Error'
+  /household/export:
+    get:
+      operationId: exportHousehold
+      summary: Everything the household has, in one file to keep
+      description: |
+        JSON that a person can read: the parents, the devices and sessions, rewards, views and tiles, and for each child the chores, what was done, every point, what was asked for and the banked time. It is made for reading and not for programs, so names in it can change. It holds no key, token or hash. Needs a sign-in in the last 10 minutes.
+      tags:
+        - household
+      x-actors:
+        - adult
+      x-recent-auth: true
+      responses:
+        '200':
+          description: The file
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
   /adults:
     get:
       operationId: listAdults
