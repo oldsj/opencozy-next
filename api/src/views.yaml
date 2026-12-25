@@ -1,0 +1,260 @@
+views:
+  get:
+    operationId: listViews
+    summary: The household's dashboard views
+    description: Which display shows which is in listDisplays.
+    tags: [views]
+    x-actors: [adult]
+    responses:
+      '200':
+        description: The views, by name
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/ViewList'
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      default:
+        $ref: common.yaml#/responses/Error
+  post:
+    operationId: createView
+    summary: Add a dashboard view
+    description: |
+      A view is a list of the wall's own cards, in order. Each kind is in it at most once: otherwise 422
+      `repeated_card`. A household has at most 20 views: 422 `too_many_views`. A new view is on no
+      display yet (chooseDisplayView).
+    tags: [views]
+    x-actors: [adult]
+    x-command: true
+    x-body-limit: 2048
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/schemas/NewView'
+          example: { name: Kitchen, cards: [{ kind: today, size: full }, { kind: calendar, size: half }, { kind: meals, size: half }] }
+    responses:
+      '201':
+        description: Added
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/View'
+      '400':
+        $ref: common.yaml#/responses/BadRequest
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '413':
+        $ref: common.yaml#/responses/TooLarge
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
+      default:
+        $ref: common.yaml#/responses/Error
+view:
+  parameters:
+    - name: viewId
+      in: path
+      required: true
+      schema:
+        $ref: common.yaml#/schemas/Id
+  put:
+    operationId: updateView
+    summary: Rename a view or change its cards; displays showing it follow at once
+    description: 422 `repeated_card` as in createView.
+    tags: [views]
+    x-actors: [adult]
+    x-command: true
+    x-body-limit: 2048
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/schemas/ViewEdit'
+          example: { name: Kitchen, cards: [{ kind: today, size: full }], expectedVersion: 2 }
+    responses:
+      '200':
+        description: Saved
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/View'
+      '400':
+        $ref: common.yaml#/responses/BadRequest
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '404':
+        $ref: common.yaml#/responses/NotFound
+      '409':
+        description: '`version_conflict`: it changed since `expectedVersion`; fetch it again'
+        content:
+          application/json:
+            schema:
+              $ref: common.yaml#/schemas/Error
+      '413':
+        $ref: common.yaml#/responses/TooLarge
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
+      default:
+        $ref: common.yaml#/responses/Error
+  delete:
+    operationId: removeView
+    summary: Remove a view; displays showing it go back to the standard wall
+    tags: [views]
+    x-actors: [adult]
+    x-command: true
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    responses:
+      '204':
+        description: Removed
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '404':
+        $ref: common.yaml#/responses/NotFound
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
+      default:
+        $ref: common.yaml#/responses/Error
+displayView:
+  put:
+    operationId: chooseDisplayView
+    summary: Choose what a wall display shows
+    description: |
+      A view of this household, or null for the standard wall. It changes nothing about what the display
+      may see: cards outside its scopes stay away (getDisplaySession).
+    tags: [views]
+    x-actors: [adult]
+    x-command: true
+    x-body-limit: 256
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+      - name: displayId
+        in: path
+        required: true
+        schema:
+          $ref: common.yaml#/schemas/Id
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/schemas/ViewChoice'
+          example: { viewId: 0190f0e0-0000-7000-8000-000000000001 }
+    responses:
+      '200':
+        description: The display, with its view
+        content:
+          application/json:
+            schema:
+              $ref: displays.yaml#/schemas/Display
+      '400':
+        $ref: common.yaml#/responses/BadRequest
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '404':
+        $ref: common.yaml#/responses/NotFound
+      '413':
+        $ref: common.yaml#/responses/TooLarge
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
+      default:
+        $ref: common.yaml#/responses/Error
+
+schemas:
+  CardKind:
+    type: string
+    description: |
+      The cards the app itself knows; never a web address, HTML or code. A display needs the scope of the
+      same name (`tvs` needs `tv`).
+    enum: [today, tvs, calendar, meals]
+  CardSize:
+    type: string
+    description: The whole width or half of it. Two halves in a row sit side by side. `today` is always shown full.
+    enum: [full, half]
+  ViewCard:
+    type: object
+    additionalProperties: false
+    required: [kind, size]
+    properties:
+      kind:
+        $ref: '#/schemas/CardKind'
+      size:
+        $ref: '#/schemas/CardSize'
+  ViewCards:
+    type: array
+    description: From top to bottom
+    minItems: 1
+    maxItems: 8
+    items:
+      $ref: '#/schemas/ViewCard'
+  ViewName:
+    type: string
+    minLength: 1
+    maxLength: 80
+    pattern: \S
+  NewView:
+    type: object
+    additionalProperties: false
+    required: [name, cards]
+    properties:
+      name:
+        $ref: '#/schemas/ViewName'
+      cards:
+        $ref: '#/schemas/ViewCards'
+  ViewEdit:
+    type: object
+    additionalProperties: false
+    required: [name, cards, expectedVersion]
+    properties:
+      name:
+        $ref: '#/schemas/ViewName'
+      cards:
+        $ref: '#/schemas/ViewCards'
+      expectedVersion:
+        $ref: common.yaml#/schemas/Version
+  ViewChoice:
+    type: object
+    additionalProperties: false
+    required: [viewId]
+    properties:
+      viewId:
+        oneOf:
+          - $ref: common.yaml#/schemas/Id
+          - type: 'null'
+  View:
+    type: object
+    required: [id, name, cards, version]
+    properties:
+      id:
+        $ref: common.yaml#/schemas/Id
+      name:
+        type: string
+      cards:
+        $ref: '#/schemas/ViewCards'
+      version:
+        $ref: common.yaml#/schemas/Version
+  ViewList:
+    type: object
+    required: [views]
+    properties:
+      views:
+        type: array
+        maxItems: 20
+        items:
+          $ref: '#/schemas/View'

@@ -21,8 +21,9 @@ import type { TaskRowCheck } from '@app/design';
 
 import { client, useAttempts, type Child, type TodayGroup, type TodayItem } from '../api/client';
 import { DisplayRewards } from './display-rewards';
-import { DisplayTvs, KidTv } from './display-tv';
+import { KidTv } from './display-tv';
 import { KidScreenTime, KidTimeLeft } from './screen-time-kid';
+import { WallView } from './wall-view';
 
 export const todayKey = ['display', 'today'] as const;
 
@@ -73,13 +74,14 @@ export function TodayBoard({
     window.history.replaceState(null, '', t === 'today' ? '#' : `#${t}`);
     setTab(t);
   };
-  // The TVs under the wall's board, only for a display allowed to see them (its `tv` scope).
-  const scopes = useQuery({
+  // What this wall display may show, and the view a parent chose for it.
+  const session = useQuery({
     queryKey: ['display', 'session'],
     enabled: !kid,
-    queryFn: async () => (await client.GET('/display/session')).data?.scopes ?? [],
+    queryFn: async () => (await client.GET('/display/session')).data ?? null,
     staleTime: 5 * 60_000,
-  }).data;
+    refetchInterval: 5 * 60_000,
+  });
   const today = useQuery({
     queryKey: todayKey,
     queryFn: async () => {
@@ -181,7 +183,7 @@ export function TodayBoard({
           <KidScreenTime kid={kid} />
         </>
       ) : (
-        <>
+        <WallView session={session.isPending ? undefined : (session.data ?? null)}>
           <PeopleBoard>
             {today.data?.children.map(({ child, groups }) => (
               <PersonCard
@@ -201,8 +203,7 @@ export function TodayBoard({
               </PersonCard>
             ))}
           </PeopleBoard>
-          {scopes?.includes('tv') && <DisplayTvs />}
-        </>
+        </WallView>
       )}
     </AppFrame>
   );

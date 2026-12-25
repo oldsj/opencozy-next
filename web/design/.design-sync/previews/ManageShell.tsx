@@ -51,7 +51,6 @@ import {
   timeZones,
   type RedemptionRow,
 } from './fixtures-catalog';
-import { views } from './fixtures-dashboards';
 import { connection, entities, homeErrorText, readingFor } from './fixtures-home';
 import { manageGroups } from './fixtures-manage';
 import { durationLabels, tvs, type Tv } from './fixtures-tv';
@@ -1803,81 +1802,6 @@ export function HouseholdSettings() {
 const dashboardNav = (current: string) => (
   <ManageNav groups={manageGroups(current)} shortcut="/manage/inbox" back={{ href: '/today', label: 'Back to family' }} />
 );
-
-/**
- * Dashboard views (slice 16): named layouts a display can show. Without one, a display shows the
- * Today board. Archiving a view keeps it; a display showing it goes back to Today.
- */
-export function Dashboards() {
-  const live = views.filter((v) => !v.archived);
-  const archived = views.filter((v) => v.archived);
-  return (
-    <ManageShell nav={dashboardNav('/manage/dashboard')}>
-      <PageHeader title="Dashboard" description="Views for the wall displays. A display without one shows the Today board." actions={<Button variant="primary">New view</Button>} />
-      <Section title="Views" count={live.length}>
-        <List>
-          {live.map((v) => (
-            <ListRow
-              key={v.id}
-              stackOnNarrow
-              title={v.name}
-              meta={[`${String(v.widgets.length)} widgets`, v.displays.length > 0 ? `on ${v.displays.join(', ')}` : 'not on a display', v.widgets.some((w) => !w.valid) ? 'one widget needs attention' : null]
-                .filter(Boolean)
-                .join(' · ')}
-              trailing={
-                <>
-                  <Button variant="quiet" aria-label={`Edit ${v.name}`}>
-                    Edit
-                  </Button>
-                  <Button variant="quiet" aria-label={`Rename ${v.name}`}>
-                    Rename
-                  </Button>
-                  <Button variant="quiet" aria-label={`Archive ${v.name}`}>
-                    Archive…
-                  </Button>
-                </>
-              }
-            />
-          ))}
-        </List>
-      </Section>
-      <Section title="Archived" count={archived.length}>
-        <List>
-          {archived.map((v) => (
-            <ListRow key={v.id} muted title={v.name} trailing={<Button aria-label={`Restore ${v.name}`}>Restore</Button>} />
-          ))}
-        </List>
-      </Section>
-    </ManageShell>
-  );
-}
-
-/** Which view a display shows (Manage → Displays → a display). */
-export function DisplayShowsView() {
-  return (
-    <>
-      <Dashboards />
-      <Sheet
-        open
-        onClose={noop}
-        title="What Kitchen display shows"
-        footer={
-          <>
-            <Button>Cancel</Button>
-            <Button variant="primary">Save</Button>
-          </>
-        }
-      >
-        <SegmentedControl
-          label="View for Kitchen display"
-          value="v1"
-          onChange={noop}
-          options={[{ value: 'today', label: 'Today board' }, ...views.filter((v) => !v.archived).map((v) => ({ value: v.id, label: v.name }))]}
-        />
-      </Sheet>
-    </>
-  );
-}
 
 /**
  * Home Assistant (slice 15): one connection, and the entities shared with the dashboard. OpenCozy

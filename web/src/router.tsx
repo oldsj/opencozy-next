@@ -27,6 +27,7 @@ import { RedemptionsPage } from './routes/redemptions';
 import { HouseholdPage } from './routes/household';
 import { DevicesPage } from './routes/devices';
 import { DisplaysPage } from './routes/displays';
+import { ViewsPage } from './routes/views';
 import { DeviceExpiredPage, KidPage } from './routes/kid';
 import { MealsPage } from './routes/meals';
 import { RecipePage, RecipesPage } from './routes/recipes';
@@ -116,6 +117,15 @@ const displaysRoute = createRoute({
   staticData: { title: 'Displays' },
   beforeLoad: signedIn,
   component: DisplaysPage,
+});
+
+// Manage: which cards the displays show.
+const viewsRoute = createRoute({
+  getParentRoute: () => pageRoute,
+  path: '/views',
+  staticData: { title: 'Views' },
+  beforeLoad: signedIn,
+  component: ViewsPage,
 });
 
 // Manage: children and their chores.
@@ -321,7 +331,7 @@ const displayRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
-  pageRoute.addChildren([homeRoute, loginRoute, displaysRoute, childrenRoute, choresRoute, routinesRoute, inboxRoute, pointsRoute, mealsRoute, recipesRoute, recipeRoute, rewardsRoute, calendarRoute, calendarEventRoute, calendarsRoute, connectionsRoute, learningRoute, devicesRoute, redemptionsRoute, screenTimeRoute, householdRoute, tvsRoute]),
+  pageRoute.addChildren([homeRoute, loginRoute, displaysRoute, viewsRoute, childrenRoute, choresRoute, routinesRoute, inboxRoute, pointsRoute, mealsRoute, recipesRoute, recipeRoute, rewardsRoute, calendarRoute, calendarEventRoute, calendarsRoute, connectionsRoute, learningRoute, devicesRoute, redemptionsRoute, screenTimeRoute, householdRoute, tvsRoute]),
   displayRoute,
   kidRoute,
   deviceExpiredRoute,

@@ -219,7 +219,8 @@ export interface paths {
         };
         /**
          * What this wall display may show
-         * @description Its scopes, so the board offers only the tabs it can load.
+         * @description Its scopes, so the board offers only what it can load, and the cards of the view a parent chose
+         *     for it. Cards outside its scopes are left out. Ask again on the live topic `views`.
          */
         get: operations["getDisplaySession"];
         put?: never;
@@ -263,6 +264,76 @@ export interface paths {
         post?: never;
         /** Unpair a wall display; it stops working at once */
         delete: operations["revokeDisplay"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/displays/{displayId}/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose what a wall display shows
+         * @description A view of this household, or null for the standard wall. It changes nothing about what the display
+         *     may see: cards outside its scopes stay away (getDisplaySession).
+         */
+        put: operations["chooseDisplayView"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The household's dashboard views
+         * @description Which display shows which is in listDisplays.
+         */
+        get: operations["listViews"];
+        put?: never;
+        /**
+         * Add a dashboard view
+         * @description A view is a list of the wall's own cards, in order. Each kind is in it at most once: otherwise 422
+         *     `repeated_card`. A household has at most 20 views: 422 `too_many_views`. A new view is on no
+         *     display yet (chooseDisplayView).
+         */
+        post: operations["createView"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/views/{viewId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                viewId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Rename a view or change its cards; displays showing it follow at once
+         * @description 422 `repeated_card` as in createView.
+         */
+        put: operations["updateView"];
+        post?: never;
+        /** Remove a view; displays showing it go back to the standard wall */
+        delete: operations["removeView"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1154,7 +1225,8 @@ export interface paths {
          *     message is `{"topic": "...", "childId": "..."}` (childId when the change is about one
          *     child), or `{"topic": "resync"}` when the server may have missed changes and the client
          *     should refetch everything. Messages carry no names or values. Topics: resync, household,
-         *     children, credentials, today, tv, calendar, meals, dashboard.
+         *     children, credentials, today, tv, calendar, meals, dashboard, views (a view, or which one a display
+         *     shows, changed; every display gets it).
          *
          *     A cookie-authenticated upgrade must carry an Origin equal to the app's own origin; the
          *     library's own same-host check stays on as well. The credential is checked again every
@@ -2053,6 +2125,8 @@ export interface components {
             id: components["schemas"]["Id"];
             name: string;
             scopes: components["schemas"]["DisplayScope"][];
+            /** @description The view it shows; missing for the standard wall */
+            viewId?: components["schemas"]["Id"];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -2062,13 +2136,54 @@ export interface components {
             /** @enum {string} */
             status: "waiting";
         };
+        /**
+         * @description The cards the app itself knows; never a web address, HTML or code. A display needs the scope of the
+         *     same name (`tvs` needs `tv`).
+         * @enum {string}
+         */
+        CardKind: "today" | "tvs" | "calendar" | "meals";
+        /**
+         * @description The whole width or half of it. Two halves in a row sit side by side. `today` is always shown full.
+         * @enum {string}
+         */
+        CardSize: "full" | "half";
+        ViewCard: {
+            kind: components["schemas"]["CardKind"];
+            size: components["schemas"]["CardSize"];
+        };
         DisplaySession: {
             scopes: components["schemas"]["DisplayScope"][];
+            /** @description The cards of its view, from top to bottom. Missing for the standard wall. */
+            cards?: components["schemas"]["ViewCard"][];
         };
         NewDisplay: {
             code: string;
             name: string;
             scopes: components["schemas"]["DisplayScope"][];
+        };
+        ViewChoice: {
+            viewId: components["schemas"]["Id"] | null;
+        };
+        /** @description From top to bottom */
+        ViewCards: components["schemas"]["ViewCard"][];
+        View: {
+            id: components["schemas"]["Id"];
+            name: string;
+            cards: components["schemas"]["ViewCards"];
+            version: components["schemas"]["Version"];
+        };
+        ViewList: {
+            views: components["schemas"]["View"][];
+        };
+        ViewName: string;
+        NewView: {
+            name: components["schemas"]["ViewName"];
+            cards: components["schemas"]["ViewCards"];
+        };
+        ViewEdit: {
+            name: components["schemas"]["ViewName"];
+            cards: components["schemas"]["ViewCards"];
+            expectedVersion: components["schemas"]["Version"];
         };
         DeviceName: string;
         /** @enum {string} */
@@ -3795,7 +3910,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description This display's scopes */
+            /** @description This display's scopes and view */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3902,6 +4017,219 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    chooseDisplayView: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                displayId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "viewId": "0190f0e0-0000-7000-8000-000000000001"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ViewChoice"];
+            };
+        };
+        responses: {
+            /** @description The display, with its view */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Display"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listViews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The views, by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Error"];
+        };
+    };
+    createView: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Kitchen",
+                 *       "cards": [
+                 *         {
+                 *           "kind": "today",
+                 *           "size": "full"
+                 *         },
+                 *         {
+                 *           "kind": "calendar",
+                 *           "size": "half"
+                 *         },
+                 *         {
+                 *           "kind": "meals",
+                 *           "size": "half"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["NewView"];
+            };
+        };
+        responses: {
+            /** @description Added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["View"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    updateView: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                viewId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Kitchen",
+                 *       "cards": [
+                 *         {
+                 *           "kind": "today",
+                 *           "size": "full"
+                 *         }
+                 *       ],
+                 *       "expectedVersion": 2
+                 *     }
+                 */
+                "application/json": components["schemas"]["ViewEdit"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["View"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description `version_conflict`: it changed since `expectedVersion`; fetch it again */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    removeView: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                viewId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["UnprocessableEntity"];
             default: components["responses"]["Error"];
