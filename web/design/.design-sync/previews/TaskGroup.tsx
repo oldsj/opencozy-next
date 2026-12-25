@@ -10,7 +10,7 @@ export function States() {
         <TaskGroup title="Morning" icon={Sunrise} done />
         <TaskGroup title="Bedtime" icon={Moon} status="4 points">
           <TaskRow title="Brush teeth" check={{ status: 'complete', checked: true, label: 'Brush teeth' }} />
-          <TaskRow title="Pyjamas on" check={{ status: 'sending', checked: false, label: 'Saving: Pyjamas on' }} />
+          <TaskRow title="Pajamas on" check={{ status: 'sending', checked: false, label: 'Saving: Pajamas on' }} />
           <TaskRow title="Read a story" check={{ status: 'open', checked: false, label: 'Read a story' }} />
         </TaskGroup>
         <TaskGroup title="Chores" icon={ClipboardCheck}>
@@ -52,7 +52,7 @@ export function WaitingForApproval() {
           title="Bedtime"
           icon={Moon}
           status="4 points"
-          message="Not approved yet: teeth first, then pyjamas. Try again."
+          message="Not approved yet: teeth first, then pajamas. Try again."
         >
           <TaskRow title="Brush teeth" check={{ status: 'open', checked: false, label: 'Brush teeth' }} />
         </TaskGroup>

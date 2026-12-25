@@ -1,5 +1,5 @@
 import { useState, type ComponentType, type HTMLAttributes, type ReactNode } from 'react';
-import { ArrowLeft, Menu, type LucideProps } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Menu, type LucideProps } from 'lucide-react';
 
 import { cx } from '../cx';
 import { Sheet } from './Sheet';
@@ -68,7 +68,7 @@ export function ManageNav({
   const quick = items.find((i) => i.href === shortcut);
   const CurrentIcon = current?.icon;
 
-  const list = (onNavigate?: () => void) => (
+  const links = (onNavigate?: () => void) => (
     <>
       {back &&
         renderLink({
@@ -105,13 +105,22 @@ export function ManageNav({
           </ul>
         </div>
       ))}
-      {footer && <div className="oc-manage-nav__footer">{footer}</div>}
     </>
   );
+  const foot = footer && <div className="oc-manage-nav__footer">{footer}</div>;
 
   return (
     <nav {...props} className={cx('oc-manage-nav', className)} aria-label={label}>
-      <div className="oc-manage-nav__rail">{list()}</div>
+      <div className="oc-manage-nav__rail">
+        <div className="oc-manage-nav__links">
+          {links()}
+          <p className="oc-manage-nav__more" aria-hidden="true">
+            <ChevronDown size={18} />
+            More below
+          </p>
+        </div>
+        {foot}
+      </div>
       <div className="oc-manage-nav__bar">
         <p className="oc-manage-nav__current">
           {CurrentIcon && <CurrentIcon aria-hidden="true" size={22} />}
@@ -150,9 +159,10 @@ export function ManageNav({
         placement="adaptive"
         className="oc-manage-nav__sheet"
       >
-        {list(() => {
+        {links(() => {
           setOpen(false);
         })}
+        {foot}
       </Sheet>
     </nav>
   );

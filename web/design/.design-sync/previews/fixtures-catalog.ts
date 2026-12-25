@@ -83,7 +83,7 @@ export const routines: Routine[] = [
     ],
     version: 4,
   },
-  { id: 'ro2', childId: 'c2', title: 'Bedtime', points: 3, days: [], steps: [{ id: 's4', title: 'Pyjamas' }, { id: 's5', title: 'Brush teeth' }], version: 1 },
+  { id: 'ro2', childId: 'c2', title: 'Bedtime', points: 3, days: [], steps: [{ id: 's4', title: 'Pajamas' }, { id: 's5', title: 'Brush teeth' }], version: 1 },
 ];
 
 export const catalogRewards: Reward[] = [
@@ -142,6 +142,6 @@ export const catalogErrorText = {
   no_such_step: 'A step was removed while you were editing. Check the routine and save again.',
   minutes_mismatch: 'Give minutes for iPad time, and none for other rewards.',
   not_approved: 'Only an approved reward can be marked as given.',
-  not_cancellable: 'This reward has already been given or cancelled.',
+  not_cancellable: 'This reward has already been given or canceled.',
   time_zone_unknown: 'Choose a time zone from the list.',
 } as const;

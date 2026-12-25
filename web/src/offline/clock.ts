@@ -18,6 +18,9 @@ export const dayIn = (timeZone: string, at: number) =>
 export const timeIn = (timeZone: string | undefined, at: Date | number, format: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' }) =>
   new Intl.DateTimeFormat(undefined, { timeZone, ...format }).format(at);
 
+/** A time of day from the server ("15:30") as people read it: "3:30 PM". */
+export const clockLabel = (clock: string) => timeIn('UTC', Date.parse(`2000-01-01T${clock}Z`));
+
 /** Around everything that a family sees: their time zone. A phone or a wall may be set to another one. */
 export const FamilyZone = createContext<string | undefined>(undefined);
 

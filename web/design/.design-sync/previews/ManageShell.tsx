@@ -628,7 +628,7 @@ export function CredentialIssue({ learning = false, signIn = false, assistant = 
             ]}
           />
           <p className="m-0 text-muted-foreground">{credentialKinds[kind].detail}</p>
-          <Input label="Name" hint="So you recognise it later, such as Router." maxLength={80} defaultValue={learning ? 'Minecraft server' : assistant ? 'Desktop assistant' : 'Router'} required />
+          <Input label="Name" hint="So you recognize it later, such as Router." maxLength={80} defaultValue={learning ? 'Minecraft server' : assistant ? 'Desktop assistant' : 'Router'} required />
           <Section title="It can">
             <List>
               {kindScopes[kind].map((scope) => (
@@ -888,7 +888,7 @@ export function DeviceReassign() {
         open
         onClose={noop}
         title="Whose is Old iPhone?"
-        description="It switches to that child’s day straight away; no need to pair again."
+        description="It switches to that child’s day right away; no need to pair again."
         footer={
           <>
             <Button>Cancel</Button>
@@ -1729,7 +1729,7 @@ export function Redemptions() {
           })}
         </List>
       </Section>
-      <Section title="Cancelled" count={cancelled.length}>
+      <Section title="Canceled" count={cancelled.length}>
         <List>
           {cancelled.map((r) => (
             <ListRow key={r.id} muted leading={avatar(r)} title={r.title} meta={redemptionMeta(r)} />

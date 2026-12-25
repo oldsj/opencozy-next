@@ -1,11 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Tv } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
-import { Button, Countdown, List, ListRow, Notice, Section } from '@app/design';
+import { Button, Countdown, List, ListRow, Notice, Section, Widget } from '@app/design';
 
 import { client, errorMessage, useAttempts } from '../api/client';
 import { useFamilyTime } from '../offline/clock';
 import { useOffline, usePoll } from '../offline/on-device';
+import { keep } from '../offline/saved';
 import { clockSkew, minutesLabel, secondsUntil, tvTitle, TV_REFRESH_MS, useTicking } from './tv';
 
 const displayTvsKey = ['display', 'tvs'] as const;
@@ -23,6 +25,7 @@ function useDisplayTvs() {
     },
     // A display without TVs asks once.
     refetchInterval: (q) => (q.state.data === null ? false : poll(q)),
+    ...keep,
   });
 }
 
@@ -37,7 +40,7 @@ export function DisplayTvs() {
   const offline = useOffline();
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const now = useTicking(tvs?.tvs.some((t) => t.session?.endsAt) ?? false);
+  const now = useTicking(tvs?.tvs.some((t) => t.session?.endsAt ?? t.openClosesAt) ?? false);
 
   const act = async (tvId: string, what: 'ask' | 'done') => {
     const attempt = `${what}:${tvId}`;
@@ -58,14 +61,19 @@ export function DisplayTvs() {
 
   if (!tvs?.tvs.length) return null;
   return (
-    <Section title="TVs" hideTitle>
+    <Widget title="TVs" icon={Tv}>
       {problem && <Notice tone="error">{problem}</Notice>}
       <List columns aria-label="TVs">
         {tvs.tvs.map((tv) => {
           const s = tv.session;
+          // Without OpenCozy, only what has a time to end is still known, and only until then.
+          const until = s ? s.endsAt : tv.openClosesAt;
+          const known = !offline || (until !== null && secondsUntil(until, tvs.skew, now) > 0);
           let meta: string;
           let action: ReactNode = null;
-          if (s) {
+          if (!known) {
+            meta = 'Can’t be reached right now';
+          } else if (s) {
             meta = s.watcher === 'parents' ? 'Parents are watching' : `${s.childName ?? 'A child'} is watching`;
             action = (
               <>
@@ -82,15 +90,15 @@ export function DisplayTvs() {
           } else {
             meta = 'Off';
             action = (
-              <Button variant="primary" disabled={busy !== null || offline} onClick={() => void act(tv.id, 'ask')}>
-                {offline ? 'Can’t ask offline' : 'Ask for this TV'}
+              <Button variant="primary" disabled={busy !== null} onClick={() => void act(tv.id, 'ask')}>
+                Ask for this TV
               </Button>
             );
           }
           return <ListRow key={tv.id} stackOnNarrow title={tvTitle(tv)} meta={meta} trailing={action} />;
         })}
       </List>
-    </Section>
+    </Widget>
   );
 }
 
