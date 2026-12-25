@@ -1,7 +1,6 @@
 // The world around the Worker, on this machine only: this process plays Cloudflare Access, and the
 // families are made up. The Worker has no development sign-in. It checks the same kind of token as ever,
 // and asks Access for its keys; that request ends here, because `fetch` below answers it.
-import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -55,6 +54,9 @@ export const here = {
   secrets: { ADDRESS_KEY: randomBytes(32).toString("hex") },
 };
 
+/** Whether the process at the other end was gone. Any answer, also a bad one, is something else. */
+const cutOff = (error) => ["ECONNRESET", "ECONNREFUSED", "UND_ERR_SOCKET"].includes(error?.cause?.code);
+
 /** Starts a Worker that `npm run build` has built. */
 export async function start({ config, secrets } = here) {
   const { build: _, ...built } = config;
@@ -98,17 +100,12 @@ export async function start({ config, secrets } = here) {
   world.back = async () => {
     for (const end = Date.now() + 20_000; ; await wait(20)) {
       const { status } = await world.send("GET", "/api/nothing", { patience: 1_000 }).catch((error) => {
-        if (error.name !== "TimeoutError" && !["ECONNRESET", "ECONNREFUSED", "UND_ERR_SOCKET"].includes(error.cause?.code)) throw error;
+        if (error.name !== "TimeoutError" && !cutOff(error)) throw error;
         return {};
       });
       if (status === 404) return;
       if (Date.now() > end) throw new Error("the runtime didn't come back");
     }
-  };
-  /** Ends the runtime in the middle of whatever it does. The newest of our two runs the Worker. */
-  world.restart = async () => {
-    process.kill(Number(execFileSync("pgrep", ["-n", "-P", String(process.pid), "workerd"])), "SIGKILL");
-    await world.back();
   };
 
   world.family = (settings) => family(world, settings);
@@ -139,7 +136,12 @@ async function family(world, { name, adults, children, zone = "America/New_York"
     return local({ Pass: seconds });
   };
   home.removeAdult = (id) => local({ RemoveAdult: id });
-  home.crash = () => local("Crash");
+  /** Ends the runtime in the middle of a change and waits for the new one, which knows only what was stored. */
+  home.crash = async () => {
+    const error = await local("Crash").catch((error) => error);
+    if (!cutOff(error)) throw new Error("the runtime didn't end", { cause: error });
+    await world.back();
+  };
   home.rows = (sql) => local({ Rows: sql });
   /** Everything the family has, without what a refused request may write. */
   home.everything = async () => {

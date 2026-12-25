@@ -156,7 +156,7 @@ test("a command counts once, whatever happens in between", async () => {
   await parent.post(`/today/chores/${chore.id}/complete`, {}, { key: "tick" });
   refused(await take(), 409, "not_enough_points");
 
-  await world.restart();
+  await home.crash();
   const again = await parent.post("/children", child, { key });
   assert.deepEqual([again.text, again.headers.get("Idempotent-Replayed")], [all[0].text, "true"]);
   await parent.post(`/today/chores/${chore.id}/complete`, {}, { key: "tick" });

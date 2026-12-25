@@ -47,8 +47,7 @@ test("a crash hurts one request, and nothing of a half-done change stays", async
   const home = await world.family({ name: "Maple House", adults: [["Olive", "olive@example.test"]], children: ["Robin"] });
   const adult = await home.as("adult");
   const before = await home.everything();
-  await assert.rejects(home.crash());
-  await world.back();
+  await home.crash();
   assert.deepEqual(await home.everything(), before);
   assert.equal((await adult.post("/children", { name: "Wren" })).status, 201);
   assert.equal(world.log().filter((line) => /^panic at crates\/worker\/src\/household\/local\.rs:\d+$/.test(line)).length, 1, world.log().slice(-5).join("\n"));
