@@ -28,7 +28,8 @@ info:
     - On the web, `/signin?next=<path>`: sets the `__Host-session` cookie (30 days) and redirects to
       `next`. `next` must be a path of this app: it starts with one `/`, names no other site once
       resolved, and isn't under `/api`, `/signin` or `/login`. Anything else counts as `/`. Going
-      through it while signed in makes the sign-in recent again.
+      through it while signed in makes the sign-in recent again. A browser that was a wall display
+      stops being one: the server ends the display and its cookie.
     - In the iOS app, `/signin?for=app&challenge=<hash>`: redirects to `opencozy://signin?code=…`.
       `challenge` is the SHA-256 of the app's `verifier`, base64url, 43 characters.
       `POST /phone/sessions` swaps the code and the verifier for a session.
@@ -53,7 +54,8 @@ info:
     acts only for its own child. Its web view uses the `__Host-device` cookie (`device-web`, 24
     hours, also only its child). A present device cookie decides the request on its own: when it
     is no longer valid the request gets 401, never the adult or display cookie beside it, and
-    signing in while it is present is refused (`kid_device`, above).
+    signing in while it is present is refused (`kid_device`, above). A display cookie decides the
+    same way over an adult's beside it, and pairing a display ends the adult session in that browser.
     Clients send `X-OpenCozy-Client: <app>/<version>`; a client too old for the server gets 426.
 servers:
   - url: /api

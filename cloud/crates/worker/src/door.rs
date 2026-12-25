@@ -172,35 +172,36 @@ pub fn plain_address(address: &str) -> String {
     address.trim().to_ascii_lowercase()
 }
 
-/// What this request shows, in the order in which it counts. A signature or a header decides alone.
-/// So does a child's page: on their device nothing else may answer for it.
-pub fn shown(request: &Request) -> Result<Vec<Shown>, Fault> {
+/// What this request shows, which is one thing only: a signature, a header, or the cookie of a child's page
+/// or a wall. What else its browser holds may not answer for it, also when that one is no longer good:
+/// a parent's session on a shared screen would count what a child taps as a parent's.
+pub fn shown(request: &Request) -> Result<Option<Shown>, Fault> {
     let header = |name| request.headers().get(name);
     if let Some(device) = header("X-OpenCozy-Device")? {
         let sent = |name| header(name).map(Option::unwrap_or_default);
         let Ok(device) = device.parse() else {
-            return Ok(Vec::new());
+            return Ok(None);
         };
-        return Ok(vec![Shown::Signed(Signed {
+        return Ok(Some(Shown::Signed(Signed {
             device,
             timestamp: sent("X-OpenCozy-Timestamp")?,
             nonce: sent("X-OpenCozy-Nonce")?,
             signature: sent("X-OpenCozy-Signature")?,
-        })]);
+        })));
     }
     if let Some(sent) = header("Authorization")? {
         let token = sent.strip_prefix("Bearer ").filter(|token| {
             let known = |(_, prefix): &(Kind, &str)| token.strip_prefix(prefix).is_some_and(random);
             PREFIXES.iter().any(known)
         });
-        let door = token.map(|token| Shown::Token(of_token(BEARER, token)));
-        return Ok(door.into_iter().collect());
+        return Ok(token.map(|token| Shown::Token(of_token(BEARER, token))));
     }
-    if has_cookie(request, DEVICE)? {
-        return Ok(cookie(request, DEVICE)?.into_iter().collect());
+    for shared in [DEVICE, DISPLAY] {
+        if has_cookie(request, shared)? {
+            return cookie(request, shared);
+        }
     }
-    let both = [cookie(request, SESSION)?, cookie(request, DISPLAY)?];
-    Ok(both.into_iter().flatten().collect())
+    cookie(request, SESSION)
 }
 
 /// The door of the token in this cookie, if it could be one of ours.

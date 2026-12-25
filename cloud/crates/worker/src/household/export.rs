@@ -107,6 +107,30 @@ const FAMILY: &[List] = &[
         "SELECT json_object('name', blocked_site.name, 'list', iif(blocked_site.portal, 'gamePortals', 'games')) AS json
          FROM blocked_site ORDER BY blocked_site.portal, blocked_site.name",
     ),
+    (
+        "calendars",
+        "SELECT json_patch('{}', json_object('name', calendar.name, 'color', calendar.color,
+            'comesFrom', iif(calendar.provider = 'ics', 'a link', calendar.provider), 'key', calendar.house_key,
+            'shownOnTheWall', json(iif(calendar.shown, 'true', 'false')),
+            'added', strftime('%FT%TZ', calendar.created, 'unixepoch'),
+            'lastUpdate', strftime('%FT%TZ', calendar.synced, 'unixepoch'), 'problem', calendar.error)) AS json
+         FROM calendar ORDER BY calendar.name, calendar.rowid",
+    ),
+    (
+        "calendarEvents",
+        "SELECT json_patch('{}', json_object('calendar', calendar.name, 'title', calendar_event.title,
+            'starts', strftime('%FT%TZ', calendar_event.starts, 'unixepoch'),
+            'ends', strftime('%FT%TZ', calendar_event.ends, 'unixepoch'),
+            'firstDay', calendar_event.first_day, 'dayAfter', calendar_event.end_day,
+            'maybe', json(iif(calendar_event.tentative, 'true', 'null')),
+            'repeats', json(iif(calendar_event.repeats, 'true', 'null')),
+            'for', json((SELECT json_group_array(child.name) FROM child WHERE child.id IN (SELECT value FROM json_each(
+                (SELECT calendar_choice.children FROM calendar_choice
+                    WHERE calendar_choice.event IN (calendar_event.id, calendar_event.series)
+                    ORDER BY calendar_choice.event = calendar_event.series LIMIT 1))))))) AS json
+         FROM calendar_event JOIN calendar ON calendar.id = calendar_event.calendar
+         ORDER BY coalesce(calendar_event.first_day, date(calendar_event.starts, 'unixepoch')), calendar_event.starts",
+    ),
 ];
 
 /// What belongs to one child, whose ID is `child`.

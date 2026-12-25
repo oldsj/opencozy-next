@@ -95,6 +95,22 @@ delete what they have saved), and a command sent again later, also with a child'
   read again, such as a calendar link, is stored as `change.seal("calendar")?.close_text(&row_id, &link)?` gives it.
 - Put anything behind the feature `local` that a real household could need, or reach it from a request.
 
+## What Access has to be set to
+
+Signing in relies on these settings in Cloudflare Access, and the Worker can't see whether they are right:
+
+- **An application for one path**, `/signin` on the app's own host. Its audience tag is `ACCESS_AUDIENCE`, the team's name
+  `ACCESS_TEAM` (`wrangler.jsonc`).
+- **Session duration: the shortest, "immediate timeout".** With a longer one Access sends the token it made before. The
+  Worker takes only one that is at most two minutes old and that it hasn't seen, so signing in a second time fails, and
+  with it everything that asks for a fresh sign-in.
+- **A second check at every login** (Face ID, a fingerprint or a security key), and the shortest global session. Without
+  it Access may make a new token without asking anybody, and then a fresh sign-in shows only that the browser is the same.
+- **Exact addresses** in the policy, one per parent. Never everybody with a Google account.
+
+Try them after each change: sign in, sign in again within two minutes, and again after five. Each time it has to work and
+to ask for the second check. This comes from Cloudflare's documentation and hasn't been tried on a real account yet.
+
 ## The operator
 
 Whoever runs the installation makes families, starts them, and brings back backups. No request from outside leads to any
@@ -122,26 +138,29 @@ It needs `npx wrangler login`, or `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TO
 | `new {"Make": …}` | A new family, not started. It has a `name`, a `zone` (`America/New_York`), `parents` (each a `name` and an `email`) and `children` (each a `name`, and if they had one in the app from before, that `id`; also a `color`) |
 | `<object> try-import @…`, `<object> import @…` | [The import](#the-import) |
 | `<object> {"Started": true}` | Its apps use this server from now on. With `false` they go back to the one from before; the Worker takes up to a minute to notice, so start that one after it |
+| `<object> {"AddParent": …}` | One more parent, with a `name` and an `email` |
 | `<object> "Who"` | Which family is in it, and from which backup |
 | `<object> "BackUp"`, `new {"Restore": …}`, `<object> {"TakeOver": …}`, `<object> "OpenDoors"` | [Backups](#backups) |
 
 - `@` and a path instead of the question reads it from a file. Real names belong there, and the file outside of every Git
   repository; the script refuses it otherwise.
-- `import`, `Restore`, `TakeOver` and `{"Started": false}` say which family and which backup they are about, and want the
-  family's ID on the next line.
+- `import`, `AddParent`, `Restore`, `TakeOver` and `{"Started": false}` say which family and which backup they are about,
+  and want the family's ID on the next line.
 - When the lines come from a file or a program, the first refusal ends it.
-- Later parents are added in the app (`household/adults.rs`). Access has a list of addresses of its own, so theirs goes in
-  there too.
+- When `Make` stops halfway, ask the same again at the object that it had named. It goes on, with the same ID.
+- Later parents are added in the app (`household/adults.rs`). `AddParent` is for when no parent can sign in any more. The
+  others get a notification about it. Whoever is new can remove the account that is lost, in the app.
+- Access has a list of addresses of its own, so a later parent's goes in there too.
 
 ## The import
 
 For a family that had the app from before. [The operator](#the-operator) fills their household with a file of what they
 had there, and all of it is kept or nothing (`household/import.rs`).
 
-1. Make the family, its children with their old IDs. Parents sign in, and walls and devices are paired. Nothing else
-   works yet, because it hasn't started.
-2. Stop the app from before, at a moment when nothing waits for a parent and no time runs. Make the file from a backup
-   of it that is newer than that. Never start it again while this one says "started".
+1. Make the family, its children with their old IDs: from `family.json`, out of an earlier backup. Parents sign in, and
+   walls and devices are paired. Nothing else works yet, because it hasn't started.
+2. Stop the app from before, at a moment when nothing waits for a parent and no time runs. Then make a backup of it, and
+   [the files](#the-backup-from-before) from that. Never start it again while this one says "started".
 3. `<object> "BackUp"`. This one is the way to a second try: it has the family without the data.
 4. `<object> try-import @/somewhere/private/move.jsonl` says how it would go, and keeps nothing. Then the same with `import`.
 5. `<object> {"Started": true}`.
@@ -153,6 +172,23 @@ by its number. It never says what is in it.
 The next day is then the household's first. Nothing dated earlier can be ticked, approved or paid here, late or not,
 because it may have been paid there. A parent can still take back what was. What a learning app sends has no date, only
 an ID, and the IDs that were paid come along. So one that is sent again isn't paid again, and a new one counts at once.
+
+### The backup from before
+
+`operator/old.mjs` reads it on your machine, without a network, and writes what `Make` and `import` take:
+
+```text
+$ cd cloud && node operator/old.mjs /somewhere/private/backup.sql "2026-03-09 20:15" /somewhere/private/move
+```
+
+- The backup is what `pg_dump` writes as plain text. From another format: `pg_restore -f backup.sql backup.dump`.
+- The time is when it was made. By that it knows what still ran.
+- What waits for a parent, and time that runs, doesn't come along. It counts those first and writes nothing. It is better
+  to settle them in the old app and make a new backup. `--leave-waiting` goes on without them.
+- The new folder gets `family.json`, `move.jsonl` and `report.txt`, which only you can read. In the report is what every
+  child has, to compare with the old app, and which TV gets which number, for the house. The screen shows only counts.
+- It stops at a table or a column that it doesn't know, or when the old app's tables are at another step.
+- Neither the backup nor the folder can be in a Git repository. Delete them when the move is done.
 
 ### The file
 
@@ -196,7 +232,8 @@ words can't quote what is in the file.
 `household/backup.rs` writes one each night at 3 AM, on the family's clock: every table, as it finds them in the
 database, so yours is in it without a word from you. It holds only `TEXT` and `INTEGER` columns, exactly; with any other
 it fails. It is sealed with `SEAL_KEY` and lies in R2 as `<household>/<time>`. After 30 days it goes. When none has worked
-for six hours, the parents are told.
+for two nights, the parents hear of it, once. What counts is when the last one worked, so it doesn't matter whether the
+next one failed, crashed or never began.
 
 `household/restore.rs` brings one back. [The operator](#the-operator) asks:
 
@@ -212,11 +249,15 @@ for six hours, the parents are told.
   again. The operator's `BackUp`, `OpenDoors` and `Started` are refused there too: they would tell of the old copy. It
   keeps its data, and `TakeOver` at that one is the way back, also when step 3 stopped halfway.
 - Before an object does its jobs, it asks the Directory whether the family is still there, and stops if not. So one that
-  was lost and wakes up later doesn't back up its old copy, or send anything.
+  was lost and wakes up later doesn't back up its old copy, or send anything. It stops as well when it tells the Directory
+  about a door, which believes only the object that has the family. For up to a minute the Worker may still send somebody
+  there, and what they change is lost.
 - Codes that open something once don't come back. If your area has any, add a line in `still_open`.
 - Whoever was removed since the backup stays out: a parent, a phone, a wall, a child's device, a key. Whoever came since
   has to sign in or pair again. A parent whose address was changed since is out too, unless their ID is in `parents`. It
   refuses to leave a family without a parent.
+- All else is as it was that night. A child who was archived since is there again, and a device that was given to another
+  child is back with the one from before, and works. So look at both afterwards.
 - The bucket gets a rule, once, so that nobody can delete a backup in its first 14 days:
   `wrangler r2 bucket lock add opencozy-backups two-weeks "" --retention-days 14`.
 - `SEAL_KEY` isn't in the backups. Without it they are worth nothing, so it has to be kept somewhere else too.
@@ -238,4 +279,4 @@ Nobody finds their family without it, and it isn't in the backups. All it knows 
 
 ## What isn't here yet
 
-- What reads a backup of the app from before and writes the file for [the import](#the-import).
+- The page with what changed since the switch, for the way back.

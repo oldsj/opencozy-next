@@ -3,7 +3,7 @@
 use super::{
     Asked, Household, jobs,
     live::Topic,
-    people,
+    people, restore,
     work::{Change, Look},
 };
 use crate::{
@@ -395,9 +395,12 @@ pub async fn send_doors(household: &Household) -> Result<(), Fault> {
     };
     let call = directory::Call::Doors {
         household: people::id(&household.store)?,
+        store: must(household.state.id().name())?,
         doors,
     };
-    let _: directory::Reply = objects::directory(&household.env, &call).await?;
+    if let directory::Reply::Moved = objects::directory(&household.env, &call).await? {
+        return restore::stop(household).await;
+    }
     household.store.run(
         "DELETE FROM door_change WHERE number <= ?1->>'last'",
         json!({"last": last}),

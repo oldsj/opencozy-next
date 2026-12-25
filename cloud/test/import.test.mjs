@@ -11,6 +11,10 @@ after(() => world.close());
 const NOT_MOVED = {
   adult: "made with the household",
   backup: "how the backups are doing",
+  calendar: "everybody connects theirs again",
+  calendar_added: "a limit on new links, an hour long",
+  calendar_choice: "goes with the calendar's events",
+  calendar_event: "comes anew with its calendar",
   clock: "only for tests",
   code: "a sign-in that is over in two minutes",
   command: "answers to requests, thrown away after a week",

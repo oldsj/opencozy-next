@@ -28,7 +28,8 @@ info:
     - On the web, `/signin?next=<path>`: sets the `__Host-session` cookie (30 days) and redirects to
       `next`. `next` must be a path of this app: it starts with one `/`, names no other site once
       resolved, and isn't under `/api`, `/signin` or `/login`. Anything else counts as `/`. Going
-      through it while signed in makes the sign-in recent again.
+      through it while signed in makes the sign-in recent again. A browser that was a wall display
+      stops being one: the server ends the display and its cookie.
     - In the iOS app, `/signin?for=app&challenge=<hash>`: redirects to `opencozy://signin?code=…`.
       `challenge` is the SHA-256 of the app's `verifier`, base64url, 43 characters.
       `POST /phone/sessions` swaps the code and the verifier for a session.
@@ -53,7 +54,8 @@ info:
     acts only for its own child. Its web view uses the `__Host-device` cookie (`device-web`, 24
     hours, also only its child). A present device cookie decides the request on its own: when it
     is no longer valid the request gets 401, never the adult or display cookie beside it, and
-    signing in while it is present is refused (`kid_device`, above).
+    signing in while it is present is refused (`kid_device`, above). A display cookie decides the
+    same way over an adult's beside it, and pairing a display ends the adult session in that browser.
     Clients send `X-OpenCozy-Client: <app>/<version>`; a client too old for the server gets 426.
 servers:
   - url: /api
@@ -878,8 +880,8 @@ paths:
       operationId: getDisplaySession
       summary: What this wall display may show
       description: |
-        Its scopes, so the board offers only what it can load, and the cards of the view a parent chose
-        for it. Cards outside its scopes are left out. Ask again on the live topic `views`.
+        Whose wall it is, its scopes, so the board offers only what it can load, and the cards of the
+        view a parent chose for it. Cards outside its scopes are left out. Ask again on the live topic `views`.
       tags:
         - displays
       x-actors:
@@ -888,7 +890,7 @@ paths:
         - today
       responses:
         '200':
-          description: This display's scopes and view
+          description: This display's household, scopes and view
           content:
             application/json:
               schema:
@@ -4053,6 +4055,7 @@ paths:
         - name: from
           in: query
           required: true
+          example: '2026-12-24'
           schema:
             type: string
             format: date
@@ -4060,6 +4063,7 @@ paths:
           in: query
           required: true
           description: Exclusive
+          example: '2026-12-31'
           schema:
             type: string
             format: date
@@ -4195,8 +4199,9 @@ paths:
       description: |
         The link is stored encrypted and never shown back. The first refresh runs within a minute;
         until then the calendar has no `lastSyncAt`. 409 `calendar_exists` when the household
-        already follows that link; 422 `invalid_link`, or `not_configured` when the server has no
-        secret keys (OPENCOZY_SECRET_KEYS); 422 `too_many_calendars` past 50.
+        already follows that link; 422 `invalid_link` for anything but https (webcal counts as https) at a
+        public name on its usual port; 422 `too_many_calendars` past 50; 429 `too_many_requests` when
+        many were added within an hour; 503 `not_set_up` when the server has no key to encrypt with.
       tags:
         - calendar
       x-actors:
@@ -4355,6 +4360,7 @@ paths:
         - name: expectedVersion
           in: query
           required: true
+          example: 1
           schema:
             type: integer
             minimum: 1
@@ -4828,7 +4834,7 @@ paths:
 
         Only a calendar added with addHouseCalendar can be written: any other `calendar` is 404
         `unknown_calendar`, the same whether or not it exists. 422 `invalid_span` when `from` is before
-        yesterday, `to` isn't after `from`, or it is more than 42 days; 422 `invalid_event` for an event
+        yesterday, `to` isn't after `from` or is more than 92 days from today, or it is more than 42 days; 422 `invalid_event` for an event
         that doesn't touch the span, ends before it starts, or has the uid and start of another. Send a
         new UUID as the Idempotency-Key each time.
       tags:
@@ -6374,8 +6380,11 @@ components:
     DisplaySession:
       type: object
       required:
+        - household
         - scopes
       properties:
+        household:
+          $ref: '#/components/schemas/Household'
         scopes:
           type: array
           items:
@@ -8502,7 +8511,7 @@ components:
           type: string
           minLength: 1
           maxLength: 2048
-          description: https, http or webcal
+          description: https or webcal
         color:
           $ref: '#/components/schemas/ProfileColor'
         showOnDisplay:

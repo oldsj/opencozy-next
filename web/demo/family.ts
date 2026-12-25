@@ -533,7 +533,7 @@ on('get', '/device/session', () => {
 });
 on('get', '/display/session', () => {
   const view = views.find((v) => v.id === wall.viewId);
-  return ok({ scopes: wall.scopes, ...(view ? { cards: view.cards } : {}) });
+  return ok({ household, scopes: wall.scopes, ...(view ? { cards: view.cards } : {}) });
 });
 on('get', '/today', () => ok({ householdDay: localDate(new Date()), serverTime: iso(), children: live().filter((k) => !deviceChild || k.id === deviceChild).map(todayOf) }));
 

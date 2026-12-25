@@ -1,19 +1,23 @@
-//! What the house asks and reports about its TVs. Its router asks every few seconds which of them may be
-//! online, and keeps the others off. It says which ones try anyway, and the smart-home system says when one
-//! is turned on or off. Both know a TV by its key and nothing else.
+//! What the house asks and reports. Its router asks every few seconds which TVs may be online, and keeps the
+//! others off. It says which ones try anyway, and the smart-home system says when one is turned on or off.
+//! Both know a TV by its key and nothing else. The router also asks whose games it may let through.
 use super::{
+    credentials::Caller,
     jobs::Kind,
+    people,
     push::{self, What},
+    screen_time,
     tvs::{self, Row, State},
-    work::Change,
+    work::{Change, Look},
 };
 use crate::{
     answer::{Answer, ok},
     fault::{Fault, refused},
 };
 use api::types::{
-    TvAllowance, TvAllowances, TvAttempt, TvAttemptResult, TvAttemptResultState, TvAttemptResults,
-    TvPowerReport, TvPowerResult, TvPromptSource,
+    GetGamesAllowancesAnswer, GetGamesAllowancesAnswerAllowancesItem, TvAllowance, TvAllowances,
+    TvAttempt, TvAttemptResult, TvAttemptResultState, TvAttemptResults, TvPowerReport,
+    TvPowerResult, TvPromptSource,
 };
 use rules::{
     HOUSE_SECONDS, Moment,
@@ -60,6 +64,27 @@ pub fn allowances(change: &Change) -> Result<Answer, Fault> {
     }
     ok(&TvAllowances {
         server_time: change.time()?,
+        allowances,
+    })
+}
+
+/// Which children have iPad time running, and for how long the house may let their games through.
+pub fn games(look: &Look, caller: &Caller) -> Result<Answer, Fault> {
+    let mut allowances = Vec::new();
+    for child in people::children(look, None)? {
+        if child.archived || !caller.may_act_for(child.id) {
+            continue;
+        }
+        let seconds = screen_time::load(look, child.id, None)?.games_seconds(look.now);
+        if seconds > 0 {
+            allowances.push(GetGamesAllowancesAnswerAllowancesItem {
+                child_id: child.id,
+                seconds_remaining: seconds,
+            });
+        }
+    }
+    ok(&GetGamesAllowancesAnswer {
+        server_time: look.time()?,
         allowances,
     })
 }

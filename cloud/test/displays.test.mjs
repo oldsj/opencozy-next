@@ -16,7 +16,7 @@ async function wall() {
   const headers = { "CF-Connecting-IP": address() };
   const started = await world.send("POST", "/api/display/pairings", { headers });
   const waiting = cookieOf(started);
-  return { code: started.body.code, waiting, claim: () => world.send("POST", "/api/display/pairings/claim", { headers: { ...headers, Cookie: waiting } }) };
+  return { code: started.body.code, waiting, claim: (beside = "") => world.send("POST", "/api/display/pairings/claim", { headers: { ...headers, Cookie: `${waiting}; ${beside}` } }) };
 }
 const family = (name) => world.family({ name, adults: [["Olive", `${crypto.randomUUID()}@example.test`]], children: ["Robin"] });
 
@@ -40,7 +40,8 @@ test("a wall gets in with a parent's yes, may do what it was given, and is out a
   assert.match(claimed.headers.get("Set-Cookie"), /^__Host-display=[\w-]{43}; Path=\/; Max-Age=34560000; HttpOnly; Secure; SameSite=Lax$/);
   const headers = { Cookie: cookieOf(claimed) };
   const get = (path) => world.send("GET", `/api${path}`, { headers });
-  assert.deepEqual((await get("/display/session")).body, { scopes: ["today", "meals"] });
+  const { household, ...shows } = (await get("/display/session")).body;
+  assert.deepEqual([household.name, shows], ["Maple House", { scopes: ["today", "meals"] }]);
   assert.equal((await get("/today")).status, 200);
   for (const path of ["/home/tiles", "/displays", "/inbox"]) assert.equal((await get(path)).status, 403, path);
 
@@ -48,6 +49,27 @@ test("a wall gets in with a parent's yes, may do what it was given, and is out a
   assert.equal((await get("/today")).status, 401);
   assert.equal((await screen.claim()).status, 404, "its old cookie doesn't bring it back");
   assert.equal(code(await adult.post("/displays", { code: screen.code, name: "Again", scopes: ["today"] })), "no_such_code");
+});
+
+test("a browser that is a wall never acts as a parent", async () => {
+  const home = await family("Maple House");
+  const adult = await home.as("adult");
+  const chore = await adult.made("/chores", { childId: home.children[0], title: "Feed the cat", points: 5 });
+  const here = await home.as("adult"); // the browser that becomes the wall
+  assert.equal((await here.get("/display/session")).status, 403, "a parent is no wall");
+  const screen = await wall();
+  await here.made("/displays", { code: screen.code, name: "Kitchen", scopes: ["today"] });
+  const claimed = await screen.claim(here.cookie);
+  const [display, session] = claimed.headers.getSetCookie();
+  assert.match(session, /^__Host-session=; Path=\/; Max-Age=0;/);
+  assert.equal((await here.get("/auth/me")).status, 401, "ended on the server too");
+
+  const both = { Cookie: `${adult.cookie}; ${display.split(";")[0]}` };
+  const ask = (method, path, body) => world.send(method, `/api${path}`, { headers: both, body });
+  assert.equal((await ask("POST", `/today/chores/${chore.id}/complete`)).body.state, "pending");
+  assert.equal((await ask("POST", `/children/${home.children[0]}/points`, { points: 5, reason: "x" })).status, 403);
+  assert.equal((await adult.send("DELETE", `/displays/${claimed.body.id}`)).status, 204);
+  assert.equal((await ask("GET", "/today")).status, 401, "nor once the wall is removed");
 });
 
 test("a view shows no wall more than it may see, and is gone from the walls when it is removed", async () => {
