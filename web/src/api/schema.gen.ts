@@ -1023,10 +1023,18 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The household's chores */
+        /**
+         * The household's chores
+         * @description One with a date is removed by itself 14 days after it (history stays).
+         */
         get: operations["listChores"];
         put?: never;
-        /** Add a chore for a child */
+        /**
+         * Add a chore for a child, on days of the week or for one date
+         * @description With `date` ("do this on Saturday") it is on that day only. `date` is today or later, at most
+         *     366 days ahead: otherwise 422 `invalid_date`. `date` together with any `days` is 422
+         *     `days_and_date`.
+         */
         post: operations["createChore"];
         delete?: never;
         options?: never;
@@ -1042,7 +1050,12 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Edit a chore; a new child takes it from today (earned points stay) */
+        /**
+         * Edit a chore; a new child takes it from today (earned points stay)
+         * @description Saves all of it: without `date` it goes back to its `days`. Moving it to another date asks for it
+         *     again, and it pays once for each date. `date` follows the rules of createChore, except that the
+         *     date it already has may stay, also when it is over.
+         */
         put: operations["updateChore"];
         post?: never;
         /** Remove a chore from now on (history stays) */
@@ -2593,12 +2606,27 @@ export interface components {
         };
         /** @description Weekdays it is on, 0 (Sunday) to 6 (Saturday). Empty or missing means every day. */
         Days: number[];
+        /**
+         * Format: date
+         * @description The one date it is on, instead of days of the week
+         */
+        OnDate: string;
+        /**
+         * @description How a chore with a date is going. `missed` is an open one after its date. It stays missed, though a
+         *     tick for that day still counts for two days (completeChore).
+         * @enum {string}
+         */
+        DateState: "open" | "pending" | "complete" | "missed";
         Chore: {
             id: components["schemas"]["Id"];
             childId: components["schemas"]["Id"];
             title: string;
             points: number;
+            /** @description Empty when it has a date; every day is all seven */
             days: components["schemas"]["Days"];
+            date?: components["schemas"]["OnDate"];
+            /** @description There when it has a date */
+            dateState?: components["schemas"]["DateState"];
             version: components["schemas"]["Version"];
         };
         Points: number;
@@ -2607,12 +2635,14 @@ export interface components {
             title: components["schemas"]["Title"];
             points: components["schemas"]["Points"];
             days?: components["schemas"]["Days"];
+            date?: components["schemas"]["OnDate"];
         };
         ChoreEdit: {
             childId: components["schemas"]["Id"];
             title: components["schemas"]["Title"];
             points: components["schemas"]["Points"];
             days: components["schemas"]["Days"];
+            date?: components["schemas"]["OnDate"];
             expectedVersion: components["schemas"]["Version"];
         };
         Routine: {
@@ -5681,9 +5711,10 @@ export interface operations {
                 /**
                  * @example {
                  *       "childId": "0190f0e0-0000-7000-8000-000000000001",
-                 *       "title": "Feed the cat",
-                 *       "points": 4,
+                 *       "title": "Rake the leaves",
+                 *       "points": 8,
                  *       "days": [],
+                 *       "date": "2027-01-02",
                  *       "expectedVersion": 3
                  *     }
                  */
