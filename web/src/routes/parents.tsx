@@ -110,7 +110,7 @@ export function ParentsPage() {
       <ConfirmDialog
         open={removing !== null}
         title={removing ? `Remove ${removing.name}?` : ''}
-        description="They are signed out everywhere at once, on phones too. What they did stays in the history."
+        description="They are signed out everywhere at once, on phones too, and their Google calendars are disconnected. What they did stays in the history."
         confirmLabel="Remove"
         tone="danger"
         pending={remove.isPending || walls.isLoading || devices.isLoading || keys.isLoading}

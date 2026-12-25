@@ -5,7 +5,7 @@
 use super::{
     Household,
     credentials::{self, Caller},
-    devices,
+    devices, google,
     live::Topic,
     people,
     work::{Change, Look},
@@ -93,8 +93,8 @@ pub fn add(change: &Change, name: &str, address: &str) -> Result<Uuid, Fault> {
     Ok(id)
 }
 
-/// They are out everywhere, at once, and perhaps what they paired or made is too. What they did stays in
-/// the history.
+/// They are out everywhere, at once. The calendars of their Google accounts go too, and perhaps what they
+/// paired or made. What they did stays in the history.
 pub fn remove(change: &Change, id: Uuid, with_made: bool) -> Result<(), Fault> {
     let address: Option<String> = change
         .returning(
@@ -104,6 +104,7 @@ pub fn remove(change: &Change, id: Uuid, with_made: bool) -> Result<(), Fault> {
         )?
         .pop();
     shut_out(change, id, &address.ok_or_else(not_found)?)?;
+    google::disconnect_all_of(change, id)?;
     if with_made {
         credentials::remove_made_by(change, id)?;
     }

@@ -15,6 +15,9 @@ pub struct Answer {
     /// A session for the browser. It is never stored (`commands.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cookie: Option<String>,
+    /// Where the browser goes on: a page of ours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
 }
 
 pub fn ok(value: &impl Serialize) -> Result<Answer, Fault> {
@@ -44,6 +47,14 @@ pub fn nothing() -> Result<Answer, Fault> {
     Ok(plain(204, None))
 }
 
+/// For a browser that came here from somewhere else.
+pub fn onward(to: String) -> Answer {
+    Answer {
+        to: Some(to),
+        ..plain(303, None)
+    }
+}
+
 fn with(status: u16, value: &impl Serialize) -> Result<Answer, Fault> {
     Ok(plain(status, Some(serde_json::to_string(value)?)))
 }
@@ -55,6 +66,7 @@ const fn plain(status: u16, json: Option<String>) -> Answer {
         code: None,
         replayed: false,
         cookie: None,
+        to: None,
     }
 }
 

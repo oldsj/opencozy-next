@@ -1618,10 +1618,11 @@ export interface paths {
         /**
          * Start connecting a Google account
          * @description Returns Google's consent page to open in this browser. Google sends the adult back to
-         *     `GET /calendar/google/callback`, which only the same signed-in adult can complete, once,
-         *     within ten minutes. 422 `not_configured` when this server has no Google client
-         *     (GOOGLE_CLIENT_ID). The 10-account limit is checked when Google sends the adult back
-         *     (`too_many`), since connecting an account that is already connected must still work.
+         *     `GET /calendar/google/callback`, which only the same session can complete, once, within ten
+         *     minutes; connecting again in the same browser ends the one before. 422 `not_configured` when
+         *     this server has no Google client; 503 `not_set_up` when it has no key to encrypt with. The
+         *     10-account limit is checked when Google sends the adult back (`too_many`), since connecting an
+         *     account that is already connected must still work.
          */
         post: operations["connectGoogle"];
         delete?: never;
@@ -1639,9 +1640,9 @@ export interface paths {
         };
         /**
          * Where Google sends the adult back after consent
-         * @description Finishes a connect started by this adult and redirects to `/calendars?google=<outcome>`:
+         * @description Finishes a connect started in this browser and redirects to `/calendars?google=<outcome>`:
          *     `connected` (with `&connection=<id>`), `denied` (the adult declined), `scope_missing` (the
-         *     calendar permission was unticked), `expired` (no such connect for this adult, or used or
+         *     calendar permission was unticked), `expired` (no such connect in this browser, or used or
          *     older than ten minutes), `too_many` (the household already has 10 other accounts; the new
          *     token is revoked and nothing is stored) or `failed`. Connecting an account that is already
          *     connected replaces its token and clears "reconnect needed".
@@ -1690,9 +1691,10 @@ export interface paths {
         /**
          * Disconnect a Google account, with every calendar followed through it
          * @description Deletes the account's token and stops following its calendars, with their events and who
-         *     they were for. After the change commits, the server asks Google to revoke the token (best
-         *     effort). Google revokes the whole grant, so the same Google account connected in another
-         *     household on this server has to be connected again there.
+         *     they were for. The server then asks Google to revoke the token, and tries for a day. Google
+         *     revokes the whole grant, so the same Google account connected in another household on this
+         *     server has to be connected again there. Removing the adult who connected an account last
+         *     disconnects it in the same way.
          */
         delete: operations["disconnectGoogle"];
         options?: never;
@@ -1718,7 +1720,8 @@ export interface paths {
         put?: never;
         /**
          * Follow one of a connected account's calendars
-         * @description The first refresh runs within a minute. 409 `calendar_exists` when the household already
+         * @description The first refresh runs within a minute. Of an event that is private in Google only the time is
+         *     kept, without its title. 409 `calendar_exists` when the household already
          *     follows it; 422 `too_many_calendars` past 50, `reconnect_needed` when the account must be
          *     connected again.
          */
@@ -7802,6 +7805,7 @@ export interface operations {
     disconnectGoogle: {
         parameters: {
             query: {
+                /** @example 1 */
                 expectedVersion: number;
             };
             header: {
