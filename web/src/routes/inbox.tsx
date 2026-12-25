@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Button, ChoiceGroup, EmptyState, List, ListRow, Notice, PageHeader, pointsLabel, ProfileAvatar, Section, Sheet, Textarea } from '@app/design';
 
 import { $api, errorMessage, idempotencyKey, type InboxItem } from '../api/client';
+import { useFamilyTime } from '../offline/clock';
 import { timeChoices } from './screen-time-logic';
 import { TV_REFRESH_MS } from './tv';
 import { TvsAsking } from './tvs';
@@ -18,11 +19,12 @@ const kindLabels: Record<InboxItem['kind'], string> = {
   time_request: 'Time request',
 };
 
-const when = new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+const when = { weekday: 'short', hour: 'numeric', minute: '2-digit' } as const;
 
 // Manage: what the children finished, oldest first. Approving pays the points; sending back
 // leaves the chore on the child's list with the reason beside it.
 export function InboxPage() {
+  const time = useFamilyTime(when);
   const queryClient = useQueryClient();
   // As often as the TVs page: a TV asking "Who's watching?" is waiting to go online.
   const inbox = $api.useQuery('get', '/inbox', {}, { refetchInterval: TV_REFRESH_MS });
@@ -55,7 +57,7 @@ export function InboxPage() {
         <Section title="Waiting for you" count={items.length}>
           <List aria-label="Waiting for you">
             {items.map((item) => {
-              const meta = [item.child.name, item.points === undefined ? null : item.kind === 'redemption' ? `costs ${pointsLabel(item.points)}` : pointsLabel(item.points), kindLabels[item.kind], when.format(new Date(item.submittedAt))]
+              const meta = [item.child.name, item.points === undefined ? null : item.kind === 'redemption' ? `costs ${pointsLabel(item.points)}` : pointsLabel(item.points), kindLabels[item.kind], time(item.submittedAt)]
                 .filter(Boolean)
                 .join(' · ');
               return (

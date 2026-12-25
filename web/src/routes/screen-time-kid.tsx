@@ -5,10 +5,9 @@ import { Button, ChoiceGroup, Countdown, Notice, Panel, Tag } from '@app/design'
 
 import { $api, errorMessage, useAttempts, type Child } from '../api/client';
 import { screenTimeChanged } from '../api/native';
+import { useFamilyTime } from '../offline/clock';
 import { useOffline } from '../offline/on-device';
 import { comesBack, minutesLabel, screenState, spendChoices, useServerNow, type ScreenTime } from './screen-time-logic';
-
-const clockTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
 function useKidScreenTime(kid: Child) {
   const path = { params: { path: { childId: kid.id } } };
@@ -33,6 +32,7 @@ export function KidTimeLeft({ kid }: { kid: Child }) {
 // for more. The iPad app unlocks itself from the same screen time (its allowance), so this only
 // asks; it never unlocks anything.
 export function KidScreenTime({ kid }: { kid: Child }) {
+  const time = useFamilyTime();
   const queryClient = useQueryClient();
   const { path, query, now } = useKidScreenTime(kid);
   const put = (st: ScreenTime) => { queryClient.setQueryData(['get', '/children/{childId}/screen-time', path], st); };
@@ -51,7 +51,7 @@ export function KidScreenTime({ kid }: { kid: Child }) {
   }
   const s = screenState(st, now);
   const closed = st.hoursNow && !st.hoursNow.open;
-  const opens = closed && st.hoursNow?.opensAt ? clockTime.format(new Date(st.hoursNow.opensAt)) : null;
+  const opens = closed && st.hoursNow?.opensAt ? time(st.hoursNow.opensAt) : null;
   const waiting = st.timeRequest?.state === 'pending';
   const start = (minutes: number) => {
     // One key per tap on this amount while the bank is the same: a retry never spends twice.
