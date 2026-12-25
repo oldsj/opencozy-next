@@ -136,7 +136,10 @@ pub fn find(store: &Store, now: &Now, asked: &Asked) -> Result<Option<Caller>, F
     let caller: Option<Caller> = store.one(
         "SELECT json_object('id', id, 'kind', kind, 'adult', adult, 'device', device, 'scopes', json(scopes),
             'children', json(children), 'signed_in', signed_in, 'until', until, 'used', used) AS json
-         FROM credential WHERE door = ?1->>'door' AND (until IS NULL OR until > ?1->>'now')",
+         FROM credential WHERE door = ?1->>'door' AND (until IS NULL OR until > ?1->>'now')
+            -- A device is out while its child is archived, and so is the page on it.
+            AND (kind NOT IN ('device', 'device-web')
+                OR children ->> '$[0]' IN (SELECT id FROM child WHERE archived IS NULL))",
         json!({"door": asked.shown.door(), "now": now.at.0}),
     )?;
     let Some(mut caller) = caller else {
@@ -216,7 +219,8 @@ fn canonical(asked: &Asked, signed: &Signed) -> Result<String, Fault> {
     ))
 }
 
-async fn verify(key: &[u8], signature: &[u8], text: &str) -> Result<bool, JsValue> {
+/// Whether the holder of this key signed this text. An error is a key that isn't one.
+pub async fn verify(key: &[u8], signature: &[u8], text: &str) -> Result<bool, JsValue> {
     let curve = object([
         ("name", "ECDSA".into()),
         ("namedCurve", "P-256".into()),

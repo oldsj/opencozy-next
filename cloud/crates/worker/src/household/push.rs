@@ -101,7 +101,6 @@ pub fn parents(change: &Change, what: What) -> Result<(), Fault> {
 
 /// Wakes this child's device, so that it asks what has changed. It shows nothing. `device` is the
 /// ID of its credential.
-#[allow(dead_code, reason = "the devices' own area calls it")]
 pub fn device(change: &Change, device: Uuid) -> Result<(), Fault> {
     send_later(change, device, None)
 }

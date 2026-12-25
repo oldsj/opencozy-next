@@ -86,14 +86,14 @@ pub fn of_code(code: &str) -> String {
 /// Letters and digits that nobody mistakes for one another: 31 of them.
 const CODE: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
-/// The code that a wall screen shows.
-pub fn new_wall_code() -> Result<String, Fault> {
+/// A code to type, this many characters long.
+pub fn new_code(long: usize) -> Result<String, Fault> {
     let mut code = String::new();
-    while code.len() < 6 {
+    while code.len() < long {
         for byte in runtime::random::<16>()? {
             // Five bits. The one that is no letter is thrown away, so that all are equally likely.
             if let Some(letter) = CODE.get(usize::from(byte & 31))
-                && code.len() < 6
+                && code.len() < long
             {
                 code.push(char::from(*letter));
             }
@@ -104,8 +104,25 @@ pub fn new_wall_code() -> Result<String, Fault> {
 
 /// What the Directory knows a wall's code by, however a parent types it.
 pub fn of_wall_code(code: &str) -> String {
-    let plain = code.replace(['-', ' '], "").to_ascii_uppercase();
-    of_token("wall-code", &plain)
+    of_token("wall-code", &plain_code(code))
+}
+
+fn plain_code(typed: &str) -> String {
+    typed.replace(['-', ' '], "").to_ascii_uppercase()
+}
+
+/// The door of an offer to pair a child's device: the token in its QR code, and the code to type.
+pub fn of_pairing_token(token: &str) -> String {
+    of_token("pairing", token)
+}
+
+pub fn of_pairing_code(code: &str) -> String {
+    of_token("pairing-code", &plain_code(code))
+}
+
+/// The door of a link that opens a child's page.
+pub fn of_link(token: &str) -> String {
+    of_token("link", token)
 }
 
 /// The waiting wall that sends this: its door, and the token that will open it. It holds the token from

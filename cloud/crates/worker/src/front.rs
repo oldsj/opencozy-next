@@ -6,13 +6,13 @@ use crate::{
     door::{self, Shown},
     fault::{Fault, not_found, refuse, refused},
     household::{self, Asked, NOT_READY, not_ready, sign_in_first},
-    objects, pairing,
+    limit, objects, pairing,
     runtime::{hash, now_ms, read},
     signin::session_cookie,
 };
 use api::{
     Found, Operation, Parameters,
-    requests::{AuthChange, DisplaysChange, PhonesChange, Request as Wanted},
+    requests::{AuthChange, DevicesChange, DisplaysChange, PhonesChange, Request as Wanted},
     types::GetStartedAnswer,
 };
 use std::cell::RefCell;
@@ -136,7 +136,7 @@ pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<An
 }
 
 /// Where a door leads. A door that leads nowhere is asked for each time.
-async fn leads(env: &Env, door: String) -> Result<Option<Leads>, Fault> {
+pub async fn leads(env: &Env, door: String) -> Result<Option<Leads>, Fault> {
     let now = now_ms();
     let fresh = |(since, _): &&(i64, Leads)| now - since < REMEMBER_MS;
     let known = KNOWN.with_borrow(|known| known.get(&door).filter(fresh).cloned());
@@ -180,7 +180,7 @@ async fn body(request: &mut Request, limit: usize) -> Result<String, Fault> {
 
 /// Whether a browser says that this comes from another site's page, which would act with the cookies
 /// of whoever visits it. Programs say nothing, and have no cookies.
-fn from_another_site(request: &Request, here: &Url) -> Result<bool, Fault> {
+pub fn from_another_site(request: &Request, here: &Url) -> Result<bool, Fault> {
     let header = |name| request.headers().get(name);
     if let Some(site) = header("Sec-Fetch-Site")? {
         return Ok(site != "same-origin" && site != "none");
@@ -204,6 +204,17 @@ fn from_our_page(request: &Request, here: &Url) -> Result<bool, Fault> {
     })
 }
 
+/// Ends the parent's session in this browser, if there is one.
+pub async fn sign_out(request: &Request, env: &Env) -> Result<Answer, Fault> {
+    if let Some(session) = door::cookie(request, door::SESSION)?
+        && let Some(leads) = leads(env, session.door()).await?
+    {
+        let call = household::Call::SignOut(session.door());
+        return objects::household(env, &leads.store, &call).await;
+    }
+    nothing()
+}
+
 /// The few operations that are open to everybody.
 struct Public<'a> {
     operation: Operation,
@@ -222,13 +233,14 @@ impl Public<'_> {
         match wanted.map_err(household::invalid)? {
             Wanted::AuthChange(AuthChange::Logout) => {
                 done.cookie = Some(session_cookie("", 0));
-                if let Some(session) = door::cookie(request, door::SESSION)?
-                    && let Some(leads) = leads(env, session.door()).await?
-                {
-                    let call = household::Call::SignOut(session.door());
-                    return objects::household(env, &leads.store, &call).await;
-                }
-                nothing()
+                sign_out(request, env).await
+            }
+            Wanted::DevicesChange(DevicesChange::PairDevice { body }) => {
+                limit::tries(request, env).await?;
+                let Some(leads) = leads(env, household::devices::offered(&body)?).await? else {
+                    return Err(household::devices::unavailable());
+                };
+                objects::household(env, &leads.store, &household::Call::Pair(body)).await
             }
             Wanted::PhonesChange(PhonesChange::PhoneSignIn { body }) => {
                 let code = door::of_code(&body.code);
