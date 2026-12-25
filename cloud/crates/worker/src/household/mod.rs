@@ -160,8 +160,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::ReplaceHouseEvents,
     // mcp
     Operation::CallMcp,
-    // screentime
-    Operation::GetGamesAllowances,
 ];
 
 /// Everything that the Worker asks of a household.

@@ -6,12 +6,12 @@
 use super::{
     bank,
     credentials::Caller,
-    devices,
+    devices, house,
     inbox::Decision,
     live::Topic,
-    not_ready, people,
+    people,
     push::{self, What},
-    wakes, web_filter,
+    tvs, wakes, web_filter,
     work::{Change, Look, timestamp},
 };
 use crate::{
@@ -26,7 +26,7 @@ use api::{
         EndResultScope, EndScreenTimeBody, EndScreenTimeBodyScope, Ending,
         ForfeitScreenTimeCreditAnswer, GrantScreenTimeBody, HistoryEntry, HoursNow, InboxItem,
         RecordScreenTimeEventsAnswer, RecordScreenTimeEventsBody, ScreenTime, Spend, SpendResult,
-        Target, TimeChoice, TimeRequestState, WebFilter, Window,
+        Target, TimeChoice, TimeRequestState, Window,
     },
 };
 use rules::{
@@ -92,11 +92,11 @@ pub const STEPS: &[&str] = &["
     CREATE INDEX lock_event_child ON lock_event (child, at);
 "];
 
-pub fn read(look: &Look, _: &Caller, wanted: ScreentimeRead) -> Result<Answer, Fault> {
+pub fn read(look: &Look, caller: &Caller, wanted: ScreentimeRead) -> Result<Answer, Fault> {
     match wanted {
         ScreentimeRead::GetScreenTime { child_id } => ok(&shown(look, child_id)?),
         ScreentimeRead::GetWebFilter => ok(&web_filter::lists(look)?),
-        ScreentimeRead::GetGamesAllowances => not_ready(),
+        ScreentimeRead::GetGamesAllowances => house::games(look, caller),
     }
 }
 
@@ -220,7 +220,8 @@ fn news(change: &Change, caller: Option<&Caller>, child: Uuid) -> Result<(), Fau
     Ok(())
 }
 
-fn load(look: &Look, child: Uuid, credit: Option<Uuid>) -> Result<Ipad, Fault> {
+/// Without the time that is over. `credit`: one that the rules need though nothing may be left of it.
+pub fn load(look: &Look, child: Uuid, credit: Option<Uuid>) -> Result<Ipad, Fault> {
     #[derive(Deserialize)]
     struct Row {
         id: Uuid,
@@ -336,14 +337,20 @@ fn grant(
     child: Uuid,
     wanted: &GrantScreenTimeBody,
 ) -> Result<Answer, Fault> {
+    let (credit, seconds) = (change.new_id()?, wanted.minutes * 60);
     if wanted.target == Some(Target::Tv) {
         if wanted.start_now {
             let words = "TV time starts when the child watches a TV, not now.";
             return refuse(422, "start_now_tv", words);
         }
-        return not_ready(); // it comes with the TVs
+        people::live_child(change, child)?;
+        let give = |bank: &mut Bank| Ok(bank.add(credit, None, seconds)?);
+        bank::changed(change, child, Screen::Tv, credit, caller.adult, give)?;
+        return ok(&SpendResult {
+            tv: Some(tvs::of_child(change, child)?),
+            ..spent(None, shown(change, child)?)?
+        });
     }
-    let (credit, seconds) = (change.new_id()?, wanted.minutes * 60);
     let started = changed(change, caller, child, |ipad| {
         if wanted.start_now {
             let started = ipad.give_and_start(credit, seconds, change.now, ids(change)?)?;
@@ -446,11 +453,7 @@ fn shown(look: &Look, child: Uuid) -> Result<ScreenTime, Fault> {
         server_time: look.time()?,
         time_request: request.as_ref().map(asked_for).transpose()?,
         unlocked_until: ipad.unlocked_until(now).map(timestamp).transpose()?,
-        // Nobody can set one yet: it comes with the house.
-        web_filter: WebFilter {
-            game_portals: Vec::new(),
-            games: Vec::new(),
-        },
+        web_filter: web_filter::lists(look)?,
         windows: windows.collect::<Result<_, _>>()?,
     })
 }
