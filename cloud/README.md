@@ -157,8 +157,9 @@ It needs `npx wrangler login`, or `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TO
 For a family that had the app from before. [The operator](#the-operator) fills their household with a file of what they
 had there, and all of it is kept or nothing (`household/import.rs`).
 
-1. Make the family, its children with their old IDs: from `family.json`, out of an earlier backup. Parents sign in, and
-   walls and devices are paired. Nothing else works yet, because it hasn't started.
+1. Make the family, its children with their old IDs: from `family.json`, out of an earlier backup. Something nearly always
+   waits in that one, so the tool needs `--leave-waiting` there. That is fine, because only this file of it is used.
+   Parents sign in, and walls and devices are paired. Nothing else works yet, because it hasn't started.
 2. Stop the app from before, at a moment when nothing waits for a parent and no time runs. Then make a backup of it, and
    [the files](#the-backup-from-before) from that. Never start it again while this one says "started".
 3. `<object> "BackUp"`. This one is the way to a second try: it has the family without the data.
@@ -172,6 +173,14 @@ by its number. It never says what is in it.
 The next day is then the household's first. Nothing dated earlier can be ticked, approved or paid here, late or not,
 because it may have been paid there. A parent can still take back what was. What a learning app sends has no date, only
 an ID, and the IDs that were paid come along. So one that is sent again isn't paid again, and a new one counts at once.
+
+### The way back
+
+The app from before stays ready for a while. To go back to it: `<object> {"Started": false}`, wait a minute, and start that
+one. It knows nothing of what happened here, so a parent enters it there by hand, from "Changed since the switch"
+(`/since-switch`, `household/since_switch.rs`): what each child brought along and has now, what was done and is paid
+already, and which rewards are still owed. The page works also while this server says "not started". It can't work while
+this server doesn't answer at all, so whoever sees trouble coming opens it first.
 
 ### The backup from before
 
@@ -292,7 +301,3 @@ installation needs a client of its own at Google. It isn't the one that Cloudfla
 5. Set `GOOGLE_CLIENT_ID`, and the secret with `npx wrangler secret put GOOGLE_CLIENT_SECRET`.
 
 Until then the calendars screen doesn't offer Google. A new client means that every account has to be connected again.
-
-## What isn't here yet
-
-- The page with what changed since the switch, for the way back.

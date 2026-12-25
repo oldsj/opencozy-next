@@ -1,0 +1,78 @@
+import { List, ListRow, Notice, PageHeader, pointsLabel, Section, Tag } from '@app/design';
+
+import { $api, errorMessage } from '../api/client';
+import type { components } from '../api/schema.gen';
+import { dayLabel } from './calendar';
+
+type Changed = components['schemas']['SinceSwitchChild'];
+type ThenAndNow = components['schemas']['ThenAndNow'];
+
+/** "1 hr 5 min 30 sec": to the second, because the other app has to end up with the same. */
+export function exactTime(seconds: number): string {
+  const parts = [[Math.floor(seconds / 3600), 'hr'], [Math.floor(seconds / 60) % 60, 'min'], [seconds % 60, 'sec']] as const;
+  return parts.filter(([count]) => count > 0).map(([count, unit]) => `${String(count)} ${unit}`).join(' ') || '0 min';
+}
+
+// For the way back to the app a family had before: what to enter there by hand. It works also while this
+// server has stopped for them, so it asks for nothing else.
+export function SinceSwitchPage() {
+  const since = $api.useQuery('get', '/household/since-switch', {}, { retry: false });
+  return (
+    <>
+      <PageHeader
+        title="Changed since the switch"
+        description="If you go back to the app you had before, enter this there by hand."
+      />
+      {since.isError && <Notice tone="error">{errorMessage(since.error)}</Notice>}
+      {since.data && (
+        <div className="grid gap-8">
+          <Notice title={`The first day here was ${dayLabel(since.data.firstDay)}.`}>
+            What was done in the last seven days is listed. The points of what is marked “Paid” are in the numbers already, so don’t tick it again in the other app.
+          </Notice>
+          {since.data.children.map((child) => <Child key={child.id} child={child} />)}
+        </div>
+      )}
+    </>
+  );
+}
+
+function Child({ child }: { child: Changed }) {
+  return (
+    <Section title={child.name} description={child.isNew ? 'Added here. The other app doesn’t know them.' : undefined}>
+      <div className="grid gap-4">
+        {child.running && <Notice tone="attention">Screen time is running. Wait until it has ended: the numbers still change.</Notice>}
+        <List aria-label={`${child.name}: points and time`}>
+          <Difference what="Points" of={child.points} words={pointsLabel} />
+          <Difference what="iPad time" of={child.ipadSeconds} words={exactTime} />
+          <Difference what="TV time" of={child.tvSeconds} words={exactTime} />
+          {child.rewards.map(({ title, cost }, at) => (
+            <ListRow key={at} title={title} meta={`Bought here for ${pointsLabel(cost)}, not handed over yet`} trailing={<Tag tone="attention">Still owed</Tag>} />
+          ))}
+        </List>
+        {child.done.length > 0 && (
+          <List aria-label={`${child.name}: done here`}>
+            {child.done.map((one, at) => (
+              <ListRow
+                key={at}
+                title={one.title}
+                meta={`${dayLabel(one.day)} · ${pointsLabel(one.points)}`}
+                trailing={one.paid ? <Tag tone="positive">Paid</Tag> : <Tag tone="attention">Not paid yet</Tag>}
+              />
+            ))}
+          </List>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+function Difference({ what, of: { then, now }, words }: { what: string; of: ThenAndNow; words: (count: number) => string }) {
+  const change = now - then;
+  return (
+    <ListRow
+      title={what}
+      meta={`${words(then)} at the move, ${words(now)} now`}
+      trailing={change === 0 ? 'No change' : <strong>{change > 0 ? `Add ${words(change)}` : `Take off ${words(-change)}`}</strong>}
+    />
+  );
+}

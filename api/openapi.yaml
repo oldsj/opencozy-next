@@ -311,6 +311,31 @@ paths:
           $ref: '#/components/responses/Forbidden'
         default:
           $ref: '#/components/responses/Error'
+  /household/since-switch:
+    get:
+      operationId: getSinceSwitch
+      summary: What has changed since the family moved to this server
+      description: |
+        For the way back to the app from before: what each child brought along, what they have now, and what was done here. A parent enters that there by hand, so nothing is lost or paid twice. It answers also while the household hasn't started, because that is when it is needed. 404 for a family that never moved.
+      tags:
+        - household
+      x-actors:
+        - adult
+      responses:
+        '200':
+          description: Every child, the oldest first
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SinceSwitch'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Error'
   /adults:
     get:
       operationId: listAdults
@@ -6217,6 +6242,104 @@ components:
           description: |
             When the adult last came through `/signin` in this session (for a phone and its web view,
             when the phone signed in). Operations with `x-recent-auth` need it to be at most 10 minutes ago.
+    ThenAndNow:
+      type: object
+      required:
+        - then
+        - now
+      properties:
+        then:
+          type: integer
+          description: What they brought along
+        now:
+          type: integer
+    DoneHere:
+      type: object
+      required:
+        - day
+        - title
+        - kind
+        - points
+        - paid
+      properties:
+        day:
+          type: string
+          format: date
+        title:
+          type: string
+        kind:
+          type: string
+          enum:
+            - chore
+            - routine
+        points:
+          type: integer
+        paid:
+          type: boolean
+          description: False while it waits for a parent
+    SinceSwitchChild:
+      type: object
+      required:
+        - id
+        - name
+        - isNew
+        - running
+        - points
+        - ipadSeconds
+        - tvSeconds
+        - done
+        - rewards
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+        isNew:
+          type: boolean
+          description: Added here, so the app from before doesn't know them
+        running:
+          type: boolean
+          description: iPad or TV time runs right now, so the numbers still change
+        points:
+          $ref: '#/components/schemas/ThenAndNow'
+        ipadSeconds:
+          $ref: '#/components/schemas/ThenAndNow'
+        tvSeconds:
+          $ref: '#/components/schemas/ThenAndNow'
+        done:
+          type: array
+          description: |
+            Chores and routines finished here, the newest day first: of the last seven days, and those with a date of their own however old they are, because they are still open in the app from before
+          items:
+            $ref: '#/components/schemas/DoneHere'
+        rewards:
+          type: array
+          description: Rewards that were paid for here and not handed over yet
+          items:
+            type: object
+            required:
+              - title
+              - cost
+            properties:
+              title:
+                type: string
+              cost:
+                type: integer
+    SinceSwitch:
+      type: object
+      required:
+        - firstDay
+        - children
+      properties:
+        firstDay:
+          type: string
+          format: date
+          description: The first household day that counts here
+        children:
+          type: array
+          description: Without those who were archived and have the same as before
+          items:
+            $ref: '#/components/schemas/SinceSwitchChild'
     Adult:
       type: object
       required:
@@ -9540,14 +9663,14 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-    Conflict:
-      description: The resource changed, or already exists
+    NotFound:
+      description: No such resource for this caller
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-    NotFound:
-      description: No such resource for this caller
+    Conflict:
+      description: The resource changed, or already exists
       content:
         application/json:
           schema:

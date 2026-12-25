@@ -1145,6 +1145,24 @@ pub enum DisplayTvSessionWatcher {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DoneHere {
+    pub day: Date,
+    pub kind: DoneHereKind,
+    /// False while it waits for a parent
+    pub paid: bool,
+    pub points: i64,
+    pub title: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DoneHereKind {
+    #[serde(rename = "chore")]
+    Chore,
+    #[serde(rename = "routine")]
+    Routine,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EndResult {
     #[serde(rename = "cutSeconds")]
     pub cut_seconds: i64,
@@ -3295,6 +3313,41 @@ pub struct SetPushMuteBody {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SinceSwitch {
+    /// Without those who were archived and have the same as before
+    pub children: Vec<SinceSwitchChild>,
+    /// The first household day that counts here
+    #[serde(rename = "firstDay")]
+    pub first_day: Date,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SinceSwitchChild {
+    /// Chores and routines finished here, the newest day first: of the last seven days, and those with a date of their own however old they are, because they are still open in the app from before
+    pub done: Vec<DoneHere>,
+    pub id: Uuid,
+    #[serde(rename = "ipadSeconds")]
+    pub ipad_seconds: ThenAndNow,
+    /// Added here, so the app from before doesn't know them
+    #[serde(rename = "isNew")]
+    pub is_new: bool,
+    pub name: String,
+    pub points: ThenAndNow,
+    /// Rewards that were paid for here and not handed over yet
+    pub rewards: Vec<SinceSwitchChildRewardsItem>,
+    /// iPad or TV time runs right now, so the numbers still change
+    pub running: bool,
+    #[serde(rename = "tvSeconds")]
+    pub tv_seconds: ThenAndNow,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SinceSwitchChildRewardsItem {
+    pub cost: i64,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Spend {
     /// Allowed hours cut it short; the rest stays banked
     pub clipped: bool,
@@ -3366,6 +3419,13 @@ pub enum Target {
     Ipad,
     #[serde(rename = "tv")]
     Tv,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ThenAndNow {
+    pub now: i64,
+    /// What they brought along
+    pub then: i64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

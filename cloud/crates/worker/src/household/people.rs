@@ -4,7 +4,7 @@ use super::{
     export, inbox,
     live::Topic,
     push::{self, What},
-    tvs,
+    since_switch, tvs,
     work::{Change, Look},
 };
 use crate::{
@@ -188,6 +188,7 @@ pub fn read_household(look: &Look, _: &Caller, wanted: HouseholdRead) -> Result<
     match wanted {
         HouseholdRead::ExportHousehold => export::everything(look),
         HouseholdRead::GetHousehold => ok(&household(look)?),
+        HouseholdRead::GetSinceSwitch => since_switch::read(look),
         HouseholdRead::GetStarted => Err(not_found()), // the Worker answers it: `front.rs`
     }
 }

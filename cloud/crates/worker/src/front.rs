@@ -24,9 +24,10 @@ use worker::{Env, Request, Response, Url};
 const REMEMBER_MS: i64 = 60 * 1000;
 const REMEMBER_AT_MOST: usize = 1000;
 
-/// What works while a household hasn't moved in: signing in and pairing.
+/// What works while a household hasn't moved in, or went back: signing in, pairing, and what to take back.
 const BEFORE_THE_START: &[Operation] = &[
     Operation::GetMe,
+    Operation::GetSinceSwitch,
     Operation::Logout,
     Operation::PhoneSignIn,
     Operation::GetPhoneSession,
