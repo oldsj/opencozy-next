@@ -5,6 +5,7 @@ mod commands;
 mod credentials;
 mod inbox;
 mod jobs;
+mod keys;
 mod live;
 #[cfg(feature = "local")]
 mod local;
@@ -55,6 +56,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
         Wanted::AuthRead(wanted) => people::read_me(look, caller, wanted),
         Wanted::ChildrenRead(wanted) => people::read_children(look, caller, wanted),
         Wanted::ChoresRead(wanted) => chores::read(look, caller, wanted),
+        Wanted::CredentialsRead(wanted) => keys::read(look, caller, wanted),
         Wanted::HouseholdRead(wanted) => people::read_household(look, caller, wanted),
         Wanted::InboxRead(wanted) => inbox::read(look, caller, wanted),
         Wanted::PhonesRead(wanted) => sessions::read(look, caller, wanted),
@@ -69,6 +71,7 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
     match wanted {
         Wanted::ChildrenChange(wanted) => people::change_children(change, caller, wanted),
         Wanted::ChoresChange(wanted) => chores::change(change, caller, wanted),
+        Wanted::CredentialsChange(wanted) => keys::change(change, caller, wanted),
         Wanted::HouseholdChange(wanted) => people::change_household(change, caller, wanted),
         Wanted::InboxChange(wanted) => inbox::change(change, caller, wanted),
         Wanted::PhonesChange(wanted) => sessions::change(change, caller, wanted),
@@ -97,11 +100,6 @@ pub const NOT_READY: &[Operation] = &[
     Operation::FollowGoogleCalendar,
     Operation::AddHouseCalendar,
     Operation::ReplaceHouseEvents,
-    // credentials
-    Operation::ListCredentials,
-    Operation::CreateCredential,
-    Operation::RevokeCredential,
-    Operation::GetOwnCredential,
     // devices
     Operation::ListDevices,
     Operation::CreateDevicePairing,
