@@ -1,8 +1,9 @@
 // Signing in, in the browser and in the iPhone app: who gets in, and who must not.
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { after, test } from "node:test";
 import { operations } from "../local/contract.mjs";
+import { asked, publicKey } from "../local/outside/access.mjs";
 import { address } from "../local/things/displays.mjs";
 import { SITE, caller, challenge, each, here, point, start, token } from "../local/world.mjs";
 
@@ -28,21 +29,33 @@ test("only a token from Access, for this app, made just now, gets in, and only o
   const [header, , signature] = good.split(".");
   const now = Math.floor(Date.now() / 1000);
   const other = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+  const claims = (changed) => token(OLIVE, { claims: changed });
+  const hmac = token(OLIVE, { header: { alg: "HS256" } }).split(".").slice(0, 2).join(".");
+  const team = "https://made-up.cloudflareaccess.com";
   const bad = {
     "no token": undefined,
     "not a token": "x.y.z",
     "signed by someone else": token(OLIVE, { key: other }),
     "a key Access doesn't have": token(OLIVE, { header: { kid: "two" } }),
+    "a key nobody has": token(OLIVE, { header: { kid: "three" } }),
+    "no key named": token(OLIVE, { header: { kid: undefined } }),
     "another algorithm": token(OLIVE, { header: { alg: "HS256" } }),
+    "the public key as a secret": `${hmac}.${createHmac("sha256", publicKey.export({ type: "spki", format: "pem" })).update(hmac).digest("base64url")}`,
     "no signature": `${token(OLIVE, { header: { alg: "none" } }).split(".").slice(0, 2).join(".")}.`,
+    "a changed signature": `${header}.${good.split(".")[1]}.${signature[0] === "A" ? "B" : "A"}${signature.slice(1)}`,
     "a good signature on other words": [header, token("cora@example.test").split(".")[1], signature].join("."),
     "for another app": token(OLIVE, { claims: { aud: ["another"] } }),
     "for this app and another": token(OLIVE, { claims: { aud: ["made-up-audience", "another"] } }),
+    "for this app, but not as a list": claims({ aud: "made-up-audience" }),
     "from another team": token(OLIVE, { claims: { iss: "https://another.cloudflareaccess.com" } }),
+    "from this team and another": claims({ iss: [team, "https://another.cloudflareaccess.com"] }),
     "expired": token(OLIVE, { claims: { iat: now - 60, exp: now - 30 } }),
     "made too long ago": token(OLIVE, { claims: { iat: now - 200 } }),
     "made later": token(OLIVE, { claims: { iat: now + 60 } }),
+    "not good yet": claims({ nbf: now + 60 }),
+    ...Object.fromEntries(["iss", "aud", "iat", "exp"].map((name) => [`without ${name}`, claims({ [name]: undefined })])),
     "nobody's": token(undefined),
+    "an empty address": token(""),
   };
   for (const [why, signed] of Object.entries(bad)) refused(await world.signIn(signed), "/login?error=sign_in_failed", why);
   // The same from the app, and it says who it is in every other place.
@@ -62,6 +75,7 @@ test("only a token from Access, for this app, made just now, gets in, and only o
   assert.equal(all.filter((answer) => answer.headers.get("Set-Cookie")).length, 1);
   // Written in another way it is the same address.
   session(await world.signIn(token(" Olive@Example.TEST ")));
+  assert.equal(asked.times, 1, "all of these together ask Access for its keys once");
 });
 
 test("a sign-in leads to a page of this app and nowhere else", async () => {

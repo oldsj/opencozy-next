@@ -1,25 +1,31 @@
 //! Who is signing in: the token that Cloudflare Access adds to a request for `/signin`, checked again
 //! here. So a wrong route or a missing rule in Access lets nobody in, instead of everybody.
 //!
+//! The check is the `jsonwebtoken` crate's: signature, issuer, audience and times. Ours are only the
+//! rules that this app adds (`Claims::fit`) and the keeping of Access's keys.
+//!
 //! There is no other way to sign in, on any machine. For tests and `make dev`, `local/world.mjs`
 //! stands in for Access: it signs tokens with a key it has just made, and answers when the Worker asks
 //! for the keys.
 use crate::{
     fault::Fault,
-    runtime::{hash, now_ms, object, read, subtle},
+    runtime::{hash, now_ms, read},
     settings,
 };
-use base64ct::{Base64UrlUnpadded, Encoding};
-use serde::{Deserialize, de::DeserializeOwned};
+use jsonwebtoken::{
+    Algorithm, DecodingKey, Validation,
+    dangerous::insecure_decode,
+    decode,
+    jwk::{AlgorithmParameters, Jwk},
+};
+use serde::Deserialize;
 use std::cell::RefCell;
-use wasm_bindgen::{JsCast, JsValue};
-use wasm_bindgen_futures::JsFuture;
 use worker::{Env, Fetch, Method, Request, RequestInit, RequestRedirect};
 
 /// A token can be good for a day or a month. As proof of a sign-in just now, two minutes.
 const OLDEST_S: i64 = 120;
 /// How far Access's clock and ours may be apart.
-const SKEW_S: i64 = 5;
+const SKEW_S: u32 = 5;
 const KEEP_KEYS_MS: i64 = 60 * 60 * 1000;
 const ASK_AT_MOST_EVERY_MS: i64 = 60 * 1000;
 const LONGEST_KEYS: usize = 100_000;
@@ -34,18 +40,25 @@ pub struct Checked {
 }
 
 #[derive(Deserialize)]
-struct Header {
-    alg: String,
-    kid: String,
-}
-
-#[derive(Deserialize)]
 struct Claims {
     iss: String,
     aud: Vec<String>,
     iat: i64,
-    exp: i64,
     email: String,
+}
+
+impl Claims {
+    /// What this app asks beyond the crate's check. The crate takes a token that is for others too, or
+    /// from others too. And how fresh a sign-in has to be is this app's own rule.
+    fn fit(&self, issuer: &str, audience: &str, now: i64) -> bool {
+        let ours_alone = self.iss == issuer && self.aud == [audience];
+        let just_made = self.iat <= now + i64::from(SKEW_S) && self.until() >= now;
+        ours_alone && just_made && !self.email.is_empty()
+    }
+
+    fn until(&self) -> i64 {
+        self.iat.saturating_add(OLDEST_S)
+    }
 }
 
 #[derive(Deserialize)]
@@ -53,14 +66,7 @@ struct Keys {
     keys: Vec<serde_json::Value>,
 }
 
-#[derive(Deserialize)]
-struct Jwk {
-    kid: String,
-    n: String,
-    e: String,
-}
-
-type Key = (String, web_sys::CryptoKey);
+type Key = (String, DecodingKey);
 
 struct Known {
     keys: Vec<Key>,
@@ -82,49 +88,40 @@ pub async fn check(request: &Request, env: &Env) -> Result<Option<Checked>, Faul
     ) else {
         return Ok(None);
     };
-    let Some((signed, signature)) = token.rsplit_once('.') else {
+    // Nothing here is proven yet. It is only good for saying no, and for finding the key.
+    let Ok(claimed) = insecure_decode::<Claims>(&token) else {
         return Ok(None);
     };
-    let Some((header, claims)) = signed.split_once('.') else {
+    let now_ms = now_ms();
+    let fits = claimed.claims.fit(&issuer, &audience, now_ms / 1000);
+    let (true, Algorithm::RS256, Some(id)) = (fits, claimed.header.alg, claimed.header.kid) else {
         return Ok(None);
     };
-    let (Some(header), Some(claims)) = (part::<Header>(header), part::<Claims>(claims)) else {
-        return Ok(None);
-    };
-    let Ok(signature) = Base64UrlUnpadded::decode_vec(signature) else {
+    let Some(key) = key(&id, &issuer, now_ms).await? else {
         return Ok(None);
     };
 
-    let now_ms = now_ms();
-    let now = now_ms / 1000;
-    let until = claims.iat.saturating_add(OLDEST_S);
-    let meant_for_us = header.alg == "RS256" && claims.iss == issuer && claims.aud == [audience];
-    let just_made = claims.iat <= now + SKEW_S && until >= now && claims.exp + SKEW_S >= now;
-    if !meant_for_us || !just_made || claims.email.is_empty() {
-        return Ok(None);
-    }
-    let Some(key) = key(&header.kid, &issuer, now_ms).await? else {
+    let mut wanted = Validation::new(Algorithm::RS256);
+    wanted.set_required_spec_claims(&["exp", "iss", "aud"]); // `Claims` doesn't do without `iat`
+    wanted.set_issuer(&[&issuer]);
+    wanted.set_audience(&[&audience]);
+    wanted.validate_nbf = true;
+    wanted.leeway = SKEW_S.into();
+    // The same text as above, so what fitted there is what is signed.
+    let (Ok(proven), Some((signed, _))) = (
+        decode::<Claims>(&token, &key, &wanted),
+        token.rsplit_once('.'),
+    ) else {
         return Ok(None);
     };
-    let check = subtle()?.verify_with_str_and_u8_array_and_u8_array(
-        "RSASSA-PKCS1-v1_5",
-        &key,
-        &signature,
-        signed.as_bytes(),
-    )?;
-    let valid = JsFuture::from(check).await? == JsValue::TRUE;
-    Ok(valid.then(|| Checked {
-        address: claims.email,
+    Ok(Some(Checked {
         token: hash(signed),
-        until,
+        until: proven.claims.until(),
+        address: proven.claims.email,
     }))
 }
 
-fn part<T: DeserializeOwned>(text: &str) -> Option<T> {
-    serde_json::from_slice(&Base64UrlUnpadded::decode_vec(text).ok()?).ok()
-}
-
-async fn key(id: &str, issuer: &str, now: i64) -> Result<Option<web_sys::CryptoKey>, Fault> {
+async fn key(id: &str, issuer: &str, now: i64) -> Result<Option<DecodingKey>, Fault> {
     let find = || {
         KNOWN.with_borrow(|known| {
             let (_, key) = known.keys.iter().find(|(kid, _)| kid == id)?;
@@ -156,27 +153,14 @@ async fn fetch_keys(issuer: &str) -> Result<Vec<Key>, Fault> {
     };
     let mut keys = Vec::new();
     for key in serde_json::from_slice::<Keys>(&body.unwrap_or_default())?.keys {
-        // One of a kind we don't know must not shut out everybody whose token has another.
+        // One of another kind must not shut out everybody whose token has ours, also not by having its ID.
         if let Ok(jwk) = serde_json::from_value::<Jwk>(key)
-            && let Ok(key) = import(&jwk).await
+            && matches!(jwk.algorithm, AlgorithmParameters::RSA(_))
+            && let Ok(key) = DecodingKey::from_jwk(&jwk)
+            && let Some(id) = jwk.common.key_id
         {
-            keys.push((jwk.kid, key));
+            keys.push((id, key));
         }
     }
     Ok(keys)
-}
-
-async fn import(jwk: &Jwk) -> Result<web_sys::CryptoKey, JsValue> {
-    let rsa = object([
-        ("kty", "RSA".into()),
-        ("n", jwk.n.as_str().into()),
-        ("e", jwk.e.as_str().into()),
-    ])?;
-    let algorithm = object([
-        ("name", "RSASSA-PKCS1-v1_5".into()),
-        ("hash", "SHA-256".into()),
-    ])?;
-    let uses = js_sys::Array::of1(&"verify".into());
-    let import = subtle()?.import_key_with_object("jwk", &rsa, &algorithm, false, &uses)?;
-    Ok(JsFuture::from(import).await?.unchecked_into())
 }
