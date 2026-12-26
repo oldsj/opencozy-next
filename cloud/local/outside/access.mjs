@@ -6,10 +6,14 @@ export const team = "made-up";
 export const audience = "made-up-audience";
 export const address = `https://${team}.cloudflareaccess.com`;
 
-const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+export const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+
+/** How often the Worker has asked for the keys. */
+export const asked = { times: 0 };
 
 export async function answer({ url }) {
   if (url !== `${address}/cdn-cgi/access/certs`) return new Response(null, { status: 404 });
+  asked.times++;
   // The first isn't a key the Worker can use, and must not get in the way of the one that is.
   return Response.json({ keys: [{ kid: "two", kty: "EC" }, { ...publicKey.export({ format: "jwk" }), kid: "one", alg: "RS256" }] });
 }
