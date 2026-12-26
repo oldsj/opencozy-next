@@ -4,7 +4,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist', 'demo/dist', 'design/dist', 'design/.preview-build', 'src/api/schema.gen.ts', 'playwright-report', 'test-results', 'src/routes/account*.tsx'] },
+  { ignores: ['dist', 'demo/dist', 'design/dist', 'design/.preview-build', 'src/api/schema.gen.ts', 'playwright-report', 'test-results'] },
   {
     files: ['**/*.{ts,tsx}'],
     extends: [js.configs.recommended, ...tseslint.configs.strictTypeChecked],

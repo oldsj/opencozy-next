@@ -42,8 +42,6 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['src/test/setup.ts'],
-    // The old Account page (single sign-on) is out of the app and only waits to be deleted.
-    exclude: ['src/routes/account.test.tsx'],
     include: ['src/**/*.test.{ts,tsx}', 'design/src/**/*.test.{ts,tsx}'],
   },
 });

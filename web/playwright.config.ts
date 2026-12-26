@@ -1,10 +1,8 @@
 // NOT RUNNING. These specs drove the Go server with passwords; they wait here to be ported to the
-// server in cloud/ (sso, signin, reauth and imported only fit the old sign-in, and go).
+// server in cloud/.
 import { randomBytes } from 'node:crypto';
 
 import { defineConfig, devices } from '@playwright/test';
-
-import { oidcClientID, oidcClientSecret, oidcIssuer, oidcName } from './e2e/oidc';
 
 // Runs against the production binary (`make build`, SPA embedded, strict CSP), not the Vite dev
 // server, so the test sees what users get. DATABASE_URL must point at a disposable database.
@@ -35,17 +33,10 @@ export default defineConfig({
       LISTEN_ADDR: `127.0.0.1:${port}`,
       LOG_LEVEL: 'warn',
       DATABASE_URL: process.env.DATABASE_URL ?? '',
-      // Short, so reauth.spec.ts can see a sign-in go stale.
-      RECENT_AUTH_WINDOW: '15s',
       OPENCOZY_SECRET_KEYS: secretKeys,
       // bin/app is an e2e build (make build-e2e); it refuses to start without this.
       OPENCOZY_E2E_BUILD: '1',
-      // Single sign-on against e2e/oidc.ts's fake provider; its redirect comes back here.
       PUBLIC_ORIGIN: `http://localhost:${port}`,
-      OIDC_ISSUER: oidcIssuer,
-      OIDC_CLIENT_ID: oidcClientID,
-      OIDC_CLIENT_SECRET: oidcClientSecret,
-      OIDC_NAME: oidcName,
     },
   },
 });

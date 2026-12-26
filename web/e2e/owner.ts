@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 
-// The e2e owner, made with the CLI in global-setup.ts (and release-setup.ts).
+// The e2e owner, made with the CLI in global-setup.ts.
 export const owner = { email: 'e2e-owner@example.test', password: 'a long enough password' };
 
 // makeOwner migrates the database and makes the owner with the CLI, as a real installation's
