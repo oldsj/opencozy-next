@@ -9,7 +9,7 @@ use super::{
     people,
     points::{self, Note},
     push::{self, What},
-    thin,
+    thin, tvs,
     work::{Change, Look},
 };
 use crate::{
@@ -133,6 +133,10 @@ pub fn change(change: &Change, caller: &Caller, wanted: RewardsChange) -> Result
         RewardsChange::RedeemReward { child_id, body } => {
             people::live_child(change, child_id)?;
             let reward = reward(change, body.reward_id)?;
+            if body.expected_cost.is_some_and(|cost| cost != reward.cost) {
+                let words = "This costs something else now. Look at the new price first.";
+                return refuse(409, "price_changed", words);
+            }
             created(&redeem(change, caller, child_id, &reward)?)
         }
         RewardsChange::FulfilRedemption {
@@ -368,7 +372,7 @@ fn shown(
             'cancelledAt', iif(redemption.day_only, NULL, strftime('%FT%TZ', cancelled, 'unixepoch')),
             'day', iif(redemption.day_only, strftime('%F', coalesce(cancelled, fulfilled, at), 'unixepoch'), NULL),
             'minutes', minutes, 'target', target,
-            'usedMinutes', iif(minutes IS NULL, NULL, (coalesce(credit.used, 0) + 59) / 60),
+            'usedMinutes', iif(minutes IS NULL, NULL, (coalesce(?1->'used'->>credit.id, credit.used, 0) + 59) / 60),
             'refundedPoints', (SELECT coalesce(sum(points), 0) FROM entry WHERE source = redemption.id AND kind = 'refund'),
             'cancellable', json(iif(status = 'approved' OR (status = 'fulfilled' AND credit.id IS NOT NULL), 'true', 'false')),
             'version', redemption.version)) AS json
@@ -376,7 +380,9 @@ fn shown(
             LEFT JOIN credit ON credit.redemption = redemption.id
          WHERE redemption.id = coalesce(?1->>'only', redemption.id) AND status = coalesce(?1->>'status', status)
          ORDER BY at DESC, redemption.rowid DESC LIMIT ?1->>'limit'",
-        json!({"only": only, "status": status, "limit": SHOWN, "no_title": thin::NO_TITLE}),
+        json!({
+            "only": only, "status": status, "limit": SHOWN, "no_title": thin::NO_TITLE, "used": tvs::used_now(look)?,
+        }),
     )
 }
 

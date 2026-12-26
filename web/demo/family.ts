@@ -658,6 +658,7 @@ on('post', '/inbox/{itemId}/answer', ({ path, body }) => {
 on('post', '/children/{childId}/redemptions', ({ path, body }) => {
   const k = kidOf(path.childId);
   const r = must(rewards.find((x) => x.id === body.rewardId));
+  if (body.expectedCost !== undefined && body.expectedCost !== r.cost) return refuse(409, 'price_changed', 'This costs something else now. Look at the new price first.');
   if (!r.available) return refuse(409, 'reward_unavailable', 'That reward isn’t available right now.');
   if (balance(k.id) < r.cost) return refuse(409, 'not_enough_points', 'Not enough points for that yet.');
   const row = redeem(k, r);

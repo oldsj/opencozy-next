@@ -4,7 +4,7 @@ import { useState } from 'react';
 
 import { Button, ChoiceGroup, Notice, PageHeader, PointsBadge, pointsLabel, RewardTile, Sheet } from '@app/design';
 
-import { client, errorMessage, useAttempts, type Today } from '../api/client';
+import { client, errorCode, errorMessage, isAnswer, useAttempts, type Today } from '../api/client';
 import { screenTimeChanged } from '../api/native';
 import type { components } from '../api/schema.gen';
 import { useOffline, usePoll } from '../offline/on-device';
@@ -28,7 +28,7 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
   const [sent, setSent] = useState<Reward | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [retry, setRetry] = useState<string | null>(null); // the sheet's own problem: try again
+  const [retry, setRetry] = useState<string | null>(null); // the sheet's own problem: try again, or look at the price
   const attempts = useAttempts('redeem');
   const offline = useOffline();
   const rewards = useQuery({
@@ -60,32 +60,49 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
 
   // One request per choice: a retry after a lost answer reuses its key, so the points are spent once.
   const attemptFor = (reward: Reward) => `${child.id}:${reward.id}`;
+  // Closing the sheet forgets no key: the request may be on its way, or its answer lost. Only an answer
+  // does, so choosing it again can't spend twice.
   const close = () => {
     setChoosing(null);
     setRetry(null);
   };
-  // Cancel: a choice that was never sent, or was answered, is dropped. One whose answer was
-  // lost keeps its key (in sessionStorage too), so choosing it again can't spend twice.
-  const cancel = () => {
-    if (choosing && !retry) attempts.settle(attemptFor(choosing));
-    close();
+  // While a request for it is open, the sheet shows the price that goes with that one, not the list's.
+  const choose = (reward: Reward) => {
+    const open = attempts.open(attemptFor(reward)) as { expectedCost?: number } | undefined;
+    setChoosing({ ...reward, cost: open?.expectedCost ?? reward.cost });
+    setRetry(null);
   };
   const ask = async () => {
     if (!choosing) return;
     setBusy(true);
     setRetry(null);
+    const { header, body } = attempts.request(attemptFor(choosing), { rewardId: choosing.id, expectedCost: choosing.cost });
     try {
       const { data, error, response } = await client.POST('/children/{childId}/redemptions', {
-        params: { path: { childId: child.id }, ...attempts.params(attemptFor(choosing)) },
-        body: { rewardId: choosing.id },
+        params: { path: { childId: child.id }, header },
+        body,
       });
-      if (response.status >= 500) {
-        // Maybe done, maybe not (a proxy's 502/504): keep the key and let them try again.
+      const done = response.status === 201 && typeof data?.id === 'string';
+      const refused = isAnswer(error) && [400, 404, 409, 422].includes(response.status);
+      if (!done && !refused) {
+        // Not about this request (a proxy's page, a session that ended): it or an earlier try may be done,
+        // so keep the key and let them try again.
         setRetry('Couldn’t send that. Try again.');
         return;
       }
       attempts.settle(attemptFor(choosing));
-      if (response.status === 201 && data) {
+      if (errorCode(error) === 'price_changed') {
+        // Nothing was spent. Show the new price in the same sheet and ask again.
+        const { data: fresh } = await rewards.refetch();
+        const now = fresh?.find((r) => r.id === choosing.id);
+        if (now && now.cost !== body.expectedCost) {
+          setChoosing((open) => (open?.id === now.id ? now : open));
+          setRetry('The price has changed. Do you still want it?');
+          await queryClient.invalidateQueries({ queryKey: todayKey });
+          return;
+        }
+      }
+      if (done) {
         // On the child's iPad, iPad time bought here lifts the shields now.
         if (own) screenTimeChanged();
         setSent(choosing);
@@ -94,7 +111,8 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
         setSent(null);
         setProblem(errorMessage(error));
       }
-      close();
+      // Unless they closed it meanwhile and look at another one.
+      setChoosing((open) => (open?.id === choosing.id ? null : open));
       await queryClient.invalidateQueries({ queryKey: todayKey });
     } catch {
       setRetry('Couldn’t reach the server. Check the connection and try again.');
@@ -136,13 +154,13 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
             balance={child.points}
             icon={screenIcon(reward)}
             disabled={!reward.available || reward.cost > child.points}
-            onSelect={() => { setChoosing(reward); }}
+            onSelect={() => { choose(reward); }}
           />
         ))}
       </div>
       <Sheet
         open={choosing !== null}
-        onClose={cancel}
+        onClose={close}
         title={choosing ? `Choose ${choosing.title}?` : ''}
         description={
           choosing &&
@@ -152,7 +170,7 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
         }
         footer={
           <>
-            <Button onClick={cancel}>Not now</Button>
+            <Button onClick={close}>Not now</Button>
             {short <= 0 && (
               <Button variant="primary" disabled={busy || offline} onClick={() => void ask()}>{offline ? 'Can’t spend points offline' : 'Ask for it'}</Button>
             )}

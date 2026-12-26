@@ -2853,7 +2853,7 @@ export interface components {
             minutes?: number;
             /** @description For screen time, which screen */
             target?: components["schemas"]["Target"];
-            /** @description iPad time used so far, rounded up */
+            /** @description Screen time used so far, rounded up. On a TV that is running, up to now */
             usedMinutes?: number;
             /** @description Points given back (a rejection or a cancellation) */
             refundedPoints: number;
@@ -6067,11 +6067,14 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "rewardId": "0190f0e0-0000-7000-8000-000000000002"
+                 *       "rewardId": "0190f0e0-0000-7000-8000-000000000002",
+                 *       "expectedCost": 10
                  *     }
                  */
                 "application/json": {
                     rewardId: components["schemas"]["Id"];
+                    /** @description The cost that the page showed. If the reward costs something else now, nothing is spent */
+                    expectedCost?: number;
                 };
             };
         };
@@ -6089,7 +6092,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
+            /** @description `price_changed`: it no longer costs `expectedCost`, so fetch the rewards again; `reward_unavailable`; `not_enough_points` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             413: components["responses"]["TooLarge"];
             422: components["responses"]["UnprocessableEntity"];
             default: components["responses"]["Error"];
