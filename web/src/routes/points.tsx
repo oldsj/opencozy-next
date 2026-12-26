@@ -1,10 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useState, type SyntheticEvent } from 'react';
 
-import { Button, ConfirmDialog, List, ListRow, Notice, PageHeader, PointsBadge, pointsLabel, ProfileAvatar, Section, Tag } from '@app/design';
+import { Button, ButtonPrimary, ConfirmDialog, Input, List, ListRow, Notice, PageHeader, PointsBadge, pointsLabel, ProfileAvatar, Section, SegmentedControl, Sheet, Tag } from '@app/design';
 import type { TagTone } from '@app/design';
 
-import { $api, errorMessage, idempotencyKey, type HistoryEntry } from '../api/client';
+import { $api, errorCode, errorMessage, idempotencyKey, useAttempts, type HistoryEntry } from '../api/client';
 import { dateLabel, useFamilyTime } from '../offline/clock';
 
 const kindTags: Record<HistoryEntry['kind'], { label: string; tone: TagTone }> = {
@@ -46,7 +46,14 @@ export function PointsPage({ childId }: { childId: string }) {
           </span>
         }
         description="Every change, and each ask for one more minute on the iPad, newest first. A reversal never deletes the original."
-        actions={history.data && <PointsBadge points={history.data.balance} />}
+        actions={
+          history.data && (
+            <>
+              <PointsBadge points={history.data.balance} />
+              {child.data && !child.data.archived && <Correct childId={childId} name={name} balance={history.data.balance} />}
+            </>
+          )
+        }
       />
       {history.isError && <Notice tone="error">{errorMessage(history.error)}</Notice>}
       {history.data && (
@@ -100,6 +107,83 @@ export function PointsPage({ childId }: { childId: string }) {
             { onSuccess: () => { setReversing(null); } },
           );
         }}
+      />
+    </>
+  );
+}
+
+/** For what no chore or reward explains: so many points more or fewer, and why. */
+function Correct({ childId, name, balance }: { childId: string; name: string; balance: number }) {
+  const queryClient = useQueryClient();
+  const correct = $api.useMutation('post', '/children/{childId}/points', {
+    // Also without an answer: the list then shows whether it counted.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['get', '/children/{childId}/history', { params: { path: { childId } } }] }),
+  });
+  const attempts = useAttempts();
+  const [step, setStep] = useState<'closed' | 'form' | 'question'>('closed');
+  const [direction, setDirection] = useState<'add' | 'take'>('add');
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+
+  const taking = direction === 'take';
+  const body = { points: taking ? -Number(amount) : Number(amount), reason: reason.trim() };
+  const ask = (e: SyntheticEvent) => {
+    e.preventDefault();
+    correct.reset();
+    setStep('question');
+  };
+  const send = () => {
+    // The same change keeps its key until it is answered, so sending it again can't count twice.
+    const attempt = JSON.stringify(body);
+    correct.mutate(
+      { params: { ...attempts.params(attempt), path: { childId } }, body },
+      {
+        onSettled: attempts.settleIfAnswered(attempt),
+        onSuccess: () => { setStep('closed'); setAmount(''); setReason(''); },
+      },
+    );
+  };
+  const problem = errorCode(correct.error) === 'not_enough_points'
+    ? `${name} has ${pointsLabel(balance)}. You can’t take more than that.`
+    : correct.error ? errorMessage(correct.error) : undefined;
+
+  return (
+    <>
+      <Button onClick={() => { setStep('form'); }}>Add or take points</Button>
+      <Sheet
+        open={step === 'form'}
+        onClose={() => { setStep('closed'); }}
+        title="Add or take points"
+        description={`For what no chore or reward explains. It shows in ${name}’s history with your reason.`}
+        footer={
+          <>
+            <Button onClick={() => { setStep('closed'); }}>Cancel</Button>
+            <ButtonPrimary type="submit" form="points-correct" disabled={!body.reason}>Continue</ButtonPrimary>
+          </>
+        }
+      >
+        <form id="points-correct" onSubmit={ask} className="grid gap-5" aria-label="Add or take points">
+          <SegmentedControl
+            label="Add or take"
+            value={direction}
+            onChange={setDirection}
+            options={[{ value: 'add', label: 'Add' }, { value: 'take', label: 'Take away' }]}
+          />
+          <Input label="Points" type="number" inputMode="numeric" min={1} max={10000} value={amount} onChange={(e) => { setAmount(e.target.value); }} required />
+          <Input label="Reason" value={reason} onChange={(e) => { setReason(e.target.value); }} maxLength={200} required />
+        </form>
+      </Sheet>
+      <ConfirmDialog
+        open={step === 'question'}
+        title={taking ? `Take ${pointsLabel(-body.points)} from ${name}?` : `Give ${name} ${pointsLabel(body.points)}?`}
+        description={`Reason: ${body.reason}`}
+        confirmLabel={taking ? 'Take points' : 'Add points'}
+        cancelLabel="Back"
+        tone={taking ? 'danger' : 'default'}
+        pending={correct.isPending}
+        error={problem}
+        onCancel={() => { setStep('form'); }}
+        onConfirm={send}
       />
     </>
   );

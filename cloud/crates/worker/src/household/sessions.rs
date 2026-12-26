@@ -196,7 +196,8 @@ pub fn read(look: &Look, caller: &Caller, wanted: PhonesRead) -> Result<Answer, 
             session: must(phones(look, Some(caller.id), caller.id)?.pop())?,
         }),
         PhonesRead::ListPhoneSessions => ok(&ListPhoneSessionsAnswer {
-            items: phones(look, None, caller.id)?,
+            // The app's web view is this phone too.
+            items: phones(look, None, caller.same_as_before())?,
         }),
         PhonesRead::GetPushMute => ok(&push::muted(look, caller)?),
     }

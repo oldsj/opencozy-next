@@ -259,8 +259,11 @@ test("a phone's web view has a session that is the phone's own: no younger, no l
   for (const end of [(one) => one.send("DELETE", "/phone/session"), (one) => parent.send("DELETE", `/phones/${one.id}`)]) {
     const other = await home.as("phone");
     const web = await open(other);
+    for (const one of [other, web]) {
+      assert.deepEqual((await one.get("/phones")).body.items.filter(({ current }) => current).map(({ id }) => id), [other.id]);
+    }
     assert.equal((await end(other)).status, 204);
-    assert.equal(await status(web), 401);
+    assert.deepEqual([(await other.get("/phone/session")).status, await status(web)], [401, 401]);
   }
   // An ID that isn't a phone's or a wall's ends nothing.
   const wall = await home.as("display", { scopes: ["today"] });

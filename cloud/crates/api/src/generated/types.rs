@@ -2623,7 +2623,7 @@ pub struct PhoneSession {
     pub adult_name: String,
     #[serde(rename = "createdAt")]
     pub created_at: Timestamp,
-    /// This is the phone making the request
+    /// This is the phone making the request, itself or in its app's web view
     pub current: bool,
     #[serde(rename = "expiresAt")]
     pub expires_at: Timestamp,
