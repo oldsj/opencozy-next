@@ -94,16 +94,32 @@ test("the operator makes a family, starts it, and moves it to another object", a
     assert.equal(JSON.parse(await ask("families"))[0].started, false);
 
     // The one from before is a copy now. Its name is shown, and what would erase it.
-    const [held, how] = await ask(`${object} "Holds"`);
-    assert.match(held, /"name":"Maple House"/);
+    const change = (store, sql) => world.object("HOUSEHOLD", store, { Local: { Rows: `UPDATE ${sql} RETURNING 'true' AS json` } });
+    const holds = async () => {
+      const [held, ...words] = await ask(`${object} "Holds"`);
+      return { ...JSON.parse(held.slice(4)), words };
+    };
+    const { name: whose, changed, home, words: [how, ...more] } = await holds();
+    assert.deepEqual([whose, home, more], ["Maple House", { object: second, changed, backup: name }, []]);
     const [, erase] = /: (\S+ \{"Erase":.+)$/.exec(how);
+    // Somebody did something here after that backup, and later also at the home.
+    await change(object, "credential SET created = created + 3600");
+    const newer = await holds();
+    assert.ok(newer.changed > changed && newer.home.changed === changed);
+    assert.match(newer.words[0], /^CAREFUL: this one is newer.* on \w+, .*and the home that would stay on \w+, /);
+    await change(second, "credential SET created = created + 7200");
+    assert.match((await holds()).words[0], /^CAREFUL: this one last changed on .*was filled from the backup of \w+, .*only here/);
+    assert.equal((await holds()).words[1], how, "it is still theirs to decide");
+    await change(second, "backup SET resting = 1");
+    assert.deepEqual((await holds()).words, ["No other object says that it is this family's home, so this one can't be erased now."]);
+    await change(second, "backup SET resting = 0");
     assert.deepEqual([await ask(erase), await ask(erase)], [['200 {"empty":true}'], ['200 {"empty":true}']]);
     assert.match((await ask(`${second} "Holds"`))[1], /can't be erased/);
     assert.equal(JSON.parse(await ask("families"))[0].object, second);
   });
   assert.equal(error, undefined);
-  const names = said.filter((line) => /^200 .*"changed":/.test(line));
-  assert.equal(names.length, 2);
+  const names = said.filter((line) => /^200 .*"name":"Maple House"/.test(line));
+  assert.equal(names.length, 6);
   said.splice(0, said.length, ...said.filter((line) => !names.includes(line)));
   for (const person of ["Olive", "Robin", "Maple"]) assert.ok(!said.join("\n").toLowerCase().includes(person.toLowerCase()), person);
 });

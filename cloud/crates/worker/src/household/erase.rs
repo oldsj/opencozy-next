@@ -25,19 +25,36 @@ struct Held {
     household: Uuid,
     name: String,
     children: u32,
-    /// When somebody last did something here or came in, as far as that is kept. Only for the operator to see.
-    changed: String,
+    #[serde(flatten)]
+    seen: Seen,
     /// While it rests nothing changes, so this stands for all that is in it. Without one it doesn't rest.
     rest: Option<String>,
-    /// The object that the Directory names as the family's home, if it answers.
+    /// If the Directory answers.
     #[serde(default)]
-    home: Option<String>,
+    home: Option<Home>,
+}
+
+/// How new it is. Only for the operator to see.
+#[derive(Serialize, Deserialize)]
+pub struct Seen {
+    /// When somebody last did something here or came in, as far as that is kept.
+    changed: String,
+    /// The one that it was filled from.
+    backup: Option<String>,
+}
+
+/// The object that the Directory names as the family's home, and what that one says itself, if it has the family.
+#[derive(Serialize, Deserialize)]
+struct Home {
+    object: String,
+    #[serde(flatten)]
+    seen: Option<Seen>,
 }
 
 fn held(store: &Store) -> Result<Held, Fault> {
     must(store.one(
         "SELECT json_object('household', id, 'name', name, 'children', (SELECT count(*) FROM child),
-            'rest', (SELECT iif(resting, rest, NULL) FROM backup),
+            'rest', (SELECT iif(resting, rest, NULL) FROM backup), 'backup', (SELECT source FROM backup),
             'changed', (SELECT strftime('%FT%TZ', max(at), 'unixepoch') FROM (
                 SELECT max(until) - ?1->>'kept' AS at FROM command
                 UNION ALL SELECT max(at) FROM entry
@@ -49,15 +66,35 @@ fn held(store: &Store) -> Result<Held, Fault> {
     )?)
 }
 
-/// What would go. It changes nothing.
+/// What would go, and what would stay. It changes nothing.
 pub async fn holds(household: &Household) -> Result<Answer, Fault> {
     if people::none_yet(&household.store).is_ok() {
         return Err(not_found());
     }
     let mut held = held(&household.store)?;
     let home = restore::home(household, held.household).await;
-    held.home = home.ok().flatten().map(|home| home.store);
+    if let Ok(Some(home)) = home {
+        let seen = home_has(household, &home.store, held.household).await;
+        let object = home.store;
+        held.home = Some(Home { object, seen });
+    }
     ok(&held)
+}
+
+/// The other end of `home_has`.
+pub fn has(store: &Store, family: Uuid) -> Result<Option<Seen>, Fault> {
+    let held = held(store)?;
+    Ok((held.household == family).then_some(held.seen))
+}
+
+/// What the home has of this family. Nothing if it is this object, rests, has another family or doesn't answer.
+async fn home_has(household: &Household, home: &str, family: Uuid) -> Option<Seen> {
+    if household.state.id().name().as_deref() == Some(home) {
+        return None;
+    }
+    let has = super::Call::Has(family);
+    let answer = objects::household(&household.env, home, &has);
+    objects::in_time(answer).await.ok().flatten()
 }
 
 pub async fn erase(household: &Household, object: &str, rest: &str) -> Result<Answer, Fault> {
@@ -79,8 +116,7 @@ pub async fn erase(household: &Household, object: &str, rest: &str) -> Result<An
     let Some(home) = home else {
         return no_other_home();
     };
-    let has = super::Call::Has(family);
-    if !matches!(objects::household(env, &home, &has).await, Ok(true)) {
+    if home_has(household, &home, family).await.is_none() {
         let words = "The object that the Directory names as the home doesn't say that it has this family. Nothing was erased.";
         return refuse(409, "home_unconfirmed", words);
     }

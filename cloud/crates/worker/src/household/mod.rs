@@ -189,7 +189,7 @@ pub enum Call {
     Operator(operator::Call),
     /// Another object of this family takes this one's place: `Answer`. The operator can't ask it.
     Rest,
-    /// Another object would erase its copy of this family: whether this one has it, and is awake.
+    /// Another object would erase its copy of this family: what this one has of it, if it is awake with the same one.
     Has(Uuid),
     #[cfg(feature = "local")]
     Local(local::Call),
@@ -249,9 +249,7 @@ impl DurableObject for Household {
                 objects::answer(Ok(restore::rest(self).await.unwrap_or_else(Answer::from)))
             }
             _ if matches!(restore::resting(&self.store), Ok(true)) => objects::gone(),
-            Call::Has(family) => {
-                objects::answer(people::id(&self.store).map(|here| here == family))
-            }
+            Call::Has(family) => objects::answer(erase::has(&self.store, family)),
             Call::Ask(asked) => objects::answer(Ok(self.ask(asked).await)),
             Call::Listen(asked) => match self.listen(&asked).await {
                 Ok(socket) => Ok(socket),

@@ -16,17 +16,12 @@ use crate::{
     seal::{self, Seal},
     store::Store,
 };
-use futures_util::future::{Either, select};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{panic::Location, pin::pin, time::Duration};
 use uuid::Uuid;
-use worker::Delay;
 
 /// How much of a table goes into one statement, by the length of its text. SQL takes 2 MB at a time.
 const AT_ONCE: usize = 256 << 10;
-/// How long the Directory may take to say where a family is.
-const PATIENCE: Duration = Duration::from_secs(10);
 
 pub fn resting(store: &Store) -> Result<bool, Fault> {
     must(store.one(
@@ -60,15 +55,11 @@ pub async fn at_home(household: &Household) -> Result<bool, Fault> {
     Ok(home.is_some_and(|home| household.state.id().name() == Some(home.store)))
 }
 
-/// Without an answer in time it is an error. A household that waited on would neither do its jobs nor tell anybody
-/// that its backups have stopped.
 pub async fn home(household: &Household, family: Uuid) -> Result<Option<Home>, Fault> {
     let call = directory::Call::Home(family);
-    let answer = pin!(objects::directory(&household.env, &call));
-    match select(answer, Delay::from(PATIENCE)).await {
-        Either::Left((Ok(directory::Reply::Home(home)), _)) => Ok(Some(home)),
-        Either::Left((answer, _)) => answer.map(|_| None),
-        Either::Right(_) => Err(Fault::broken(Location::caller())),
+    match objects::in_time(objects::directory(&household.env, &call)).await? {
+        directory::Reply::Home(home) => Ok(Some(home)),
+        _ => Ok(None),
     }
 }
 

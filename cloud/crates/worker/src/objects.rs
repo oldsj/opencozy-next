@@ -1,9 +1,12 @@
 //! Asking our own objects, the Directory and the households.
 use crate::{answer::Answer, directory, fault::Fault, front, household, runtime::read};
 use base64ct::{Base64UrlUnpadded, Encoding};
+use futures_util::future::{Either, select};
 use serde::{Serialize, de::DeserializeOwned};
+use std::{panic::Location, pin::pin, time::Duration};
 use worker::{
-    Env, Headers, Method, ObjectNamespace, Request, RequestInit, Response, ResponseBuilder, Stub,
+    Delay, Env, Headers, Method, ObjectNamespace, Request, RequestInit, Response, ResponseBuilder,
+    Stub,
 };
 
 /// The most one of these calls may carry: a body of the contract's largest size, as text in JSON.
@@ -12,9 +15,20 @@ const LARGEST: usize = 8 << 20;
 const CALL: &str = "X-Call";
 /// What a household's object answers when another one has the family now.
 const GONE: u16 = 410;
+/// How long a household waits for another object where its jobs must go on.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 pub async fn directory<T: DeserializeOwned>(env: &Env, call: &directory::Call) -> Result<T, Fault> {
     ask(named(env, "DIRECTORY", "directory")?, call).await
+}
+
+/// Without an answer in time it is an error. A household that waited on would neither do its jobs nor tell anybody
+/// that its backups have stopped. What was asked may still be done later.
+pub async fn in_time<T>(answer: impl Future<Output = Result<T, Fault>>) -> Result<T, Fault> {
+    match select(pin!(answer), Delay::from(PATIENCE)).await {
+        Either::Left((answer, _)) => answer,
+        Either::Right(_) => Err(Fault::broken(Location::caller())),
+    }
 }
 
 /// `store` is the household's object, as the Directory has it.

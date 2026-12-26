@@ -143,7 +143,8 @@ test("a copy is erased for good, and a family's home never is", async () => {
   const held = async (store) => (await operator(store, "Holds")).body;
 
   const { rest, changed, ...rests } = await held(copy);
-  assert.deepEqual(rests, { household: home.household, name: "Alder House", children: 2, home: old });
+  const stays = { object: old, changed: (await held(old)).changed, backup: null };
+  assert.deepEqual(rests, { household: home.household, name: "Alder House", children: 2, backup: file, home: stays });
   assert.ok(Math.abs(Date.now() - new Date(changed)) < 60_000, changed);
 
   // The home: awake, and also when it rests because a move stopped halfway.
@@ -199,7 +200,7 @@ test("a copy is erased for good, and a family's home never is", async () => {
   await directory({ Run: `UPDATE household SET store = '${crypto.randomUUID()}' WHERE id = '${other.household}'` });
   for (const wrong of [old, spare, other.store]) {
     await directory({ Run: `UPDATE household SET store = '${wrong}' WHERE id = '${home.household}'` });
-    assert.deepEqual([(await held(next)).rest, (await held(next)).home], [null, wrong], "looking changes nothing");
+    assert.deepEqual([(await held(next)).rest, (await held(next)).home], [null, { object: wrong }], "looking changes nothing");
     await world.object("HOUSEHOLD", next, { Local: { Rows: "UPDATE backup SET resting = 1, rest = 'lost' RETURNING 'true' AS json" } });
     assert.equal((await erase(next)).code, "home_unconfirmed", wrong);
     await world.object("HOUSEHOLD", next, { Local: { Rows: "UPDATE backup SET resting = 0, rest = NULL RETURNING 'true' AS json" } });
@@ -303,13 +304,17 @@ test("a backup opens only with the key, whole, unchanged and under its own name"
 test("every night there is one, old ones go, and parents hear when it stops working", async () => {
   const home = await world.family({ name: "Cedar House", adults: [["Olive", "cedar@example.test"]], children: ["Robin"] });
   const state = async () => (await home.rows("SELECT json_array(told, worked) AS json FROM backup"))[0];
+  const tries = async () => (await home.rows("SELECT CAST(tries AS TEXT) AS json FROM job WHERE kind = 'backup'"))[0];
+  // Until the job has put itself off, its alarm still runs, and would take the next time that goes by for its own.
+  const over = (what, done) => until(what, async () => (await done()) && (await tries()) === 0);
   await home.pass(86_400);
-  const [first] = await until("the first", async () => ((await files(home)).length === 1 ? files(home) : undefined));
+  await over("the first", async () => (await files(home)).length === 1);
+  const [first] = await files(home);
   const [due] = await home.rows("SELECT json_quote(strftime('%FT%TZ', due, 'unixepoch')) AS json FROM job WHERE kind = 'backup' AND tries = 0");
   assert.equal(new Date(due).toLocaleTimeString("en-US", { timeZone: "America/New_York" }), "3:00:00 AM");
   await home.pass(31 * 86_400);
   await until("the next", async () => (await files(home)).some((name) => name > first));
-  await until("the end of the first", async () => !(await files(home)).includes(first));
+  await over("the end of the first", async () => !(await files(home)).includes(first));
 
   const address = randomBytes(32).toString("hex");
   const phone = await home.as("phone");
@@ -318,7 +323,7 @@ test("every night there is one, old ones go, and parents hear when it stops work
   const [, worked] = await state();
   await home.rows("CREATE TABLE odd (value REAL) STRICT");
   await home.pass(86_400);
-  await until("a try", async () => (await home.rows("SELECT CAST(tries AS TEXT) AS json FROM job WHERE kind = 'backup'"))[0] > 0);
+  await until("a try", async () => (await tries()) > 0);
   assert.deepEqual(await state(), [0, worked], "it may still work tomorrow");
   await home.rows("DROP TABLE odd");
   await home.rows("UPDATE clock SET crashes = 1");
@@ -330,7 +335,7 @@ test("every night there is one, old ones go, and parents hear when it stops work
   assert.ok(world.log().some((line) => /^panic at .*local\.rs/.test(line)), "it did crash");
   await home.rows("UPDATE clock SET crashes = 0");
   await home.pass(3600);
-  await until("it works again", async () => (await state())[0] === 0);
+  await over("it works again", async () => (await state())[0] === 0);
   assert.equal((await apple.to(address)).length, 1, "once");
 
   // Nobody says whether the family is still here. This could be an old copy, so it writes nothing and tries again.
@@ -338,10 +343,10 @@ test("every night there is one, old ones go, and parents hear when it stops work
   await quiet(true);
   await home.pass(3 * 86_400);
   await until("they hear of that too", async () => (await apple.to(address)).length === 2);
-  await until("a try", async () => (await home.rows("SELECT CAST(tries AS TEXT) AS json FROM job WHERE kind = 'backup'"))[0] > 0);
+  await until("a try", async () => (await tries()) > 0);
   assert.deepEqual(await files(home), nights);
   await quiet(false);
   await home.pass(3600);
-  await until("it works again", async () => (await state())[0] === 0);
+  await over("it works again", async () => (await state())[0] === 0);
   assert.equal((await files(home)).length, nights.length + 1);
 });
