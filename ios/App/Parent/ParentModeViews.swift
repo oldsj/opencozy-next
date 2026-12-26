@@ -152,7 +152,7 @@ struct ParentHomeView: View {
     @State private var note: String?
 
     /// The inbox is a parent phone's home.
-    private var home: URL { origin.appending(path: "manage/inbox") }
+    private var home: URL { origin.appending(path: side == .new ? "inbox" : "manage/inbox") }
 
     var body: some View {
         content

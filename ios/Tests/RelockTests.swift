@@ -69,6 +69,12 @@ struct OneMoreMinuteTests {
 
     @Test func oncePerLockAndNoChaining() {
         let store = freshStore("one-more-minute-tests")
+        // Never given time: there is nothing to add a minute to.
+        #expect(!OneMoreMinute.isAvailable(store: store, clock: clock))
+        OneMoreMinute.shielded(store: store)
+        #expect(!OneMoreMinute.isAvailable(store: store, clock: clock))
+        OneMoreMinute.serverWindowOpened(store: store)
+        OneMoreMinute.shielded(store: store)
         #expect(OneMoreMinute.isAvailable(store: store, clock: clock))
         OneMoreMinute.start(store: store, clock: clock)
         #expect(!OneMoreMinute.isAvailable(store: store, clock: clock), "running")

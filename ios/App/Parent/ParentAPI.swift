@@ -77,9 +77,18 @@ struct InboxItem: Decodable, Equatable, Identifiable, Sendable {
     var minutesRequested: Int?
 }
 
-/// `GET /api/inbox` → `{ items }`, oldest first; every item is pending.
+/// `GET /api/inbox` → `{ items, tvs }`, items oldest first; every item is pending.
 struct InboxResponse: Decodable, Sendable {
+    /// A TV that asks who's watching. Its notification has the question's id.
+    struct TV: Decodable, Sendable {
+        struct Prompt: Decodable, Sendable { var id: String }
+        var prompt: Prompt?
+    }
+
+    struct TVList: Decodable, Sendable { var tvs: [TV] }
+
     var items: [InboxItem]
+    var tvs: TVList?
     /// The old server also counts what the app doesn't list.
     var pendingCount: Int?
 }

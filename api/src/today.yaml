@@ -26,7 +26,8 @@ completeChore:
     description: |
       `day` is the day it was done. Today and the two days before count. Otherwise it is 409: `not_yet`
       for a day to come, `too_late` for one longer ago, `before_first_day` for one before the family
-      moved here, and `not_on_list` for a day the chore wasn't on.
+      moved here, and `not_on_list` for a day the chore wasn't on, or when it isn't `childId`'s any
+      more. Without `childId` it counts for the child who has it now.
     tags: [today]
     x-actors: [adult, phone, display, device-web, assistant]
     x-scopes: [today:complete]
@@ -72,7 +73,8 @@ checkStep:
     description: |
       `day` is the day it was done. Today and the two days before count. Otherwise it is 409: `not_yet`
       for a day to come, `too_late` for one longer ago, `before_first_day` for one before the family
-      moved here, and `not_on_list` for a day the routine wasn't on.
+      moved here, and `not_on_list` for a day the routine wasn't on, or when it isn't `childId`'s any
+      more. Without `childId` it counts for the child who has it now.
     tags: [today]
     x-actors: [adult, phone, display, device-web, assistant]
     x-scopes: [today:complete]
@@ -130,6 +132,8 @@ requestBodies:
               type: string
               format: date
               description: The household's date it was done on. Optional for now; today when left out.
+            childId:
+              $ref: common.yaml#/schemas/Id
         example: { day: '2026-12-24' }
 
 schemas:

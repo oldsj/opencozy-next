@@ -214,7 +214,7 @@ When the old server is retired, `OldServer.swift` and everything named `old` can
 - **Web data never crosses roles.** The server prefers an adult cookie over the kid device's, so a parent sign-in left in the store would make the kid web view act as the adult. The app wipes every cookie and all storage (`removeData(ofTypes: allWebsiteDataTypes())`):
   - at once, when the role changes, on unpair, when the server refuses the device (its own 401/403), and when a parent phone signs out or forgets its servers;
   - before any web view loads for a different owner than last time (kid device ID and server, or parent and server). A stamp in `UserDefaults` makes this hold across crashes and relaunches. On a kid device this runs before the first exchange of each pairing.
-- **Parent home:** a parent phone opens `/manage/inbox`. Signed out, the app asks to sign in (on the old server, that page does).
+- **Parent home:** a parent phone opens `/inbox` (on the old server `/manage/inbox`). Signed out, the app asks to sign in (on the old server, that page does).
 - **Web Inspector** is off in every build unless `SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) OPENCOZY_WEB_INSPECTOR` is in `Config/Local.xcconfig`. Household installs are Xcode Debug builds, so `DEBUG` alone doesn't enable it.
 - **Offline:** a page that can't load shows **Can't reach OpenCozy. Are you home or on the VPN?** with **Try again**. Pull to refresh reloads.
 - **User agent:** the app appends `OpenCozy-iOS`, so the web app can tell it's in the app.
@@ -234,7 +234,7 @@ When the old server is retired, `OldServer.swift` and everything named `old` can
 - Before signing, any query-string character outside RFC 3986's unreserved set is percent-encoded, and that exact URL is sent. The server signs over WHATWG `url.search`, which would otherwise encode some characters (such as `'`) that Foundation leaves raw.
 - The server accepts timestamps within 60 seconds of its own time. The app tracks the offset from `serverTime` on every sync. After OpenCozy's own 401, it also checks the response's `Date` header; if that's more than 30 seconds off, it corrects the offset and retries once.
 - Every request also sends `X-OpenCozy-Client: OpenCozy-iOS/<version>`, so the server can refuse (426) an app too old for it.
-- Every sync starts with `GET /api/device`, and the app renders for whichever child the server reports. Pairing sends `platform` (`ipad` or `iphone`) and `name`.
+- Every sync starts with `GET /api/device`, and the app renders for whichever child the server reports. The App Group keeps whose the stored window is. If the server names another child, also after a restart, the device locks and drops what the shield queued before it asks for the new child's time. Pairing sends `platform` (`ipad` or `iphone`) and `name`.
 
 ### Screen time (child's device)
 

@@ -121,7 +121,8 @@ fn asks_for_time(look: &Look, child: Uuid) -> Result<bool, Fault> {
 
 fn rewards(look: &Look, child: Uuid) -> Result<Vec<SinceSwitchChildRewardsItem>, Fault> {
     look.rows(
-        "SELECT json_object('title', title, 'cost', cost) AS json FROM redemption
+        "SELECT json_object('title', title, 'cost', cost,
+            'approved', json(iif(status = 'approved', 'true', 'false'))) AS json FROM redemption
          WHERE child = ?1->>'child' AND status IN ('pending', 'approved') ORDER BY at, rowid",
         json!({"child": child}),
     )

@@ -434,10 +434,11 @@ final class ParentModel {
 
     private func apply(_ result: InboxResponse) {
         approvals = result.items.sorted { ($0.submittedAt, $0.id) < ($1.submittedAt, $1.id) }
-        pendingCount = result.pendingCount ?? approvals.count
+        let questions = (result.tvs?.tvs ?? []).compactMap(\.prompt?.id)
+        pendingCount = result.pendingCount ?? approvals.count + questions.count
         isUnreachable = false
         errorMessage = nil
-        let ids = Set(approvals.map(\.id)), count = pendingCount
+        let ids = Set(approvals.map(\.id) + questions), count = pendingCount
         Task { await notifier.sync(ids, count) }
     }
 
