@@ -34,6 +34,7 @@ rules:
   post:
     operationId: createAwardRule
     summary: Add an award rule
+    description: "422 `limit_too_low` when `points` is more than `dailyLimit`: such a rule would never pay."
     tags: [learning]
     x-actors: [adult, phone]
     x-command: true
@@ -85,6 +86,7 @@ rule:
     description: >-
       Archiving is final: an archived rule awards nothing more and can't be changed; its past
       awards keep it. Add a new rule to start again.
+      422 `limit_too_low` when `points` is more than `dailyLimit`: such a rule would never pay.
     tags: [learning]
     x-actors: [adult, phone]
     x-command: true
@@ -121,6 +123,8 @@ rule:
               $ref: common.yaml#/schemas/Error
       '413':
         $ref: common.yaml#/responses/TooLarge
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
       default:
         $ref: common.yaml#/responses/Error
 links:

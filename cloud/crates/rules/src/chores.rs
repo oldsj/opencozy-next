@@ -114,6 +114,17 @@ impl Occurrence {
         Ok(())
     }
 
+    /// Refuses a tick that was made for another child: the task has moved to this one since.
+    pub fn is_for(&self, child: Uuid) -> Result<(), Refusal> {
+        if self.child == child {
+            Ok(())
+        } else {
+            Err(Refusal::NotOnList {
+                day: self.day_words(),
+            })
+        }
+    }
+
     fn day_counts(&self, task: &Task, now: &Now) -> Result<(), Refusal> {
         self.not_before_first_day(now)?;
         let today = now.today();
@@ -161,14 +172,18 @@ impl Occurrence {
     }
 
     /// Takes an occurrence along when its task is edited. If it is still open it gets the new points,
-    /// keeps only ticks of steps that remain, and starts over for a new child. What is done or
-    /// waiting stays as it is. A tick does this by itself. Use it for what the apps show until then.
+    /// keeps only ticks of steps that remain, and starts over for a new child. When every step that
+    /// remains is ticked, the last tick goes too: only a tap finishes a routine. What is done or waiting
+    /// stays as it is. A tick does this by itself. Use it for what the apps show until then.
     pub fn follow_edit(&mut self, task: &Task) {
         if self.state != State::Open {
             return;
         }
         self.points = task.points;
         self.ticked.retain(|step| task.steps.contains(step));
+        if task.steps.iter().all(|step| self.ticked.contains(step)) {
+            self.ticked.pop();
+        }
         if self.child != task.child {
             self.child = task.child;
             self.reopen(None);

@@ -144,8 +144,11 @@ pub fn change(change: &Change, caller: &Caller, wanted: TodayChange) -> Result<A
     match wanted {
         TodayChange::CompleteChore { chore_id, body } => {
             let chore = task(change, Kind::Chore, chore_id)?;
-            let day = body.and_then(|body| body.day);
-            ok(&item(&chore, &tick(change, caller, &chore, None, day)?))
+            let (day, child) = body.map_or((None, None), |body| (body.day, body.child_id));
+            ok(&item(
+                &chore,
+                &tick(change, caller, &chore, None, day, child)?,
+            ))
         }
         TodayChange::CheckRoutineStep {
             routine_id,
@@ -153,8 +156,8 @@ pub fn change(change: &Change, caller: &Caller, wanted: TodayChange) -> Result<A
             body,
         } => {
             let whole = task(change, Kind::Routine, routine_id)?;
-            let day = body.and_then(|body| body.day);
-            let on_day = tick(change, caller, &whole, Some(step_id), day)?;
+            let (day, child) = body.map_or((None, None), |body| (body.day, body.child_id));
+            let on_day = tick(change, caller, &whole, Some(step_id), day, child)?;
             ok(&routine(&whole, &on_day))
         }
     }
@@ -166,6 +169,7 @@ fn tick(
     task: &Task,
     step: Option<Uuid>,
     day: Option<Date>,
+    shown_for: Option<Uuid>,
 ) -> Result<Occurrence, Fault> {
     if !caller.may_act_for(task.child) {
         return Err(not_found());
@@ -177,6 +181,9 @@ fn tick(
         by: caller.by(),
     };
     let mut on_day = on(change, task, day.unwrap_or_else(|| change.now.today()))?;
+    if let Some(child) = shown_for {
+        on_day.is_for(child)?;
+    }
     let note = Note {
         title: &task.title,
         reason: None,

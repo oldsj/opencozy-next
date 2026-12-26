@@ -67,6 +67,16 @@ test("a rule gives its points up to its limit on the family's day, what was take
   assert.equal((await history()).balance, 10);
 });
 
+test("a rule that could never pay is refused, and one that the import brought can still be archived", async () => {
+  const { home, adult, rule, did, edit } = await family();
+  assert.deepEqual(said(await adult.post("/learning/rules", { activityKey: "plant_tree", points: 20, dailyLimit: 5 })), [422, "limit_too_low"]);
+  assert.deepEqual(said(await edit({ points: 11 })), [422, "limit_too_low"]);
+  assert.equal((await did()).body.points, 5);
+  // As the import brings it along.
+  await home.rows(`UPDATE award_rule SET points = 20 WHERE id = '${rule.id}'`);
+  assert.equal((await edit({ points: 20, archived: true })).status, 200);
+});
+
 test("a learning app's key awards what it was given, to whom it was given, and does nothing else", async () => {
   const { home, adult, app, rule, other, wanted, did, history } = await family();
   const elsewhere = await family();

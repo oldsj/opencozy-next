@@ -96,6 +96,37 @@ test("a routine waits for its last step, and an edit keeps the ticks of the step
   assert.equal(await routine(wren), undefined);
 });
 
+test("a routine whose last open step is removed still takes a tap to finish", async () => {
+  const { parent, wall, robin, item, history, today } = await family();
+  const made = (await parent.post("/routines", { childId: robin, title: "Bedtime", points: 2, steps: ["Teeth", "Book", "Bath"] })).body;
+  const [teeth, book] = made.steps;
+  const check = (step) => wall.post(`/today/routines/${made.id}/steps/${step.id}/check`);
+  await check(teeth);
+  await check(book);
+  await parent.send("PUT", `/routines/${made.id}`, { childId: robin, title: "Bedtime", points: 2, days: [], steps: [teeth, book], expectedVersion: 1 });
+  const states = (await today()).groups.find((group) => group.kind === "routine").items.map((step) => step.state);
+  assert.deepEqual([states, await item()], [["complete", "open"], undefined]);
+  assert.equal((await check(book)).body.pending, true);
+  await parent.post(`/inbox/${(await item()).id}/approve`);
+  assert.equal((await history()).balance, 2);
+});
+
+test("a tick held for one child never counts for another who has the chore by now", async () => {
+  const { home, parent, wall, robin, wren, chore, item, history } = await family();
+  const tick = (more) => wall.post(`/today/chores/${chore.id}/complete`, { day: home.today(), ...more });
+  await parent.send("PUT", `/chores/${chore.id}`, { childId: wren, title: "Feed the cat", points: 5, days: [], expectedVersion: 1 });
+  refused(await tick({ childId: robin }), 409, "not_on_list");
+  assert.equal(await item(), undefined);
+  assert.equal((await tick()).status, 200); // one saved before it carried the child
+  assert.equal((await item()).child.name, "Wren");
+  // Wren did it, so a move back changes nothing about today.
+  await parent.send("PUT", `/chores/${chore.id}`, { childId: robin, title: "Feed the cat", points: 5, days: [], expectedVersion: 2 });
+  refused(await tick({ childId: robin }), 409, "not_on_list");
+  refused(await tick({ childId: wren }), 409, "already_done");
+  await parent.post(`/inbox/${(await item()).id}/approve`);
+  assert.deepEqual([(await history(robin)).balance, (await history(wren)).balance], [0, 5]);
+});
+
 test("a tick counts for its day: today and the two before", async () => {
   const { home, wall, chore, history, parent, item } = await family();
   const tick = (offset) => wall.post(`/today/chores/${chore.id}/complete`, { day: home.today(offset) });

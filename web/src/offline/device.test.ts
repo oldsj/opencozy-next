@@ -9,7 +9,7 @@ import { keep } from './saved';
 
 const maple = { id: 'maple', name: 'Maple House', timeZone: 'America/New_York', version: 1 };
 const harbor = { ...maple, id: 'harbor', name: 'Harbor House' };
-const tapped = { day: '2026-12-24', itemId: 'cat', title: 'Feed the cat', childName: 'Abby' };
+const tapped = { day: '2026-12-24', itemId: 'cat', title: 'Feed the cat', childName: 'Abby', childId: 'abby' };
 
 const json = (status: number, body: unknown) => Response.json(body, { status });
 const wall = (household: typeof maple) => json(200, { household, scopes: ['today'] });
@@ -18,7 +18,7 @@ const errorPage = (status: number) => new Response('<h1>Error 1033</h1>', { stat
 
 /** What the server answers now; it throws while there is no network. */
 let server: { who: () => Response; tick: () => Response };
-let sent: { key: string | null; day: string }[];
+let sent: { key: string | null; day: string; childId?: string }[];
 const none = () => { throw new TypeError('Failed to fetch'); };
 const noNetwork = { who: none, tick: none };
 const counts = { who: () => wall(maple), tick: () => json(200, { id: 'cat', title: 'Feed the cat', state: 'pending' }) };
@@ -41,8 +41,8 @@ beforeEach(() => {
   vi.stubGlobal('WebSocket', class { close() { /* never opens */ } });
   vi.stubGlobal('fetch', async (request: Request) => {
     if (request.method === 'GET') return server.who();
-    const { day } = (await request.json()) as { day: string };
-    sent.push({ key: request.headers.get('Idempotency-Key'), day });
+    const body = (await request.json()) as { day: string; childId?: string };
+    sent.push({ key: request.headers.get('Idempotency-Key'), ...body });
     return server.tick();
   });
 });
@@ -73,7 +73,7 @@ describe('a tick made offline', () => {
     await vi.waitFor(() => { expect(sent).toHaveLength(2); });
     await settled(third, 0);
     expect(sent[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
-    expect(sent[1]).toEqual({ key: sent[0]?.key, day: '2026-12-24' });
+    expect(sent[1]).toEqual({ key: sent[0]?.key, day: '2026-12-24', childId: 'abby' });
     close();
 
     await is(open().device, 'online');
