@@ -7066,6 +7066,10 @@ components:
         serverTime:
           type: string
           format: date-time
+        startsOn:
+          type: string
+          format: date
+          description: The family's first day here. Only there before it, while nothing can be ticked and nothing open is listed.
         children:
           type: array
           items:

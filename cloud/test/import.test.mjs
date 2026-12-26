@@ -156,6 +156,10 @@ test("a family arrives with every point and second, and nothing from before can 
   const tick = (task, day) => adult.post(`/today/chores/${task}/complete`, { day });
   for (const late of [before, day, home.today(-1), home.today()]) assert.equal((await tick(cat, late)).body.error.code, "before_first_day", late);
   assert.equal((await get(`/children/${robin}/history`)).balance, 16);
+  const list = await get("/today");
+  assert.equal(list.startsOn, home.today(1));
+  const offered = list.children.flatMap(({ groups }) => groups.flatMap(({ items }) => items)).filter(({ state }) => state === "open");
+  assert.deepEqual(offered, [], "what would be refused isn't offered");
   // A parent can still take one back, and then it stays unpaid.
   assert.equal((await adult.post(`/points/${again}/reverse`, {})).status, 200);
   assert.equal((await tick(cat, day)).body.error.code, "before_first_day");
@@ -194,7 +198,7 @@ test("a family arrives with every point and second, and nothing from before can 
   const ash = await later.made("/children", { name: "Ash" });
   await world.object("DIRECTORY", "directory", { Started: { household: home.household, started: false } });
   const back = await home.as("adult");
-  assert.equal((await back.get("/children")).body.error.code, "not_started");
+  assert.equal((await back.get("/chores")).body.error.code, "not_started");
   const same = { then: 0, now: 0 };
   assert.deepEqual((await back.get("/household/since-switch")).body, {
     firstDay: home.today(1),
