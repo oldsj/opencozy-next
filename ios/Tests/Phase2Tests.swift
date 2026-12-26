@@ -46,6 +46,70 @@ struct DeviceReassignmentTests {
         // Robin's window isn't Sky's.
         #expect(model.unlockedUntil == nil)
     }
+
+    /// What an app that was just started finds: 45 minutes running, and what was pressed on the shield.
+    @MainActor private final class Started {
+        var model: AppModel?
+        var answers = false
+        /// The end that was stored when the server was asked for the child's time.
+        var endWhenAsked: [Date?] = []
+
+        init(child: String, stored: String?) {
+            let model = AppModel(preview: API(child: child, started: self))
+            let store = model.lock.store
+            store.childId = stored
+            store.unlockState = UnlockState(unlockedUntil: Date().addingTimeInterval(45 * 60), synced: .now())
+            store.enqueue(ScreenTimeEvent(id: "00000000-0000-4000-8000-0000000000e8", kind: .oneMoreMinute, at: .now()))
+            store.queuedTimeRequest = QueuedTimeRequest(requestId: "00000000-0000-4000-8000-0000000000f8", at: Date())
+            self.model = model
+        }
+
+        func asked() throws {
+            endWhenAsked.append(model?.lock.store.unlockState?.unlockedUntil)
+            if !answers { throw APIError.transport("lost") }
+        }
+    }
+
+    private struct API: OpenCozyAPI {
+        let child: String
+        let started: Started
+        func device() async throws -> DeviceInfo {
+            var info = try await FixtureAPI().device()
+            info.device.child = DeviceChild(id: child, name: "Robin", color: nil)
+            return info
+        }
+        func screenTime(childId: String) async throws -> (ScreenTime, receivedAt: Date) {
+            try await started.asked()
+            return try await FixtureAPI(unlockedMinutes: 45).screenTime(childId: childId)
+        }
+    }
+
+    /// The server counts the previous child's time as over once it is asked for the new child's.
+    @Test func afterARestartItLocksBeforeItAsksForAnotherChild() async throws {
+        let sky = "00000000-0000-4000-8000-0000000000c2"
+        let started = Started(child: sky, stored: FixtureAPI.childId)
+        let model = try #require(started.model)
+        await model.refresh()
+        #expect(model.syncFailed)
+        #expect(started.endWhenAsked == [nil])
+        #expect(model.lock.store.pendingEvents.isEmpty && model.lock.store.queuedTimeRequest == nil)
+        #expect(model.lock.store.childId == sky)
+    }
+
+    /// The version before didn't store the child. Its running time goes on, also when an answer is lost.
+    @Test(arguments: [nil, FixtureAPI.childId])
+    func anUpdateOrARestartTakesNoTimeAway(stored: String?) async throws {
+        let started = Started(child: FixtureAPI.childId, stored: stored)
+        let model = try #require(started.model)
+        await model.refresh()
+        #expect(model.syncFailed && started.endWhenAsked.count == 1)
+        #expect(model.lock.store.unlockState?.unlockedUntil != nil)
+        #expect(model.lock.store.pendingEvents.count == 1 && model.lock.store.queuedTimeRequest != nil)
+        #expect(model.lock.store.childId == stored)
+        started.answers = true
+        await model.refresh()
+        #expect(model.unlockedUntil != nil && model.lock.store.childId == FixtureAPI.childId)
+    }
 }
 
 // MARK: Parent
