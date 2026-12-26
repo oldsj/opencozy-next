@@ -755,7 +755,8 @@ export interface paths {
          * Pause your phone alerts until a time, or turn them back on
          * @description While paused, your phones get no alerts; silent updates (an answered item leaving, the
          *     badge) still arrive, and other adults and the children's devices are unaffected. Alerts
-         *     come back on their own at that time. At most 90 days ahead.
+         *     come back on their own at that time. A warning that is sent only once, such as that backups
+         *     have stopped working, then arrives if it is still true. At most 90 days ahead.
          */
         put: operations["setPushMute"];
         post?: never;
