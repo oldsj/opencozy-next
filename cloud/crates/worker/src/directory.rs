@@ -110,13 +110,20 @@ pub enum Call {
     /// Every household, for the operator.
     Homes,
     /// This object is about to erase its copy of this household: `Done`, and from now on no family can be in it.
-    /// Unless it is any family's home, or this one has no other: `Taken`.
-    Erase { household: Uuid, store: String },
+    /// Unless it is any family's home, or this one's isn't `home` any more: `Taken`.
+    Erase {
+        household: Uuid,
+        store: String,
+        home: String,
+    },
     /// Whether that was ever `Done` for this object: `Taken`, otherwise `Nowhere`.
     Erased(String),
     /// Whether it leaves everybody without an answer.
     #[cfg(feature = "local")]
     Quiet(bool),
+    /// One statement, to make it wrong.
+    #[cfg(feature = "local")]
+    Run(String),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -325,14 +332,18 @@ impl Directory {
                  FROM household ORDER BY rowid",
                 json!({}),
             )?)),
-            Call::Erase { household, store } => {
+            Call::Erase {
+                household,
+                store,
+                home,
+            } => {
                 // In one statement, so that nothing comes between the check and the note.
                 let noted: Option<String> = self.store.one(
                     "INSERT INTO erased (store) SELECT ?1->>'store'
-                     WHERE EXISTS (SELECT 1 FROM household WHERE id = ?1->>'household')
+                     WHERE EXISTS (SELECT 1 FROM household WHERE id = ?1->>'household' AND store = ?1->>'home')
                         AND NOT EXISTS (SELECT 1 FROM household WHERE store = ?1->>'store')
                      ON CONFLICT DO UPDATE SET store = excluded.store RETURNING json_quote(store) AS json",
-                    json!({"household": household, "store": store}),
+                    json!({"household": household, "store": store, "home": home}),
                 )?;
                 Ok(noted.map_or(Reply::Taken, |_| Reply::Done))
             }
@@ -348,6 +359,8 @@ impl Directory {
                 self.quiet.set(quiet);
                 Ok(Reply::Done)
             }
+            #[cfg(feature = "local")]
+            Call::Run(sql) => self.store.run(&sql, json!({})).map(|()| Reply::Done),
         }
     }
 

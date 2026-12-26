@@ -60,6 +60,7 @@ pub use restore::moved;
 use rules::{Moment, Now};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
+use uuid::Uuid;
 use work::{Change, Effects, Look};
 use worker::{
     DurableObject, Env, Error, Request, Response, Result as WorkerResult, State, Storage,
@@ -188,6 +189,8 @@ pub enum Call {
     Operator(operator::Call),
     /// Another object of this family takes this one's place: `Answer`. The operator can't ask it.
     Rest,
+    /// Another object would erase its copy of this family: whether this one has it, and is awake.
+    Has(Uuid),
     #[cfg(feature = "local")]
     Local(local::Call),
 }
@@ -246,6 +249,9 @@ impl DurableObject for Household {
                 objects::answer(Ok(restore::rest(self).await.unwrap_or_else(Answer::from)))
             }
             _ if matches!(restore::resting(&self.store), Ok(true)) => objects::gone(),
+            Call::Has(family) => {
+                objects::answer(people::id(&self.store).map(|here| here == family))
+            }
             Call::Ask(asked) => objects::answer(Ok(self.ask(asked).await)),
             Call::Listen(asked) => match self.listen(&asked).await {
                 Ok(socket) => Ok(socket),

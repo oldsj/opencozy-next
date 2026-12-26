@@ -49,9 +49,9 @@ pub enum Call {
     OpenDoors,
     /// What `Erase` would erase here: the family's name, how many children, and when it last changed.
     Holds,
-    /// Erases all that is in this object, if it is only a copy. `object` is its own name, and `changed` as
+    /// Erases all that is in this object, if it is only a copy. `object` is its own name, and `rest` as
     /// `Holds` said it.
-    Erase { object: String, changed: String },
+    Erase { object: String, rest: String },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -122,7 +122,7 @@ async fn done(household: &Household, call: Call, request: &mut Request) -> Resul
         Call::TakeOver { lost, parents } => restore::take_over(household, lost, &parents).await,
         Call::OpenDoors => restore::open_doors(household).await,
         Call::Holds => erase::holds(household).await,
-        Call::Erase { object, changed } => erase::erase(household, &object, &changed).await,
+        Call::Erase { object, rest } => erase::erase(household, &object, &rest).await,
     }
 }
 

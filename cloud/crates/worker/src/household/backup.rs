@@ -43,6 +43,9 @@ pub const STEPS: &[&str] = &["
     ALTER TABLE backup DROP COLUMN failing;
     ALTER TABLE backup ADD COLUMN worked INTEGER NOT NULL DEFAULT 0;
     UPDATE backup SET worked = unixepoch();
+", "
+    -- New each time that it starts to rest: whoever erases it has to have seen what it held in this one.
+    ALTER TABLE backup ADD COLUMN rest TEXT;
 "];
 
 /// What seals a backup, and nothing else.

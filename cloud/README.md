@@ -276,9 +276,9 @@ next one failed, crashed or never began.
   keeps its data until it is erased, and `TakeOver` at that one is the way back, also when step 3 stopped halfway.
 - Before an object does its jobs, it asks the Directory whether the family is still there, and stops if not. So one that
   was lost and wakes up later doesn't back up its old copy, or send anything. It stops as well when it tells the
-  Directory about a door, which believes only the object that has the family. When the Directory doesn't answer, the
-  other jobs go on, but the nightly backup waits and is tried again: an old copy would be the newest backup. For up to a
-  minute the Worker may still send somebody there, and what they change is lost.
+  Directory about a door, which believes only the object that has the family. When the Directory doesn't answer within
+  ten seconds, the other jobs go on, but the nightly backup waits and is tried again: an old copy would be the newest
+  backup. For up to a minute the Worker may still send somebody there, and what they change is lost.
 - Codes that open something once don't come back. If your area has any, add a line in `still_open`.
 - Whoever was removed since the backup stays out: a parent, a phone, a wall, a child's device, a key. Whoever came since
   has to sign in or pair again. A parent whose address was changed since is out too, unless their ID is in `parents`. It
@@ -293,14 +293,19 @@ next one failed, crashed or never began.
 
 An object that a family has left, or that was only filled for practice, keeps everything until it is erased:
 
-1. `<object> "Holds"` shows the family's name, how many children there are, and when something last changed in it. If that
-   is later than the backup at the new home, it is the only one that has what came between.
-2. Below it is the line that erases it: `<object> {"Erase": {"object": "<object>", "changed": "<that time>"}}`. All that
-   is stored there goes, its alarm too, and nothing here can bring it back. The answer is `{"empty":true}`, also the
-   second time.
+1. `<object> "Holds"` shows the family's name, how many children there are, when somebody last did something in it, and
+   which object the Directory names as the home. It changes nothing. If the time is later than the backup that the home
+   was filled from, this is the only one that has what came between. An import doesn't show in the time.
+2. Below it is the line that erases it: `<object> {"Erase": {"object": "<object>", "rest": "…"}}`. `rest` is another one
+   each time that an object goes to rest, so a line from before is refused. All that is stored there goes, its alarm too,
+   and nothing here can bring it back. The answer is `{"empty":true}`, also the second time.
 
-- It goes only while it rests and the Directory says that another object is the family's home. If the Directory doesn't
-  answer, or has lost the family, nothing goes: this may be all there is.
+- It goes only while it rests, the Directory names another object as the family's home, and that one says itself that it
+  has the family and is awake. If one of them doesn't answer, nothing goes: this may be all there is.
+- One that was given up as lost isn't resting yet when it comes back. It stops by itself with its next job, at the latest
+  that night.
+- Once you have asked for `Erase`, count on no way back to that object, also if it answered with an error. Asking again
+  finishes it.
 - The Directory remembers the ID, so no family can ever be in that object again, also if a `TakeOver` was on its way. Asked
   for anything later, it has no family, and stores nothing. A `Restore` always goes into a new one.
 - **The backups in R2 are something else, and stay.** The family's home throws each away 30 days after it was made, and
@@ -320,7 +325,8 @@ Nobody finds their family without it, and it isn't in the backups. All it knows 
 - **Rewinding it:** Cloudflare can take an object's database back to any moment of the last 30 days, but only from its own
   code (`getBookmarkForTime`, `onNextSessionRestoreBookmark`), and we have none for that. Because of the two above we don't
   need it. If it is ever done: the doors opened since are missing, and a family that moved since is sent to the object it
-  left. So ask for `"OpenDoors"` at each object, and then for `TakeOver` at those that had moved.
+  left. So ask for `"OpenDoors"` at each object, and then for `TakeOver` at those that had moved, with `lost` if the one
+  they left was erased.
 
 ## Google calendars
 

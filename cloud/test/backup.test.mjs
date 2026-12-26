@@ -21,10 +21,11 @@ async function operator(store, call, at = world) {
 }
 /** As the operator does: looks first, then asks for exactly that. */
 async function erase(store, at = world) {
-  const { changed } = (await operator(store, "Holds", at)).body;
-  return operator(store, { Erase: { object: store, changed } }, at);
+  const { rest } = (await operator(store, "Holds", at)).body;
+  return operator(store, { Erase: { object: store, rest: rest ?? "" } }, at);
 }
-const quiet = (yes) => world.object("DIRECTORY", "directory", { Quiet: yes });
+const directory = (call) => world.object("DIRECTORY", "directory", call);
+const quiet = (yes) => directory({ Quiet: yes });
 const bucket = async (at = world) => (await at.server.getWorker().getEnv()).BACKUPS;
 const files = async (home) => (await (await bucket()).list({ prefix: `${home.household}/` })).objects.map(({ key }) => key);
 
@@ -131,37 +132,38 @@ test("a family comes back as it was, in one place only, and without those who we
 });
 
 test("a copy is erased for good, and a family's home never is", async () => {
-  const home = await world.family({ name: "Alder House", adults: [["Olive", "alder@example.test"]], children: ["Robin", "Wren"] });
+  const family = (name) => world.family({ name, adults: [["Olive", `${name.split(" ")[0]}@example.test`]], children: ["Robin", "Wren"] });
+  const [home, other] = [await family("Alder House"), await family("Birch House")];
   const adult = await home.as("adult");
-  const chore = await adult.made("/chores", { childId: home.children[0], title: "Feed the cat", points: 7 });
-  assert.equal((await adult.post(`/today/chores/${chore.id}/complete`)).status, 200);
   const { body: file } = await operator(home.store, "BackUp");
-  const [old, copy, next] = [home.store, crypto.randomUUID(), crypto.randomUUID()];
-  assert.equal((await operator(copy, { Restore: file })).status, 200);
+  const [old, copy, next, spare] = [home.store, crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  for (const store of [copy, next, spare]) assert.equal((await operator(store, { Restore: file })).status, 200);
+  await adult.made("/chores", { childId: home.children[0], title: "Feed the cat", points: 7 });
   const there = await tables(old);
+  const held = async (store) => (await operator(store, "Holds")).body;
 
-  const { body: held } = await operator(copy, "Holds");
-  assert.deepEqual([held.household, held.name, held.children, held.resting], [home.household, "Alder House", 2, true]);
-  assert.ok(Math.abs(Date.now() - new Date(held.changed)) < 60_000, held.changed);
-  assert.equal((await operator(old, "Holds")).body.resting, false);
+  const { rest, changed, ...rests } = await held(copy);
+  assert.deepEqual(rests, { household: home.household, name: "Alder House", children: 2, home: old });
+  assert.ok(Math.abs(Date.now() - new Date(changed)) < 60_000, changed);
 
   // The home: awake, and also when it rests because a move stopped halfway.
   assert.equal((await erase(old)).code, "not_resting");
-  await home.rows("UPDATE backup SET resting = 1");
+  await home.rows("UPDATE backup SET resting = 1, rest = 'halfway'");
   assert.equal((await erase(old)).code, "no_other_home");
-  await home.rows("UPDATE backup SET resting = 0");
-  // The copy: not without an answer from the Directory, by another's name, or after something changed in it.
+  assert.equal((await erase(copy)).code, "home_unconfirmed", "it may not be there");
+  await home.rows("UPDATE backup SET resting = 0, rest = NULL");
+  // The copy: not without an answer from the Directory, by another's name, or when it wasn't looked at.
   await quiet(true);
   assert.equal((await erase(copy)).code, "no_answer");
   await quiet(false);
-  const { changed } = held;
-  assert.equal((await operator(copy, { Erase: { object: old, changed } })).code, "another_object");
-  assert.equal((await operator(copy, { Erase: { object: copy, changed: "2026-01-01T00:00:00Z" } })).code, "not_what_it_holds");
-  assert.deepEqual((await operator(copy, "Holds")).body, held, "nothing went");
+  assert.equal((await operator(copy, { Erase: { object: old, rest } })).code, "another_object");
+  assert.equal((await operator(copy, { Erase: { object: copy, rest: (await held(next)).rest } })).code, "changed_since");
+  assert.equal(await directory({ Erase: { household: home.household, store: copy, home: next } }), "Taken", "it has moved meanwhile");
+  assert.equal((await held(copy)).rest, rest, "nothing went");
 
   const left = (store) => world.object("HOUSEHOLD", store, { Local: { Rows: "SELECT json_quote(name) AS json FROM sqlite_schema WHERE name NOT LIKE '\\_%' ESCAPE '\\'" } });
   const gone = async (store) => {
-    assert.deepEqual((await operator(store, { Erase: { object: store, changed } })).body, { empty: true }, "asked twice");
+    assert.deepEqual((await operator(store, { Erase: { object: store, rest } })).body, { empty: true }, "asked twice");
     for (const call of ["Who", "Holds", "BackUp", { Started: true }]) assert.equal((await operator(store, call)).status, 404, JSON.stringify(call));
     for (const call of [{ Restore: file }, { TakeOver: { lost: true, parents: [] } }]) assert.equal((await operator(store, call)).code, "erased");
     for (const call of ["Rest", { SignOut: "x" }]) await assert.rejects(world.object("HOUSEHOLD", store, call), /410/);
@@ -171,19 +173,39 @@ test("a copy is erased for good, and a family's home never is", async () => {
   await gone(copy);
   assert.deepEqual(await tables(old), there);
   // A move there that was on its way comes too late.
-  const where = () => world.object("DIRECTORY", "directory", { Home: home.household });
-  const before = await where();
-  await assert.rejects(world.object("DIRECTORY", "directory", { Move: { household: home.household, store: copy, doors: [] } }), /500/);
-  assert.deepEqual(await where(), before);
+  const before = await directory({ Home: home.household });
+  await assert.rejects(directory({ Move: { household: home.household, store: copy, doors: [] } }), /500/);
+  assert.deepEqual(await directory({ Home: home.household }), before);
+  // Neither does whoever had the Directory's word from before that fill it again.
+  await directory({ Run: "DELETE FROM erased" });
+  assert.equal((await operator(copy, { Restore: file })).code, "erased");
+  await directory({ Run: `INSERT INTO erased (store) VALUES ('${copy}')` });
   await home.crash();
   await gone(copy);
 
-  // After a move the one from before can go, and only that one.
-  assert.equal((await operator(next, { Restore: file })).status, 200);
-  assert.equal((await operator(next, { TakeOver: { lost: false, parents: [] } })).status, 204);
+  // The family lives in the new one for a while and goes back. What came there wasn't there when somebody looked.
+  const over = { TakeOver: { lost: false, parents: [] } };
+  const { rest: first } = await held(next);
+  for (const store of [next, old]) assert.equal((await operator(store, over)).status, 204);
+  assert.equal((await operator(next, { Erase: { object: next, rest: first } })).code, "changed_since");
+  // It moves for good. Now the one from before can go, and only that one.
+  assert.equal((await operator(next, over)).status, 204);
   assert.equal((await erase(next)).code, "not_resting");
   assert.deepEqual((await erase(old)).body, { empty: true });
   await gone(old);
+
+  // The Directory is wrong: it names the one that was erased, one that rests, or another family's.
+  await directory({ Run: "DELETE FROM erased" });
+  await directory({ Run: `UPDATE household SET store = '${crypto.randomUUID()}' WHERE id = '${other.household}'` });
+  for (const wrong of [old, spare, other.store]) {
+    await directory({ Run: `UPDATE household SET store = '${wrong}' WHERE id = '${home.household}'` });
+    assert.deepEqual([(await held(next)).rest, (await held(next)).home], [null, wrong], "looking changes nothing");
+    await world.object("HOUSEHOLD", next, { Local: { Rows: "UPDATE backup SET resting = 1, rest = 'lost' RETURNING 'true' AS json" } });
+    assert.equal((await erase(next)).code, "home_unconfirmed", wrong);
+    await world.object("HOUSEHOLD", next, { Local: { Rows: "UPDATE backup SET resting = 0, rest = NULL RETURNING 'true' AS json" } });
+  }
+  await directory({ Run: `UPDATE household SET store = '${old}' WHERE id = '${home.household}'` });
+  assert.equal((await operator(next, { TakeOver: { lost: true, parents: [] } })).status, 204);
   await until("the new one", async () => (await adult.get("/children")).status === 200);
 });
 

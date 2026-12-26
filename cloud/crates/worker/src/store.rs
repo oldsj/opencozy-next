@@ -17,6 +17,8 @@ pub struct Store {
     ready: bool,
     /// Without any tables: never filled, or erased.
     empty: Cell<bool>,
+    /// Since this copy of the code runs. Whatever has waited that long finds out here.
+    erased: Cell<bool>,
 }
 
 impl Store {
@@ -47,6 +49,7 @@ impl Store {
             storage: state.storage(),
             ready: true,
             empty: Cell::new(false),
+            erased: Cell::new(false),
         }
     }
 
@@ -56,6 +59,7 @@ impl Store {
 
     /// Deletes everything that is stored here, all of it or nothing. Whatever still runs finds no tables.
     pub async fn erase(&self) -> Result<(), Fault> {
+        self.erased.set(true);
         self.storage.delete_all().await?;
         self.empty.set(true);
         Ok(())
@@ -124,8 +128,11 @@ impl Store {
         }
     }
 
-    /// Runs the steps that this database hasn't had, all of them or none.
+    /// Runs the steps that this database hasn't had, all of them or none. Never in one that was erased.
     pub fn migrate(&self, areas: &[Area]) -> Result<(), Fault> {
+        if self.erased.get() {
+            return was_erased();
+        }
         self.together(|| {
             self.run(
                 "CREATE TABLE IF NOT EXISTS step (area TEXT NOT NULL, number INTEGER NOT NULL, PRIMARY KEY (area, number)) STRICT",
@@ -149,4 +156,8 @@ impl Store {
         self.empty.set(false);
         Ok(())
     }
+}
+
+pub fn was_erased<T>() -> Result<T, Fault> {
+    refuse(409, "erased", "This object was erased. Take a new one.")
 }
