@@ -24,7 +24,8 @@ use worker::{Env, Request, Response, Url};
 const REMEMBER_MS: i64 = 60 * 1000;
 const REMEMBER_AT_MOST: usize = 1000;
 
-/// What works while a household hasn't moved in, or went back: signing in, pairing, and what to take back.
+/// What works while a household hasn't moved in, or went back: signing in, pairing with what its
+/// two pages show, and what to take back.
 const BEFORE_THE_START: &[Operation] = &[
     Operation::GetMe,
     Operation::GetSinceSwitch,
@@ -39,6 +40,10 @@ const BEFORE_THE_START: &[Operation] = &[
     Operation::GetDisplaySession,
     Operation::CreateDevicePairing,
     Operation::PairDevice,
+    Operation::ListChildren,
+    Operation::ListDevices,
+    Operation::ListDisplays,
+    Operation::ListViews,
 ];
 
 thread_local! {

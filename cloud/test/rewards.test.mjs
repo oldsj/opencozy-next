@@ -51,6 +51,20 @@ test("what a child asks for costs its points once, and a no gives them back once
   assert.deepEqual((await rows()).map(({ status, refundedPoints }) => [status, refundedPoints]).sort(), [["approved", 0], ["rejected", 10]]);
 });
 
+test("a reward costs what the child saw, or nothing", async () => {
+  const { home, parent, wall, robin, reward, history } = await family(60);
+  const game = await reward();
+  const page = await home.as("device-web", { children: [robin] });
+  const ask = (who, expectedCost) => who.post(`/children/${robin}/redemptions`, { rewardId: game.id, expectedCost });
+  assert.equal((await ask(wall, 10)).status, 201);
+  const edit = { title: "A game", cost: 45, kind: "item", available: true, expectedVersion: 1 };
+  assert.equal((await parent.send("PUT", `/rewards/${game.id}`, edit)).status, 200);
+  for (const who of [wall, page]) refused(await ask(who, 10), 409, "price_changed");
+  assert.equal((await history()).balance, 50);
+  assert.equal((await ask(page, 45)).status, 201);
+  assert.equal((await history()).balance, 5);
+});
+
 test("a reward is given or canceled, not both, and its points come back once", async () => {
   const { parent, reward, redeem, history, rows, cancel } = await family(30);
   const game = await reward();

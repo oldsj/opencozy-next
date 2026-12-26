@@ -2623,7 +2623,7 @@ pub struct PhoneSession {
     pub adult_name: String,
     #[serde(rename = "createdAt")]
     pub created_at: Timestamp,
-    /// This is the phone making the request
+    /// This is the phone making the request, itself or in its app's web view
     pub current: bool,
     #[serde(rename = "expiresAt")]
     pub expires_at: Timestamp,
@@ -2843,10 +2843,28 @@ pub enum RecordScreenTimeEventsBodyEventsItemKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct RedeemRewardBody {
+    /// The cost that the page showed. If the reward costs something else now, nothing is spent
+    #[serde(
+        rename = "expectedCost",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub expected_cost: Option<i64>,
     #[serde(rename = "rewardId")]
     pub reward_id: Uuid,
+}
+
+limited!(RedeemRewardBody);
+impl Limits for RedeemRewardBody {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.expected_cost {
+            whole("expectedCost", one, 1, 100000)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2919,7 +2937,7 @@ pub struct RedemptionRow {
     pub target: Option<Target>,
     /// A year after it is over only general words
     pub title: String,
-    /// iPad time used so far, rounded up
+    /// Screen time used so far, rounded up. On a TV that is running, up to now
     #[serde(
         rename = "usedMinutes",
         default,
@@ -3500,6 +3518,14 @@ pub struct Today {
     pub household_day: Date,
     #[serde(rename = "serverTime")]
     pub server_time: Timestamp,
+    /// The family's first day here. Only there before it, while nothing can be ticked and nothing open is listed.
+    #[serde(
+        rename = "startsOn",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub starts_on: Option<Date>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

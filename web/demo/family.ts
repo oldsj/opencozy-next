@@ -447,6 +447,23 @@ on('get', '/devices', () =>
   }),
 );
 
+let phones: S['PhoneSession'][] = [['phone-1', 'adult-1', 'Sam’s iPhone', 2] as const, ['phone-2', 'adult-2', 'Alex’s iPhone', 90] as const].map(([phoneId, adultId, name, minutesAgo]) => ({
+  id: phoneId, adultId, adultName: must(parents.find((p) => p.id === adultId)).name, name, current: false, pushRegistered: true,
+  createdAt: iso(Date.now() - 12 * day), expiresAt: iso(Date.now() + 78 * day), lastUsedAt: iso(Date.now() - minutesAgo * minute),
+}));
+on('get', '/phones', () => ok({ items: phones }));
+on('delete', '/phones/{phoneSessionId}', ({ path }) => {
+  must(phones.find((p) => p.id === path.phoneSessionId));
+  phones = phones.filter((p) => p.id !== path.phoneSessionId);
+  return gone();
+});
+let mutedUntil: string | null = null;
+on('get', '/push/mute', () => ok({ mutedUntil }));
+on('put', '/push/mute', ({ body }) => {
+  mutedUntil = body.until;
+  return ok({ mutedUntil });
+});
+
 // ---- Children, chores, routines, rewards -------------------------------------------------
 
 const stale = (what: string) => refuse(409, 'version_conflict', `This ${what} changed since you opened it. Check it and save again.`);
@@ -594,6 +611,12 @@ on('post', '/points/{entryId}/reverse', ({ path, body }) => {
   return ok(back);
 });
 
+on('post', '/children/{childId}/points', ({ path, body }) => {
+  const { id: childId } = kidOf(path.childId);
+  if (balance(childId) + body.points < 0) return refuse(409, 'not_enough_points', 'Not enough points for that yet.');
+  return created(post(childId, 'corrected', 'Correction', body.points, { reason: body.reason }));
+});
+
 on('get', '/inbox', () => ok({ items: inbox.filter((i) => !kidOf(i.child.id).archived), tvs: tvList(tvs.filter((t) => t.prompt)) }));
 const take = (itemId: string) => {
   const item = must(inbox.find((i) => i.id === itemId));
@@ -635,6 +658,7 @@ on('post', '/inbox/{itemId}/answer', ({ path, body }) => {
 on('post', '/children/{childId}/redemptions', ({ path, body }) => {
   const k = kidOf(path.childId);
   const r = must(rewards.find((x) => x.id === body.rewardId));
+  if (body.expectedCost !== undefined && body.expectedCost !== r.cost) return refuse(409, 'price_changed', 'This costs something else now. Look at the new price first.');
   if (!r.available) return refuse(409, 'reward_unavailable', 'That reward isn’t available right now.');
   if (balance(k.id) < r.cost) return refuse(409, 'not_enough_points', 'Not enough points for that yet.');
   const row = redeem(k, r);

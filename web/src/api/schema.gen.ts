@@ -2672,7 +2672,7 @@ export interface components {
             lastUsedAt: string | null;
             /** @description The phone gets pushes */
             pushRegistered: boolean;
-            /** @description This is the phone making the request */
+            /** @description This is the phone making the request, itself or in its app's web view */
             current: boolean;
         };
         PhoneSignedIn: {
@@ -2736,6 +2736,11 @@ export interface components {
             householdDay: string;
             /** Format: date-time */
             serverTime: string;
+            /**
+             * Format: date
+             * @description The family's first day here. Only there before it, while nothing can be ticked and nothing open is listed.
+             */
+            startsOn?: string;
             children: components["schemas"]["TodayChild"][];
         };
         /** @description Until it is 30 days old it has `at`, and from then on only the `day`. */
@@ -2849,7 +2854,7 @@ export interface components {
             minutes?: number;
             /** @description For screen time, which screen */
             target?: components["schemas"]["Target"];
-            /** @description iPad time used so far, rounded up */
+            /** @description Screen time used so far, rounded up. On a TV that is running, up to now */
             usedMinutes?: number;
             /** @description Points given back (a rejection or a cancellation) */
             refundedPoints: number;
@@ -6063,11 +6068,14 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "rewardId": "0190f0e0-0000-7000-8000-000000000002"
+                 *       "rewardId": "0190f0e0-0000-7000-8000-000000000002",
+                 *       "expectedCost": 10
                  *     }
                  */
                 "application/json": {
                     rewardId: components["schemas"]["Id"];
+                    /** @description The cost that the page showed. If the reward costs something else now, nothing is spent */
+                    expectedCost?: number;
                 };
             };
         };
@@ -6085,7 +6093,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
+            /** @description `price_changed`: it no longer costs `expectedCost`, so fetch the rewards again; `reward_unavailable`; `not_enough_points` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             413: components["responses"]["TooLarge"];
             422: components["responses"]["UnprocessableEntity"];
             default: components["responses"]["Error"];

@@ -2440,8 +2440,14 @@ paths:
               properties:
                 rewardId:
                   $ref: '#/components/schemas/Id'
+                expectedCost:
+                  type: integer
+                  minimum: 1
+                  maximum: 100000
+                  description: The cost that the page showed. If the reward costs something else now, nothing is spent
             example:
               rewardId: 0190f0e0-0000-7000-8000-000000000002
+              expectedCost: 10
       responses:
         '201':
           description: Spent
@@ -2458,7 +2464,11 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          $ref: '#/components/responses/Conflict'
+          description: '`price_changed`: it no longer costs `expectedCost`, so fetch the rewards again; `reward_unavailable`; `not_enough_points`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '413':
           $ref: '#/components/responses/TooLarge'
         '422':
@@ -6920,7 +6930,7 @@ components:
           description: The phone gets pushes
           type: boolean
         current:
-          description: This is the phone making the request
+          description: This is the phone making the request, itself or in its app's web view
           type: boolean
     PhoneSignedIn:
       type: object
@@ -7067,6 +7077,10 @@ components:
         serverTime:
           type: string
           format: date-time
+        startsOn:
+          type: string
+          format: date
+          description: The family's first day here. Only there before it, while nothing can be ticked and nothing open is listed.
         children:
           type: array
           items:
@@ -7318,7 +7332,7 @@ components:
           description: For screen time, which screen
         usedMinutes:
           type: integer
-          description: iPad time used so far, rounded up
+          description: Screen time used so far, rounded up. On a TV that is running, up to now
         refundedPoints:
           type: integer
           description: Points given back (a rejection or a cancellation)

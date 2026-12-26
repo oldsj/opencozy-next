@@ -121,7 +121,7 @@ export function RedemptionsPage() {
                 meta={meta(r, time)}
                 trailing={
                   refundFor(r) > 0 ? (
-                    <Button variant="quiet" aria-label={`Cancel the rest of ${r.title} for ${r.child.name}, ${pointsLabel(refundFor(r))} back`} onClick={() => { cancel.reset(); setCancelling(r); }}>
+                    <Button variant="quiet" aria-label={`Cancel the rest of ${r.title} for ${r.child.name}, ${pointsLabel(refundFor(r))} back`} onClick={() => { cancel.reset(); setCancelling(r); void fulfilled.refetch(); /* a TV may have run since */ }}>
                       Cancel the rest…
                     </Button>
                   ) : undefined

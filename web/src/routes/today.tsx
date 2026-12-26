@@ -19,7 +19,7 @@ import {
 } from '@app/design';
 import type { TaskRowCheck } from '@app/design';
 
-import { client, type Child, type TodayGroup, type TodayItem } from '../api/client';
+import { client, type Child, type Today, type TodayGroup, type TodayItem } from '../api/client';
 import { dayIn, timeIn, useNow } from '../offline/clock';
 import { DeviceNotices, NoListYet } from '../offline/notices';
 import { useDevice, usePoll } from '../offline/on-device';
@@ -43,6 +43,15 @@ function clock(at: Date, timeZone: string) {
     time: timeIn(timeZone, at),
     date: timeIn(timeZone, at, { weekday: 'long', month: 'long', day: 'numeric' }),
   };
+}
+
+/** What an empty list says; before the family's first day here, when chores start. */
+function emptyList({ householdDay, startsOn }: Pick<Today, 'householdDay' | 'startsOn'>) {
+  if (!startsOn) return { title: 'Nothing on the list today', description: 'When a routine or chore is ready, it will appear here.' };
+  const first = new Date(startsOn); // midnight in UTC, like the other one
+  const tomorrow = first.getTime() - Date.parse(householdDay) <= 24 * 60 * 60 * 1000;
+  const day = first.toLocaleDateString(undefined, { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' });
+  return { title: `Chores start ${tomorrow ? 'tomorrow' : `on ${day}`}`, description: 'There’s nothing to tick here yet.' };
 }
 
 function greeting(at: Date, timeZone: string) {
@@ -166,7 +175,10 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
           ) : mine && mine.groups.length > 0 ? (
             <Section title="Your list">{groupsOf(kid.name, mine.groups)}</Section>
           ) : (
-            <EmptyState variant="surface" title="Nothing on your list today" description="When a routine or chore is ready, it will show up here." />
+            <EmptyState
+              variant="surface"
+              {...(today.data?.startsOn ? emptyList(today.data) : { title: 'Nothing on your list today', description: 'When a routine or chore is ready, it will show up here.' })}
+            />
           )}
           <KidTv childId={kid.id} />
           <KidScreenTime kid={kid} />
@@ -187,7 +199,7 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
                 {over ? (
                   <NoListYet />
                 ) : groups.length === 0 ? (
-                  <EmptyState title="Nothing on the list today" description="When a routine or chore is ready, it will appear here." />
+                  <EmptyState {...emptyList(today.data)} />
                 ) : (
                   groupsOf(child.name, groups)
                 )}
