@@ -17,11 +17,13 @@ describe('screenState', () => {
       windows: [
         { id: 'a', startsAt: at('15:50'), endsAt: at('16:10') },
         { id: 'b', startsAt: at('16:10'), endsAt: at('16:30') },
-        { id: 'c', startsAt: at('17:00'), endsAt: at('17:15') },
       ],
     };
-    // Back-to-back windows run as one; the 17:00 one is queued.
-    expect(screenState(st, now)).toEqual({ runningSeconds: 1800, queuedSeconds: 900, bankedMinutes: 0 });
+    // Back to back, as the server makes them: the iPad stays open for both, and the second can still be canceled.
+    expect(screenState(st, now)).toEqual({ runningSeconds: 1800, queuedSeconds: 1200, bankedMinutes: 0 });
+    // A parent canceled it, and the iPad hasn't heard of that yet.
+    const ending = { window: 'b', until: at('16:30'), refundSeconds: 1200 };
+    expect(screenState({ ...st, unlockedUntil: at('16:10'), ending }, now)).toEqual({ runningSeconds: 600, queuedSeconds: 0, bankedMinutes: 0 });
   });
 });
 
