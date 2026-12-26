@@ -1,7 +1,7 @@
 //! What only the operator asks, who runs the installation: making a family, starting it, and its backups.
 //! No request leads here. `cloud/operator/` is the way in.
 use super::{
-    Household, adults, backup, credentials, import, jobs, people,
+    AREAS, Household, adults, backup, credentials, erase, import, jobs, people,
     push::{self, What},
     restore,
     work::Look,
@@ -47,6 +47,11 @@ pub enum Call {
     },
     /// Tells the Directory about every door that is open here, for when it has lost some.
     OpenDoors,
+    /// What `Erase` would erase here: the family's name, how many children, and when it last changed.
+    Holds,
+    /// Erases all that is in this object, if it is only a copy. `object` is its own name, and `changed` as
+    /// `Holds` said it.
+    Erase { object: String, changed: String },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -80,6 +85,19 @@ pub async fn answer(household: &Household, call: Call, request: &mut Request) ->
 }
 
 async fn done(household: &Household, call: Call, request: &mut Request) -> Result<Answer, Fault> {
+    if matches!(
+        call,
+        Call::Make(_) | Call::Restore(_) | Call::TakeOver { .. }
+    ) {
+        erase::not_erased(household).await?;
+    }
+    if household.store.is_empty() {
+        match call {
+            Call::Make(_) | Call::Restore(_) => household.store.migrate(AREAS)?,
+            Call::Erase { .. } => {} // it says so
+            _ => return Err(not_found()),
+        }
+    }
     // What an object says that the family has left is old: its backup would be the newest, and its doors would
     // let those in who were removed since.
     let at_home = matches!(
@@ -103,6 +121,8 @@ async fn done(household: &Household, call: Call, request: &mut Request) -> Resul
         Call::Restore(file) => restore::restore(household, &file).await,
         Call::TakeOver { lost, parents } => restore::take_over(household, lost, &parents).await,
         Call::OpenDoors => restore::open_doors(household).await,
+        Call::Holds => erase::holds(household).await,
+        Call::Erase { object, changed } => erase::erase(household, &object, &changed).await,
     }
 }
 

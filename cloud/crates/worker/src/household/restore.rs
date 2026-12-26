@@ -49,6 +49,12 @@ pub async fn stopped(household: &Household) -> Result<bool, Fault> {
     Ok(true)
 }
 
+/// Whether the Directory says that this object is the family's home. Without an answer it is an error.
+pub async fn at_home(household: &Household) -> Result<bool, Fault> {
+    let home = home(household, people::id(&household.store)?).await?;
+    Ok(home.is_some_and(|home| household.state.id().name() == Some(home.store)))
+}
+
 pub async fn home(household: &Household, family: Uuid) -> Result<Option<Home>, Fault> {
     let call = directory::Call::Home(family);
     match objects::directory(&household.env, &call).await? {

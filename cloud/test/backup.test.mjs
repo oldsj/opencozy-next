@@ -19,6 +19,12 @@ async function operator(store, call, at = world) {
   const { status, json, code } = await at.object("HOUSEHOLD", store, { Operator: call });
   return { status, code, body: json && JSON.parse(json) };
 }
+/** As the operator does: looks first, then asks for exactly that. */
+async function erase(store, at = world) {
+  const { changed } = (await operator(store, "Holds", at)).body;
+  return operator(store, { Erase: { object: store, changed } }, at);
+}
+const quiet = (yes) => world.object("DIRECTORY", "directory", { Quiet: yes });
 const bucket = async (at = world) => (await at.server.getWorker().getEnv()).BACKUPS;
 const files = async (home) => (await (await bucket()).list({ prefix: `${home.household}/` })).objects.map(({ key }) => key);
 
@@ -125,6 +131,63 @@ test("a family comes back as it was, in one place only, and without those who we
   await assert.rejects(world.object("HOUSEHOLD", store, { SignOut: "x" }), /410/);
 });
 
+test("a copy is erased for good, and a family's home never is", async () => {
+  const home = await world.family({ name: "Alder House", adults: [["Olive", "alder@example.test"]], children: ["Robin", "Wren"] });
+  const adult = await home.as("adult");
+  const chore = await adult.made("/chores", { childId: home.children[0], title: "Feed the cat", points: 7 });
+  assert.equal((await adult.post(`/today/chores/${chore.id}/complete`)).status, 200);
+  const { body: file } = await operator(home.store, "BackUp");
+  const [old, copy, next] = [home.store, crypto.randomUUID(), crypto.randomUUID()];
+  assert.equal((await operator(copy, { Restore: file })).status, 200);
+  const [there, inCopy] = [await tables(old), await tables(copy)];
+
+  const { body: held } = await operator(copy, "Holds");
+  assert.deepEqual([held.household, held.name, held.children, held.resting], [home.household, "Alder House", 2, true]);
+  assert.ok(Math.abs(Date.now() - new Date(held.changed)) < 60_000, held.changed);
+  assert.equal((await operator(old, "Holds")).body.resting, false);
+
+  // The home: awake, and also when it rests because a move stopped halfway.
+  assert.equal((await erase(old)).code, "not_resting");
+  await home.rows("UPDATE backup SET resting = 1");
+  assert.equal((await erase(old)).code, "no_other_home");
+  await home.rows("UPDATE backup SET resting = 0");
+  // The copy: not without an answer from the Directory, by another's name, or after something changed in it.
+  await quiet(true);
+  assert.equal((await erase(copy)).code, "no_answer");
+  await quiet(false);
+  const { changed } = held;
+  assert.equal((await operator(copy, { Erase: { object: old, changed } })).code, "another_object");
+  assert.equal((await operator(copy, { Erase: { object: copy, changed: "2026-01-01T00:00:00Z" } })).code, "not_what_it_holds");
+  assert.deepEqual([await tables(old), await tables(copy)], [there, inCopy], "nothing went");
+
+  const left = (store) => world.object("HOUSEHOLD", store, { Local: { Rows: "SELECT json_quote(name) AS json FROM sqlite_schema WHERE name NOT LIKE '\\_%' ESCAPE '\\'" } });
+  const gone = async (store) => {
+    assert.deepEqual((await operator(store, { Erase: { object: store, changed } })).body, { empty: true }, "asked twice");
+    for (const call of ["Who", "Holds", "BackUp", { Started: true }]) assert.equal((await operator(store, call)).status, 404, JSON.stringify(call));
+    for (const call of [{ Restore: file }, { TakeOver: { lost: true, parents: [] } }]) assert.equal((await operator(store, call)).code, "erased");
+    for (const call of ["Rest", { SignOut: "x" }]) await assert.rejects(world.object("HOUSEHOLD", store, call), /410/);
+    assert.deepEqual(await left(store), []);
+  };
+  assert.deepEqual((await erase(copy)).body, { empty: true });
+  await gone(copy);
+  assert.deepEqual(await tables(old), there);
+  // A move there that was on its way comes too late.
+  const where = () => world.object("DIRECTORY", "directory", { Home: home.household });
+  const before = await where();
+  await assert.rejects(world.object("DIRECTORY", "directory", { Move: { household: home.household, store: copy, doors: [] } }), /500/);
+  assert.deepEqual(await where(), before);
+  await home.crash();
+  await gone(copy);
+
+  // After a move the one from before can go, and only that one.
+  assert.equal((await operator(next, { Restore: file })).status, 200);
+  assert.equal((await operator(next, { TakeOver: { lost: false, parents: [] } })).status, 204);
+  assert.equal((await erase(next)).code, "not_resting");
+  assert.deepEqual((await erase(old)).body, { empty: true });
+  await gone(old);
+  await until("the new one", async () => (await adult.get("/children")).status === 200);
+});
+
 test("no family is left without a parent, and an object that comes back too late stays out of it", async () => {
   const home = await world.family({ name: "Willow House", adults: [["Olive", "willow@example.test"]], children: ["Robin"] });
   const [display, later, last] = await Promise.all(["display", "display", "display"].map((kind) => home.as(kind, { scopes: ["today"] })));
@@ -166,6 +229,7 @@ test("no family is left without a parent, and an object that comes back too late
     await (await bucket(elsewhere)).put(file, good);
     assert.equal((await operator(store, { Restore: file }, elsewhere)).status, 200);
     assert.equal((await operator(store, { TakeOver: { lost: false, parents: [] } }, elsewhere)).status, 404);
+    assert.equal((await erase(store, elsewhere)).code, "no_other_home", "it may be all there is of this family");
     assert.equal((await operator(store, { TakeOver: { lost: true, parents: [] } }, elsewhere)).status, 204);
     assert.equal((await elsewhere.signIn(token("willow@example.test"))).headers.get("Location"), "/");
   } finally {
@@ -247,4 +311,16 @@ test("every night there is one, old ones go, and parents hear when it stops work
   await home.pass(3600);
   await until("it works again", async () => (await state())[0] === 0);
   assert.equal((await apple.to(address)).length, 1, "once");
+
+  // Nobody says whether the family is still here. This could be an old copy, so it writes nothing and tries again.
+  const nights = await files(home);
+  await quiet(true);
+  await home.pass(3 * 86_400);
+  await until("they hear of that too", async () => (await apple.to(address)).length === 2);
+  await until("a try", async () => (await home.rows("SELECT CAST(tries AS TEXT) AS json FROM job WHERE kind = 'backup'"))[0] > 0);
+  assert.deepEqual(await files(home), nights);
+  await quiet(false);
+  await home.pass(3600);
+  await until("it works again", async () => (await state())[0] === 0);
+  assert.equal((await files(home)).length, nights.length + 1);
 });
