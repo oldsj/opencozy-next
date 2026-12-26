@@ -68,9 +68,8 @@ export function KidScreenTime({ kid }: { kid: Child }) {
     <Panel heading="iPad time" tone={s.runningSeconds > 0 ? 'positive' : 'default'}>
       <div className="flex flex-col gap-5">
         {s.runningSeconds > 0 ? (
-          <p className="m-0 flex flex-col gap-1">
+          <p className="m-0">
             <Countdown size="large" seconds={s.runningSeconds} />
-            {s.queuedSeconds > 0 && <span className="text-muted-foreground">then {minutesLabel(Math.ceil(s.queuedSeconds / 60))} more</span>}
           </p>
         ) : (
           <p className="m-0 text-section">{s.bankedMinutes > 0 ? `${minutesLabel(s.bankedMinutes)} saved` : 'No time saved'}</p>

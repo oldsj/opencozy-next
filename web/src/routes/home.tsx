@@ -136,7 +136,9 @@ function ChildScreens({ child, tvSeconds }: { child: Child; tvSeconds: number | 
   const query = $api.useQuery('get', '/children/{childId}/screen-time', { params: { path: { childId: child.id } } }, { refetchInterval: 30_000 });
   const now = useServerNow(query.data?.serverTime, query.dataUpdatedAt);
   const s = query.data ? screenState(query.data, now) : undefined;
-  const meta = [s ? `${screenMinutes(s.bankedMinutes)} of iPad time banked` : null, tvSeconds === undefined ? null : `TV: ${minutesLabel(tvSeconds)} left`]
+  const time = useFamilyTime();
+  const ending = query.data?.ending;
+  const meta = [ending ? `The iPad can stay open until ${time(ending.until)}` : null, s ? `${screenMinutes(s.bankedMinutes)} of iPad time banked` : null, tvSeconds === undefined ? null : `TV: ${minutesLabel(tvSeconds)} left`]
     .filter(Boolean)
     .join(' · ');
   return (
@@ -150,6 +152,8 @@ function ChildScreens({ child, tvSeconds }: { child: Child; tvSeconds: number | 
           <Tag tone="positive">
             iPad on · <Countdown seconds={s.runningSeconds} />
           </Tag>
+        ) : ending ? (
+          <Tag tone="attention">Waiting for the iPad</Tag>
         ) : (
           <Tag>iPad locked</Tag>
         ))
