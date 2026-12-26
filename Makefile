@@ -30,9 +30,15 @@ help: ## List targets
 ## ---- Development -------------------------------------------------------------------------
 
 .PHONY: setup
-setup: ## Install web dependencies and the browser `make design` uses
+setup: hooks ## Install web dependencies and the browser `make design` uses
 	$(PNPM) install --frozen-lockfile
 	cd web && pnpm exec playwright install chromium
+
+.PHONY: hooks
+hooks: ## Check for private words before every push, on a machine that has the list (AGENTS.md)
+	@if [ -f "$$HOME/.config/opencozy-next/private-words.txt" ]; then \
+	  install -m 755 web/scripts/pre-push "$$(git rev-parse --git-path hooks)/pre-push"; \
+	else echo 'No list of private words here: pushes are not checked for them.'; fi
 
 .env:
 	cp .env.example .env
@@ -134,6 +140,7 @@ test-go: $(DB_UP) ## Go tests (race, against real Postgres)
 .PHONY: test-web
 test-web:
 	cd web && pnpm exec vitest run
+	node --test web/scripts/*.test.mjs
 
 .PHONY: build-go
 build-go: ## The single Go binary with the SPA embedded, in bin/app
