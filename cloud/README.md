@@ -165,6 +165,7 @@ had there, and all of it is kept or nothing (`household/import.rs`).
 2. In the app from before, parents answer what waits for them, and give each one-time chore that isn't done yet a date
    after this day. Stop it when no time runs. Then make a backup of it, and [the files](#the-backup-from-before) from
    that, and go on the same day. Never start it again while this one says "started".
+   Compare the new `family.json` with the one from step 1. If they differ, stop: the family here was made from the first.
 3. `<object> "BackUp"`. This one is the way to a second try: it has the family without the data.
 4. `<object> try-import @/somewhere/private/move.jsonl` says how it would go, and keeps nothing. Then the same with `import`.
 5. `<object> {"Started": true}`.
@@ -268,9 +269,10 @@ next one failed, crashed or never began.
   again. The operator's `BackUp`, `OpenDoors` and `Started` are refused there too: they would tell of the old copy. It
   keeps its data, and `TakeOver` at that one is the way back, also when step 3 stopped halfway.
 - Before an object does its jobs, it asks the Directory whether the family is still there, and stops if not. So one that
-  was lost and wakes up later doesn't back up its old copy, or send anything. It stops as well when it tells the Directory
-  about a door, which believes only the object that has the family. For up to a minute the Worker may still send somebody
-  there, and what they change is lost.
+  was lost and wakes up later doesn't back up its old copy, or send anything. If the Directory doesn't answer, the object
+  goes on, or an outage there would stop everybody's jobs. It stops as well when it tells the Directory about a door, which
+  believes only the object that has the family. For up to a minute the Worker may still send somebody there, and what they
+  change is lost.
 - Codes that open something once don't come back. If your area has any, add a line in `still_open`.
 - Whoever was removed since the backup stays out: a parent, a phone, a wall, a child's device, a key. Whoever came since
   has to sign in or pair again. A parent whose address was changed since is out too, unless their ID is in `parents`. It
