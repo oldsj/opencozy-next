@@ -15,9 +15,9 @@ export const timeChoices: readonly { value: TimeChoice; label: string }[] = [
 ];
 
 export interface ScreenState {
-  /** Seconds left of the time running now; 0 when the iPad is locked. */
+  /** Seconds until the iPad locks, with the queued time behind what runs now; 0 when nothing runs. */
   runningSeconds: number;
-  /** Seconds waiting to start after what is running. */
+  /** Seconds of that which haven't started, and can still be canceled. */
   queuedSeconds: number;
   /** Whole minutes banked, rounded down (what a child can still start). */
   bankedMinutes: number;
@@ -32,8 +32,8 @@ export function screenState(st: Pick<ScreenTime, 'windows' | 'bankedSeconds' | '
     if (w.id === st.ending?.window) break; // a parent ended this one, and those behind it
     const start = Date.parse(w.startsAt);
     const end = Date.parse(w.endsAt);
-    // Windows that start after the current run are queued: each counts in full.
-    if (start >= Math.max(until, now)) queued += end - start;
+    // New time starts where the last window ends, so the next one follows without a gap.
+    if (start > now) queued += end - start;
   }
   return { runningSeconds, queuedSeconds: Math.round(queued / 1000), bankedMinutes: Math.floor(st.bankedSeconds / 60) };
 }

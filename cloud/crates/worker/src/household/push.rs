@@ -16,6 +16,7 @@ use crate::{
     runtime::{hash, now_ms},
 };
 use api::types::{PushMute, PushRegistration, SetPushMuteBody};
+use rules::Moment;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::panic::Location;
@@ -51,6 +52,13 @@ pub const STEPS: &[&str] = &["
         proof TEXT NOT NULL,
         made INTEGER NOT NULL -- in milliseconds
     ) STRICT;
+", "
+    -- An alarm that a parent hasn't heard, because they had no phone for it. They hear it on their next one.
+    CREATE TABLE push_held (
+        adult TEXT NOT NULL REFERENCES adult (id),
+        what TEXT NOT NULL,
+        PRIMARY KEY (adult, what)
+    ) STRICT;
 "];
 
 /// What parents hear about. It has no names: Apple can read a notification.
@@ -80,6 +88,44 @@ pub enum What {
     GoogleRefused(Uuid),
 }
 
+impl What {
+    /// It is said only once, so it waits for a parent who has no phone yet or has muted it. It is dropped
+    /// when it isn't true any more.
+    const fn is_alarm(self) -> bool {
+        matches!(
+            self,
+            Self::HouseSilent | Self::WallMoved(_) | Self::BackupFailed | Self::ParentAdded(_)
+        )
+    }
+
+    /// Whether an alarm is still true, however long it has waited. Other news doesn't wait.
+    fn still_true(self, look: &Look) -> Result<bool, Fault> {
+        let (sql, id) = match self {
+            // Whoever removed the house's key knows that it is silent.
+            Self::HouseSilent => (
+                "SELECT 'true' AS json FROM house WHERE told = 1 AND EXISTS (
+                    SELECT 1 FROM credential, json_each(scopes) WHERE kind = 'service' AND value = 'tv:gate')",
+                None,
+            ),
+            Self::BackupFailed => ("SELECT 'true' AS json FROM backup WHERE told = 1", None),
+            // It is back when it has used only networks from before on a later day.
+            Self::WallMoved(wall) => (
+                "SELECT 'true' AS json FROM wall_network WHERE wall = ?1->>'id'
+                    AND rowid = (SELECT max(rowid) FROM wall_network WHERE wall = ?1->>'id')
+                    AND used = (SELECT max(used) FROM wall_network WHERE wall = ?1->>'id')",
+                Some(wall),
+            ),
+            Self::ParentAdded(parent) => (
+                "SELECT 'true' AS json FROM adult WHERE id = ?1->>'id' AND removed IS NULL",
+                Some(parent),
+            ),
+            _ => return Ok(true),
+        };
+        let there: Option<bool> = look.one(sql, json!({"id": id}))?;
+        Ok(there.is_some())
+    }
+}
+
 /// A notification on its way: the key of its job.
 #[derive(Serialize, Deserialize)]
 struct Message {
@@ -87,10 +133,11 @@ struct Message {
     to: Uuid,
     /// Without one it only wakes the app.
     what: Option<What>,
+    /// When it was news, or when the mute ends that it waits for.
     at: i64,
 }
 
-/// Tells every parent's phone.
+/// Tells every parent's phone. An alarm waits for the parents who have none.
 pub fn parents(change: &Change, what: What) -> Result<(), Fault> {
     let phones: Vec<Uuid> = change.rows(
         "SELECT json_quote(credential) AS json FROM push_address
@@ -98,19 +145,37 @@ pub fn parents(change: &Change, what: What) -> Result<(), Fault> {
         json!({}),
     )?;
     for phone in phones {
-        send_later(change, phone, Some(what))?;
+        send_later(change, phone, Some(what), change.now.at)?;
+    }
+    if what.is_alarm() {
+        hold(change, what)?;
     }
     Ok(())
+}
+
+/// Keeps an alarm for every parent without a phone that gets notifications, until `register`.
+fn hold(change: &Change, what: What) -> Result<(), Fault> {
+    let about = match what {
+        What::ParentAdded(parent) => Some(parent), // they know
+        _ => None,
+    };
+    change.run(
+        "INSERT INTO push_held (adult, what)
+         SELECT id, ?1->>'what' FROM adult WHERE removed IS NULL AND id IS NOT ?1->>'about' AND NOT EXISTS (
+            SELECT 1 FROM push_address JOIN credential ON credential.id = push_address.credential
+            WHERE credential.adult = adult.id)
+         ON CONFLICT DO NOTHING",
+        json!({"what": serde_json::to_string(&what)?, "about": about}),
+    )
 }
 
 /// Wakes this child's device, so that it asks what has changed. It shows nothing. `device` is the
 /// ID of its credential.
 pub fn device(change: &Change, device: Uuid) -> Result<(), Fault> {
-    send_later(change, device, None)
+    send_later(change, device, None, change.now.at)
 }
 
-fn send_later(change: &Change, to: Uuid, what: Option<What>) -> Result<(), Fault> {
-    let at = change.now.at;
+fn send_later(change: &Change, to: Uuid, what: Option<What>, at: Moment) -> Result<(), Fault> {
     let key = serde_json::to_string(&Message { to, what, at: at.0 })?;
     change.later(Kind::SendPush, &key, at)
 }
@@ -195,10 +260,16 @@ pub async fn send(household: &Household, key: &str) -> Result<(), Fault> {
     match sent.await? {
         Sent::Yes => Ok(()),
         // Unless the app has registered a new one meanwhile.
-        Sent::NoSuchAddress => household.store.run(
-            "DELETE FROM push_address WHERE hash = ?1->>'hash'",
-            json!({"hash": address.hash}),
-        ),
+        Sent::NoSuchAddress => household.change(&household.now()?, |change| {
+            change.run(
+                "DELETE FROM push_address WHERE hash = ?1->>'hash'",
+                json!({"hash": address.hash}),
+            )?;
+            match message.what {
+                Some(what) if what.is_alarm() => hold(change, what),
+                _ => Ok(()),
+            }
+        }),
         Sent::NotUs => {
             household.store.run("DELETE FROM push_proof", json!({}))?;
             Err(Fault::broken(Location::caller()))
@@ -216,11 +287,12 @@ struct Address {
     token: String,
     hash: String,
     development: bool,
-    muted: bool,
+    /// Until when.
+    muted: Option<i64>,
 }
 
 impl Message {
-    /// Where it goes and what it says now. `None` if it has no use any more.
+    /// Where it goes and what it says now. `None` if it has no use any more, or waits for the end of a mute.
     fn ready(&self, household: &Household) -> Result<Option<(Address, Notification)>, Fault> {
         let now = household.now()?;
         let look = Look::new(&household.store, &now);
@@ -231,16 +303,29 @@ impl Message {
         let address: Option<Address> = look.one(
             "SELECT json_object('token', token, 'hash', hash,
                 'development', json(iif(environment = 'development', 'true', 'false')),
-                'muted', json(iif(push_mute.until > ?1->>'now', 'true', 'false'))) AS json
+                'muted', iif(push_mute.until > ?1->>'now', push_mute.until, NULL)) AS json
              FROM push_address JOIN credential ON credential.id = push_address.credential
                 LEFT JOIN push_mute ON push_mute.adult = credential.adult
              WHERE credential.id = ?1->>'to' AND (credential.until IS NULL OR credential.until > ?1->>'now')",
             json!({"to": self.to, "now": now.at.0}),
         )?;
         let (words, replaces, mut app) = words(self.what);
-        let Some(address) = address.filter(|to| words.is_none() || !to.muted) else {
+        let Some(address) = address else {
             return Ok(None);
         };
+        if let Some(what) = self.what.filter(|_| words.is_some()) {
+            if !what.still_true(&look)? {
+                return Ok(None);
+            }
+            if let Some(end) = address.muted {
+                if what.is_alarm() {
+                    household.change(&now, |change| {
+                        send_later(change, self.to, self.what, Moment(end))
+                    })?;
+                }
+                return Ok(None);
+            }
+        }
         let mut aps = match words {
             Some([title, body]) => {
                 json!({"alert": {"title": title, "body": body}, "sound": "default"})
@@ -316,6 +401,14 @@ pub fn register(
             "environment": body.environment, "now": change.now.at.0,
         }),
     )?;
+    // What this parent couldn't hear before. Whether it is still true is asked when it goes out.
+    let held: Vec<What> = change.returning(
+        "DELETE FROM push_held WHERE adult = ?1->>'adult' RETURNING what AS json",
+        json!({"adult": caller.adult}),
+    )?;
+    for what in held {
+        send_later(change, caller.id, Some(what), change.now.at)?;
+    }
     change.tell(Topic::Credentials, None);
     ok(&json!({"environment": body.environment, "registeredAt": change.time()?}))
 }
@@ -352,5 +445,15 @@ pub fn mute(change: &Change, caller: &Caller, body: &SetPushMuteBody) -> Result<
          ON CONFLICT DO UPDATE SET until = excluded.until",
         json!({"adult": must(caller.adult)?, "until": until.unwrap_or(0)}),
     )?;
+    // Alarms wait for the end of the mute from before. Now they go out, or wait for the new end.
+    let waiting: Vec<Message> = change.returning(
+        "DELETE FROM job WHERE kind = 'send_push' AND key->>'at' > ?1->>'now'
+            AND key->>'to' IN (SELECT id FROM credential WHERE adult = ?1->>'adult')
+         RETURNING key AS json",
+        json!({"adult": caller.adult, "now": now}),
+    )?;
+    for message in waiting {
+        send_later(change, message.to, message.what, change.now.at)?;
+    }
     ok(&muted(change, caller)?)
 }

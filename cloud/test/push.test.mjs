@@ -157,3 +157,49 @@ test("an iPad is woken until it has locked, and nobody wakes one that did", asyn
   await until(async () => (await home.rows("SELECT json_quote(key) AS json FROM job WHERE kind IN ('wake_ipads', 'send_push')")).length === 0);
   assert.equal((await apple.to(slow)).length, woken);
 });
+
+test("a warning that is sent once waits for the end of a mute and for a parent's first phone, while it is true", async () => {
+  families += 1;
+  const names = ["Olive", "Ash", "Basil"];
+  const home = await world.family({ name: "Marmalade House", adults: names.map((name) => [name, `${name}${families}@example.test`.toLowerCase()]), children: ["Robin"] });
+  const [quiet, lifted, late] = [address(), address(), address()];
+  const phones = await Promise.all(home.adults.map((adult) => home.as("phone", { adult })));
+  const mute = async (phone, until) => assert.equal((await phone.send("PUT", "/push/mute", { until })).status, 200);
+  const inDays = (days) => new Date(Math.ceil(Date.now() / 1000 + days * 86_400) * 1000);
+  await register(phones[0], quiet);
+  await register(phones[1], lifted);
+  await mute(phones[0], inDays(3));
+  await mute(phones[1], inDays(80));
+  const [wall, router] = [await home.as("display", { scopes: ["today"] }), await home.as("service", { scopes: ["tv:gate"] })];
+  const from = async (ip) => assert.equal((await wall.send("GET", "/today", undefined, { headers: { "CF-Connecting-IP": ip } })).status, 200);
+  await from("192.0.2.10");
+  assert.equal((await router.get("/tv/allowances")).status, 200);
+
+  // The house is silent, the wall is elsewhere, and backups don't work.
+  await home.rows("UPDATE backup SET worked = 0");
+  await home.pass(2 * 3600);
+  await from("198.51.100.10");
+  const held = async () => (await home.rows("SELECT json_quote(key) AS json FROM job WHERE kind = 'send_push' AND tries = 0 AND due > unixepoch() + 86400")).length;
+  await until(async () => (await held()) === 6);
+  assert.ok(![quiet, lifted].some((token) => apple.asked.includes(token)), "a mute is a mute");
+
+  // Before the mute ends a backup works again, so nobody hears of that any more.
+  const stillTrue = ["A wall screen is on another network", "Your home has lost touch with OpenCozy"];
+  const heard = async (token) => (await apple.to(token, 2)).map(({ payload }) => payload.aps.alert.title).sort();
+  await home.pass(3 * 86_400 + 60);
+  assert.deepEqual(await heard(quiet), stillTrue);
+  assert.ok(!apple.asked.includes(lifted));
+  await mute(phones[1], null);
+  assert.deepEqual(await heard(lifted), stillTrue);
+
+  // Weeks later the house is back, and the third parent gets a phone.
+  await home.pass(20 * 86_400);
+  assert.equal((await router.get("/tv/allowances")).status, 200);
+  await register(phones[2], late);
+  await register(phones[2], late);
+  await apple.to(late);
+  await until(async () => (await home.rows("SELECT json_quote(key) AS json FROM job WHERE kind = 'send_push'")).length === 0);
+  const titles = (token) => apple.sent.filter(({ to }) => to === token).map(({ payload }) => payload.aps.alert.title);
+  assert.deepEqual(titles(late), ["A wall screen is on another network"]);
+  assert.deepEqual(titles(quiet).sort(), [...stillTrue, "Your home is back in touch"].sort());
+});
