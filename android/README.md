@@ -16,7 +16,9 @@ no JavaScript bridge.
 - **Unattended:** once `/display` has loaded, it opens without the server too and shows the saved day
   (a service worker, `web/src/offline`). Before that, when the server can't be reached, the app says so
   and tries again every 30 seconds (a fresh load of `/display`, never a replay). If the page's renderer dies, the app restarts it.
-- **Change server:** from the "Can't reach OpenCozy" screen; it also clears the session.
+- **Change server:** hold one finger in the top-left corner for five seconds, then tap "Change server".
+  The "Can't reach OpenCozy" screen has the same button. The app then restarts, erases the session and
+  the saved day, and asks for an address.
 
 ## Build
 
@@ -43,5 +45,5 @@ application ID `org.opencozy.display` and the same signing key, with a higher `v
 
 ## Not covered by CI
 
-CI builds the app, runs lint and the unit tests (`ServerAddress`). Pairing, cookies surviving a
-restart, the retry screen and kiosk behaviour need a real device.
+CI builds the app, runs lint and the unit tests (`ServerAddress`, `CornerHold`). Pairing, cookies surviving a
+restart, the retry screen, changing the server and kiosk behaviour need a real device.
