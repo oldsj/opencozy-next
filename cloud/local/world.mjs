@@ -10,6 +10,7 @@ import { createTestHarness, experimental_readRawConfig } from "wrangler";
 import * as access from "./outside/access.mjs";
 import * as apple from "./outside/apple.mjs";
 import * as google from "./outside/google.mjs";
+import { signed } from "../operator/signed.js";
 import { address } from "./things/displays.mjs";
 
 export { token } from "./outside/access.mjs";
@@ -54,7 +55,7 @@ export const here = {
     main: "crates/worker/build-local/index.js",
     vars: { HOST: new URL(SITE).host, ACCESS_TEAM: access.team, ACCESS_AUDIENCE: access.audience, ...apple.vars, ...google.vars },
   },
-  secrets: { ADDRESS_KEY: randomBytes(32).toString("hex"), SEAL_KEY: randomBytes(32).toString("base64"), APNS_KEY: apple.key, GOOGLE_CLIENT_SECRET: google.secret },
+  secrets: { ADDRESS_KEY: randomBytes(32).toString("hex"), SEAL_KEY: randomBytes(32).toString("base64"), OBJECT_KEY: randomBytes(32).toString("base64"), APNS_KEY: apple.key, GOOGLE_CLIENT_SECRET: google.secret },
 };
 
 /** Whether the process at the other end was gone. Any answer, also a bad one, is something else. */
@@ -76,16 +77,26 @@ export async function start({ config, secrets, site = SITE, beside = [] } = here
   const { url } = await server.listen();
   const world = { server, url, close: () => server.close(), log: () => server.getLogs().map((line) => line.message) };
 
-  /** Asks an object itself, past the Worker. Only a program that holds the binding can. */
-  world.object = async (binding, name, call, file) => {
-    const asked = file === undefined ? { body: JSON.stringify(call) } : { body: file, headers: { "X-Call": Buffer.from(JSON.stringify(call)).toString("base64url") } };
+  /** Sends this to an object itself, past the Worker. Only a program that holds the binding can. */
+  world.direct = (binding, name, options) =>
     // Not with `getEnv`: its `getByName` stops all of Node until the runtime answers, and the runtime can be
     // waiting for Node to read its log. Then both wait forever.
-    const answer = await server.getWorker("direct").fetch(`https://direct/${binding}/${encodeURIComponent(name)}`, {
-      method: "POST",
-      ...asked,
-      signal: AbortSignal.timeout(20_000),
-    });
+    server.getWorker("direct").fetch(`https://direct/${binding}/${encodeURIComponent(name)}`, { signal: AbortSignal.timeout(20_000), ...options });
+
+  const ids = new Map();
+  /** The ID that Cloudflare makes from an object's name, always the same one. */
+  world.id = async (binding, name) => {
+    const object = `${binding}/${name}`;
+    if (!ids.has(object)) ids.set(object, await (await world.direct(binding, name)).text());
+    return ids.get(object);
+  };
+
+  /** Asks an object itself, signed as the app signs its calls. */
+  world.object = async (binding, name, call, file) => {
+    const text = JSON.stringify(call);
+    const headers = { "X-Signed": await signed(secrets.OBJECT_KEY, binding, await world.id(binding, name), text) };
+    if (file !== undefined) headers["X-Call"] = Buffer.from(text).toString("base64url");
+    const answer = await world.direct(binding, name, { method: "POST", headers, body: file ?? text });
     if (!answer.ok) throw new Error(`${binding} answered ${answer.status}`);
     return answer.json();
   };

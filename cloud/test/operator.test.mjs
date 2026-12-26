@@ -12,7 +12,7 @@ import { here, start, token } from "../local/world.mjs";
 import { operate } from "../operator/ask.mjs";
 
 const { rawConfig } = experimental_readRawConfig({ config: fileURLToPath(new URL("../operator/wrangler.jsonc", import.meta.url)) });
-const beside = (vars) => ({ ...here, beside: [{ config: { ...rawConfig, main: "operator/worker.js", vars } }] });
+const beside = (vars) => ({ ...here, beside: [{ config: { ...rawConfig, main: "operator/worker.js", vars }, secrets: { OBJECT_KEY: here.secrets.OBJECT_KEY } }] });
 const sender = (world) => (path, options) => world.server.getWorker(rawConfig.name).fetch(`https://operator.example.test${path}`, options);
 
 /** Runs `questions` as somebody who types and reads: `ask` types a line and gives what was said until the next. */
