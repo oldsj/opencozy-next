@@ -77,8 +77,8 @@ rewrite, and the rewrite with [#98](https://github.com/oldsj/opencozy-next/pull/
 
 | | What happens |
 |---|---|
-| **Wall screen** | Shows the saved day with "Offline since 5:40 PM", after a restart too. Ticks are held and sent later, each with its own ID and its day. A tick for today or the two days before counts once. A parent sees any that is refused |
-| **Celebration** | An offline tick says "Saved, will send". Points, sound and celebration wait for the server |
+| **Wall screen** | Shows the saved day with "Offline since 5:40 PM", after a restart too. Ticks are held and sent later, each with its own ID and its day. A tick for today or the two days before counts once. One that is refused stays on that screen with the reason, and asks to be shown to a parent, until somebody taps "A parent has seen this". A parent isn't told anywhere else, and can add the points by hand |
+| **Celebration** | An offline tick says "Saved, will send". Points, sound and celebration wait for the server. *The sound and the celebration are not built yet* |
 | **Spending, starting time, approving** | Not possible offline. The button says why |
 | **iPad, time running** | Runs to the end the server already confirmed. If a parent ends it early and wants the unused time banked again, it is banked once the iPad confirms that it locked. Otherwise the child could use it twice |
 | **iPad, locked** | Stays locked |
@@ -174,8 +174,8 @@ token would look like an outage.
 **Live updates** are small "today changed" messages over sockets that let the object sleep. Clients refetch, and
 refresh every five minutes as a backup.
 
-**Notifications** carry no names, because Apple can read them: "Something needs your OK". Later, the iPhone app can fetch
-the real text before showing it.
+**Notifications** carry no names, because Apple can read them: "Something needs your OK". They have no
+buttons yet: a tap opens the app. Later, the iPhone app can fetch the real text before showing it.
 
 **Photos:** neither app has any. None in the first version.
 
@@ -263,8 +263,8 @@ local Worker. Three things for whoever builds it:
 | **Goes** | Passwords, our own passkeys and single sign-on code, Postgres, the chart |
 
 **The owner decided on 2026-12-24 to keep nearly everything** the earlier app does. The server and the screens have all of
-the first row now. What isn't here is at home: something that reads iCloud calendars, and something that sends the values
-of the home tiles.
+the first row now. What isn't here is at home: whatever enforces TV time and blocks websites on the home network,
+something that reads iCloud calendars, and something that reports the TVs and sends the values of the home tiles.
 
 **iCloud calendars change how they work.** [Apple's app-specific password](https://support.apple.com/en-us/102654) signs an
 app in to the Apple Account, not only to its calendars, so it stays in the house. Something there reads the calendars and
@@ -341,6 +341,8 @@ lock. Plus one check that it builds and starts. No tests of screens or wording.
 
 **Backups:** Cloudflare can rewind an object up to 30 days. An encrypted file is also written every night and can't be
 deleted for 14 days, and a copy is kept outside Cloudflare. One real restore is practiced before real data goes in.
+*The copy outside is not built yet. The 14 days are a rule that is set once on the storage
+([Backups](../cloud/README.md#backups)). Both have to be checked on the real account before the first real data.*
 
 ## Cost
 

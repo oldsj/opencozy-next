@@ -1,5 +1,8 @@
 # Importing the old app
 
+> This is the import into the Go server, which is frozen and which the web app no longer signs in to. Don't use it.
+> The move to the server in `cloud/` is in [cloud/README.md](../cloud/README.md#the-import).
+
 `app import` copies a household from the old OpenCozy app into a new, empty OpenCozy
 installation, in one transaction. It supports exactly one old version: commit `d7fead8`,
 whose last migration is `0045_parent_push_mute`. A source at any other version is refused.
