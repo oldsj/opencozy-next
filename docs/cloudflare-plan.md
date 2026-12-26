@@ -234,6 +234,8 @@ goes in another account. If OpenCozy itself is ever offered to others, it runs t
 - Every release is made by the owner, on one computer, with a fingerprint. The key sits only in the password manager there, and is
   limited to this Worker. It is never on GitHub, a server or a computer where agents work, so no pull request leads to a release.
 - Each app has a host, an Access application, a list of people and keys of its own, and a Worker binds only to its own storage.
+- Whatever else is in that account has keys that change only what is its own. None of them can release this Worker, read its storage, change
+  Access or edit this app's domain. The owner checks that before the first real data, also for a key that a build service made by itself.
 - Backups, calendar sign-ins and push addresses are encrypted with a key that only this Worker and the owner have.
 
 ## 5. Rust
