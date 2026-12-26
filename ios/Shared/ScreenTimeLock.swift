@@ -86,8 +86,9 @@ public enum LockDecision: Equatable, Sendable {
 public enum OneMoreMinute {
     public static let duration: TimeInterval = 60
 
+    /// Not before the first server window has ended here.
     public static func isAvailable(store: SharedStore, clock: ClockReading = .now()) -> Bool {
-        store.oneMoreMinuteEpoch != store.lockEpoch && UnlockPolicy.remaining(store.oneMoreMinute, clock: clock) == nil
+        store.lockEpoch > 0 && store.oneMoreMinuteEpoch != store.lockEpoch && UnlockPolicy.remaining(store.oneMoreMinute, clock: clock) == nil
     }
 
     /// A server window lifted the shield.

@@ -234,10 +234,12 @@ final class AppModel {
             let info = try await api.device()
             // Changed sides meanwhile: this server's answers no longer count.
             guard side == self.side else { return }
-            let previous = childId
+            // The stored one also holds after a restart. Without one (just updated) nothing is known to be
+            // wrong, so time that runs isn't cut off: the answer below replaces it, and stores the child.
+            let previous = lock.store.childId ?? self.childId
             device = info
             guard let childId = info.device.childId else { throw SetupError.noChild }
-            if let previous, previous != childId { childChanged() }
+            if let previous, previous != childId { childChanged(to: childId) }
             // The lock first: nothing after it may keep it from hearing what the server says now.
             var ended = try await fetchScreenTime(api: api, childId: childId)
             var confirmed: Set<String> = []
@@ -331,14 +333,18 @@ final class AppModel {
     }
 
     /// The device was reassigned to another child. Nothing of the previous child's
-    /// carries over: the device locks until the new child's screen time is applied.
-    private func childChanged() {
+    /// carries over: the device locks until the new child's screen time is applied. Before it asks for
+    /// that, because then the server takes the previous child's time as over, and may give it back.
+    private func childChanged(to childId: String) {
         unlockedUntil = nil
-        if !isPreview { lockOutcome = lock.update(unlockedUntil: nil) }
+        lock.store.oneMoreMinute = nil
+        lockOutcome = lock.update(unlockedUntil: nil)
         // What the previous child did on the shield isn't the new child's to send.
         lock.store.pendingEvents = []
         lock.store.queuedTimeRequest = nil
         lock.store.shieldContent = nil
+        // Last: cut off before this, the next sync does it again.
+        lock.store.childId = childId
     }
 
     /// Fetches and applies screen time, ignoring a response older than one already
@@ -380,6 +386,8 @@ final class AppModel {
         let local = mine ? screen.unlockedUntil.map {
             ClockSkew.localDate(for: $0, serverTime: screen.serverTime, receivedAt: receivedAt)
         } : nil
+        // After the window: until then the stored one may still be another child's.
+        defer { if mine { lock.store.childId = childId } }
         if isPreview {
             unlockedUntil = local
             return mine
