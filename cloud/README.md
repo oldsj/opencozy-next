@@ -131,6 +131,8 @@ Signing in relies on these settings in Cloudflare Access, and the Worker can't s
 Try them after each change: sign in, sign in again within two minutes, and again after five. Each time it has to work and
 to ask for the second check. This comes from Cloudflare's documentation and hasn't been tried on a real account yet.
 
+[The operator](#before-the-first-run) has an application of its own there, with other settings.
+
 ## The operator
 
 Whoever runs the installation makes families, starts them, and brings back backups. No request from outside leads to any
@@ -145,16 +147,53 @@ The new object is 6f…
 ```
 
 `ask.mjs` deploys `operator/worker.js`, a second Worker that binds to the app's objects, asks it one question per line,
-and deletes it at the end, also after an error or Ctrl-C. It answers only to a key made for that run, which the script
-keeps in its memory, and refuses everybody 30 minutes after it was deployed. If one is left from an earlier time, the
-next run deletes it first.
+and deletes it at the end, also after an error or Ctrl-C. Cloudflare Access stands in front of that Worker's address. So
+before `Ready.` a browser window opens, where the operator has five minutes to sign in, as parents do. The Worker checks
+Access's token itself (`operator/access.js`): it answers one address, in a token made for this Worker at most 30 minutes
+ago. So a policy that is too wide lets nobody else in, and without Access nobody gets in at all. It refuses everybody 30
+minutes after it was deployed. If one is left from an earlier time, the next run deletes it first.
 
-It needs three settings in its environment. `OBJECT_KEY` is the same as [the app's](#the-secrets), because the objects answer
-only what is signed with it. The second Worker gets it as a secret, and it goes with that Worker at the end. The others are
-`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`: a token for this one account that may make and delete Workers, and
-read R2. [Only an admin of all Workers](https://developers.cloudflare.com/workers/authorization/) may do that, so this token reaches
-the account's other apps too. Make it for the day, let it end by itself, and run this only on the computer that releases the app.
-The account also needs a workers.dev subdomain.
+It needs these settings in its environment, and says so before it deploys anything:
+
+| Setting | |
+| --- | --- |
+| `OBJECT_KEY` | The same as [the app's](#the-secrets), because the objects answer only what is signed with it |
+| `ACCESS_TEAM` | The same as [the app's](#what-access-has-to-be-set-to) |
+| `OPERATOR_AUDIENCE` | The audience tag of the operator's own application at Access |
+| `OPERATOR_EMAIL` | The address with which the operator signs in there |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | A token for this one account that may make and delete Workers, and read R2 |
+
+[Only an admin of all Workers](https://developers.cloudflare.com/workers/authorization/) may do what the last one does, so
+that token reaches the account's other apps too. Make it for the day, let it end by itself, and run this only on the computer
+that releases the app. What the second Worker needs of the rest it gets as secrets, and they go with it at the end.
+
+### Before the first run
+
+1. Install `cloudflared`, Cloudflare's program for signing in from the command line: `brew install cloudflared` on a Mac.
+2. The account needs a workers.dev subdomain. The Worker's address is `opencozy-operator.<subdomain>.workers.dev`.
+3. **The second check** (Face ID, a fingerprint or a security key): turn it on at Access, and enroll the operator's in the App
+   Launcher, at `<team>.cloudflareaccess.com`, if there is none yet. The App Launcher is off at first: turn it on for exact
+   addresses only. Do this before the rest, because for the first one the Google sign-in is enough.
+4. At Access, make a self-hosted application of its own for exactly that hostname, with no path. Don't add the hostname to
+   the app's application instead: then a sign-in to the app would count here too. It stays there, also while there is no
+   Worker. Don't use the "Access" tab of the Worker itself: that rule is for one Worker, and each run makes a new one.
+5. Its only policy allows one address, the operator's. No bypass, no public path and no service token. It asks for the
+   second check, as the app does.
+6. **Session duration: 30 minutes.** That is as long as the Worker answers, and it refuses a token that is older. The
+   shortest, which the app has, is too short here: every question brings the same token. If Access hands out the token of
+   an earlier run again, this one ends sooner, and says so.
+7. Leave **Managed OAuth** off. With it Access answers a program with a 401 and not with its login page, which `ask.mjs`
+   waits for. Leave the binding cookie off too: it is for browsers only.
+8. Its audience tag is `OPERATOR_AUDIENCE`.
+
+`cloudflared` gets a folder of its own for each run, which goes at the end with the tokens in it. If the computer stops in the
+middle of a run, delete `opencozy-operator-*` in the temporary folder (`$TMPDIR` on a Mac).
+
+If it says that Access doesn't stand in front of the Worker, or that the Worker doesn't let you in, one of these isn't
+right. All of this comes from Cloudflare's documentation and from `cloudflared` itself, and hasn't been tried on a real
+account yet.
+
+### What it can be asked
 
 | Line | |
 | --- | --- |

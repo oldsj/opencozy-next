@@ -1,44 +1,60 @@
 // Asks the app's objects something: `node operator/ask.mjs`, then one question per line. It deploys
-// `worker.js` for that, with a key made for this one time, and deletes it at the end, whatever happens.
-// README.md, "The operator", has the questions.
+// `worker.js` for that, has the operator sign in at Cloudflare Access, and deletes the Worker at the end, whatever
+// happens. README.md, "The operator", has the questions.
 import { execFile } from "node:child_process";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, realpath } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { issuerOf, MINUTES } from "./access.js";
 
-const MINUTES = 30;
+const SIGN_IN_MINUTES = 5;
 const run = promisify(execFile);
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 
-/** `deploy` gives a function that sends a request to the Worker. After a refusal the rest isn't asked, unless
- *  somebody sits there and can decide (`goOn`). */
-export async function operate({ lines, say, deploy, remove, goOn = false, minutes = MINUTES, patience = 120_000 }) {
-  // It is here and in the requests' headers, and nowhere else. Cloudflare gets its hash.
-  const key = randomBytes(32).toString("base64url");
+/** Nothing can be asked any more. What was asked last reached no object. */
+class Over extends Error {}
+
+/** `deploy` gives the Worker's address and a function that sends it a request, `signIn` a token from Access for that
+ *  address. After a refusal the rest isn't asked, unless somebody sits there and can decide (`goOn`). */
+export async function operate({ lines, say, team, deploy, signIn, remove, goOn = false, minutes = MINUTES, patience = 120_000 }) {
   const typed = lines[Symbol.asyncIterator]();
   const next = async () => (await typed.next()).value?.trim();
   await remove({ leftOver: true });
   try {
-    const send = await deploy({ KEY_HASH: createHash("sha256").update(key).digest("hex"), UNTIL: Date.now() + minutes * 60_000 });
+    const until = Date.now() + minutes * 60_000;
+    const { url, send } = await deploy({ UNTIL: until });
+    // It never follows a redirect, because the token would go along.
+    const request = (path, body, headers) =>
+      send(path, { ...(body !== undefined && { method: "POST", body }), redirect: "manual", headers: { "X-Operator": "ask", ...headers } });
+    await guarded(() => request("/families"), { url, team, patience });
+    const token = await signIn(url);
     const ask = async (path, body) => {
-      const answer = await send(path, { ...(body !== undefined && { method: "POST", body }), headers: { Authorization: key } });
+      const answer = await request(path, body, { "cf-access-token": token });
+      // Access shows its login page again, or the Worker refuses.
+      if (loginPage(answer) || answer.status === 401) {
+        throw new Over(`${Date.now() < until ? "Your sign-in at Access has ended" : `The ${minutes} minutes are over`}, so that wasn't asked. Start again to go on.`);
+      }
       if (!answer.ok) throw new Error(`it answered ${answer.status}`);
       return answer.json();
     };
     for (const end = Date.now() + patience; ; await wait(1_000)) {
-      if (await ask("/families").catch(() => undefined)) break; // a new address takes a moment
-      if (Date.now() > end) throw new Error("The operator's Worker doesn't answer. Is OBJECT_KEY the app's?");
+      const error = await ask("/families").then(() => undefined, (error) => error);
+      if (!error) break; // what was deployed takes a moment to be everywhere
+      if (Date.now() < end) continue;
+      if (!(error instanceof Over)) throw new Error("The operator's Worker doesn't answer. Is OBJECT_KEY the app's?");
+      throw new Error(`You signed in, but the operator's Worker doesn't let you in. OPERATOR_AUDIENCE and OPERATOR_EMAIL have to be what Access has, and the session there at most ${MINUTES} minutes.`);
     }
     say("Ready.");
     for (let line; (line = await next()) !== undefined; ) {
       if (line === "") continue;
       const good = await question(line, { ask, next, say }).catch((error) => {
+        if (error instanceof Over) throw error;
         say(`That didn't work: ${error.message}`);
       });
       if (!good && !goOn) throw new Error("Stopped there.");
@@ -46,6 +62,31 @@ export async function operate({ lines, say, deploy, remove, goOn = false, minute
   } finally {
     await remove({ leftOver: false });
   }
+}
+
+/** Where Access's login page is, if this is the way there and not an answer. The Worker itself sends nobody anywhere. */
+const loginPage = ({ status, headers }) => (status >= 300 && status < 400 ? (URL.parse(headers.get("Location"))?.origin ?? "nowhere") : undefined);
+
+/** Waits until Access stands in front of the Worker. Before that nobody signs in, and no token goes there. */
+async function guarded(ask, { url, team, patience }) {
+  for (const end = Date.now() + patience; ; await wait(1_000)) {
+    const answer = await ask().catch(() => undefined);
+    const page = answer && loginPage(answer);
+    if (page === issuerOf(team)) return;
+    if (page) throw new Error(`${url} leads to ${page} and not to the login page of ACCESS_TEAM.`);
+    // The Worker itself refused, so the request came through to it.
+    if (answer?.status === 401) throw new Error(`Access doesn't stand in front of ${url}, so nobody gets in. It needs an application for exactly this address: README.md, "The operator".`);
+    if (Date.now() > end) throw new Error(`Nothing answers at ${url}.`);
+  }
+}
+
+/** What is wrong with the settings, if anything is. */
+export function wrong({ OBJECT_KEY = "", ACCESS_TEAM = "", OPERATOR_AUDIENCE = "", OPERATOR_EMAIL = "" }) {
+  if (Buffer.from(OBJECT_KEY, "base64").length !== 32) return "OBJECT_KEY has to be the app's own: 32 bytes in base64.";
+  if (!/^[a-z\d-]+$/.test(ACCESS_TEAM)) return "ACCESS_TEAM has to be the team's name at Access, as the app has it.";
+  if (!/^\S+$/.test(OPERATOR_AUDIENCE)) return "OPERATOR_AUDIENCE has to be the audience tag of the operator's own application at Access.";
+  if (!/^[!-~]+@[!-~]+$/.test(OPERATOR_EMAIL)) return "OPERATOR_EMAIL has to be the address with which the operator signs in at Access.";
+  return undefined;
 }
 
 /** Asks it, and says whether it went well. */
@@ -133,43 +174,81 @@ export async function outside(path) {
   return place;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (Buffer.from(process.env.OBJECT_KEY ?? "", "base64").length !== 32) {
-    console.error("OBJECT_KEY has to be the app's own: 32 bytes in base64. Nothing was deployed.");
-    process.exit(1);
-  }
+/** `folder` is this run's own, for wrangler's report and for all that cloudflared keeps, Access's tokens too. */
+async function main(folder) {
+  const { OBJECT_KEY, OPERATOR_EMAIL, CLOUDFLARE_API_TOKEN, ...env } = process.env;
+  const { ACCESS_TEAM, OPERATOR_AUDIENCE } = env;
+  const stop = new AbortController();
+  // cloudflared keeps its files in HOME. The browser that it opens gets the user's own back, or it may not find
+  // the key to its cookies.
+  const opener = process.platform === "darwin" ? "open" : "xdg-open";
+  await writeFile(join(folder, opener), `#!/bin/sh\nexec /usr/bin/env HOME="$OWN_HOME" PATH="$OWN_PATH" ${opener} "$@"\n`, { mode: 0o700 });
+  const moved = { ...env, HOME: folder, PATH: `${folder}:${env.PATH}`, OWN_HOME: env.HOME, OWN_PATH: env.PATH };
+  const cloudflared = (...args) => run("cloudflared", args, { env: moved, signal: stop.signal, timeout: SIGN_IN_MINUTES * 60_000, killSignal: "SIGKILL" });
+  const missing = () => cloudflared("--version").then(() => undefined, () => "Install cloudflared, Cloudflare's program for signing in (on a Mac: brew install cloudflared).");
+  const problem = wrong(process.env) ?? (await missing());
+  if (problem) throw new Error(`${problem} Nothing was deployed.`);
   const settings = ["--config", here("wrangler.jsonc")];
-  const report = join(await mkdtemp(join(tmpdir(), "opencozy-operator-")), "report");
-  const { OBJECT_KEY, ...env } = process.env;
+  const report = join(folder, "report");
   const wrangler = (args, input = "") => {
-    const done = run(here("../node_modules/.bin/wrangler"), [...args, ...settings], { cwd: here(".."), env: { ...env, WRANGLER_OUTPUT_FILE_PATH: report } });
+    const done = run(here("../node_modules/.bin/wrangler"), [...args, ...settings], { cwd: here(".."), env: { ...env, CLOUDFLARE_API_TOKEN, WRANGLER_OUTPUT_FILE_PATH: report } });
     done.child.stdin.on("error", () => {}).end(input); // if it ended before it read that, `done` says why
     return done;
   };
   const deploy = async (vars) => {
     await wrangler(["deploy", ...Object.entries(vars).flatMap(([name, value]) => ["--var", `${name}:${value}`])]);
-    await wrangler(["secret", "bulk"], JSON.stringify({ OBJECT_KEY })); // not as an argument, which others on this computer can see
+    // Not as arguments, which others on this computer can see.
+    await wrangler(["secret", "bulk"], JSON.stringify({ OBJECT_KEY, ACCESS_TEAM, OPERATOR_AUDIENCE, OPERATOR_EMAIL }));
     const url = /https:\/\/[\w.-]+\.workers\.dev/.exec(await readFile(report, "utf8"))?.[0];
     if (!url) throw new Error("It has no address: the account needs a workers.dev subdomain.");
-    return (path, options) => fetch(url + path, options);
+    // On workers.dev Cloudflare refuses some programs that don't say what they are.
+    const send = (path, { headers, ...options }) => fetch(url + path, { ...options, headers: { "User-Agent": "opencozy-operator", ...headers } });
+    return { url, send };
+  };
+  /** cloudflared opens a browser, waits for the token and hands it over. */
+  const signIn = async (url) => {
+    const login = cloudflared("access", "login", url);
+    login.child.stderr.pipe(process.stderr); // the address to open, if no browser did
+    const { stdout, killed } = await login.then(() => cloudflared("access", "token", `--app=${url}`)).catch(({ killed }) => ({ killed }));
+    if (killed) throw new Error(`Nobody signed in at Access within ${SIGN_IN_MINUTES} minutes. Start again when you can.`);
+    if (!stdout) throw new Error("Nobody signed in at Access.");
+    return stdout.trim();
   };
   const remove = async ({ leftOver }) => {
+    const gone = () => wrangler(["delete", "--force"]);
     try {
-      await wrangler(["delete", "--force"]);
+      // A second Ctrl-C ends the first try too.
+      await gone().catch((error) => (leftOver ? Promise.reject(error) : gone()));
       console.log(leftOver ? "One was left from an earlier time. It is deleted." : "Deleted.");
     } catch (error) {
       if (/code: (10007|10090)/.test(`${error.stdout}${error.stderr}`)) return; // there is none
       const why = error.stderr || error.message;
       const by = `Delete it by hand: npx wrangler delete ${settings.join(" ")}`;
-      throw new Error(leftOver ? `Couldn't look for one that was left.\n${why}` : `IT MAY STILL BE THERE. It answers nobody without the key, and after ${MINUTES} minutes nobody at all. ${by}\n${why}`);
+      throw new Error(leftOver ? `Couldn't look for one that was left.\n${why}` : `IT MAY STILL BE THERE. It answers nobody but you, and after ${MINUTES} minutes nobody at all. ${by}\n${why}`);
     }
   };
   const input = createInterface({ input: process.stdin });
   const lines = input[Symbol.asyncIterator](); // from now on, or it loses what comes while it deploys
   // It ends in order, because what is deployed has to go again.
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => input.close());
-  await operate({ lines, say: console.log, deploy, remove, goOn: process.stdin.isTTY }).catch((error) => {
+  const end = () => {
+    input.close();
+    stop.abort();
+  };
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, end);
+  // The same when nobody reads any more what it says. Without this Node would end at once.
+  for (const stream of [process.stdout, process.stderr]) stream.on("error", end);
+  const done = operate({ lines, say: console.log, team: ACCESS_TEAM, deploy, signIn, remove, goOn: process.stdin.isTTY });
+  await done.finally(() => input.close()); // or it waits for somebody to type more
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const folder = await mkdtemp(join(tmpdir(), "opencozy-operator-"));
+  try {
+    await main(folder);
+  } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
-  });
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 }

@@ -1,16 +1,15 @@
 // Hands the operator's questions to the app's objects, which no request from outside can reach otherwise. It signs
-// them as the app does. It answers only to the key that `ask.mjs` made for this one time, and only until its time is
-// up. It logs nothing.
+// them as the app does. It answers only to the one person whom Cloudflare Access lets through (`access.js`), and only
+// until its time is up. It logs nothing.
+import { isOperator } from "./access.js";
 import { signed } from "./signed.js";
 
 export default {
   async fetch(request, env) {
-    const { KEY_HASH, UNTIL, BACKUPS } = env;
-    const key = new TextEncoder().encode(request.headers.get("Authorization") ?? "");
-    const hash = await crypto.subtle.digest("SHA-256", key);
-    const right = Uint8Array.fromHex(KEY_HASH ?? "");
-    const open = Date.now() < Number(UNTIL); // never, if either wasn't deployed with it
-    if (!open || right.length !== 32 || !crypto.subtle.timingSafeEqual(hash, right)) return new Response(null, { status: 404 });
+    const open = Date.now() < Number(env.UNTIL); // never, if it was deployed without
+    // Their browser may be signed in too, but a page that is open there can't send this header.
+    const program = request.headers.get("X-Operator") === "ask";
+    if (!open || !program || !(await isOperator(request, env))) return new Response(null, { status: 401 });
 
     /** Asks an object. A file is the body and goes through as it comes, so the question is in a header then. */
     const objectOf = async (binding, name, question, file) => {
@@ -24,7 +23,7 @@ export default {
     if (what === "backups") {
       const all = [];
       for (let page; !page || page.truncated; ) {
-        page = await BACKUPS.list({ cursor: page?.cursor, include: ["customMetadata"] });
+        page = await env.BACKUPS.list({ cursor: page?.cursor, include: ["customMetadata"] });
         all.push(...page.objects.map(({ key, size, customMetadata }) => ({ backup: key, size, ...customMetadata })));
       }
       return Response.json(all);

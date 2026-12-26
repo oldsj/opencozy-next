@@ -8,6 +8,9 @@
     "dev": "cd crates/worker && worker-build --dev --out-dir build-local . --features local && cd ../.. && node local/dev.mjs",
     "test": "npm run build && node --test --test-force-exit --test-concurrency=4"
   },
+  "dependencies": {
+    "jose": "6.3.1"
+  },
   "devDependencies": {
     "wrangler": "4.175.0",
     "yaml": "2.9.1"

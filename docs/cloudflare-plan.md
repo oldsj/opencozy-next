@@ -156,7 +156,8 @@ cloud/
 - **iPhone app:** Google [doesn't allow its sign-in inside an app's own web view](https://developers.google.com/identity/protocols/oauth2/policies),
   so the app opens the system's sign-in sheet and gets back a code that works once. After that it uses its phone session.
 - **Test copies and previews** sit fully behind Access, unless a device has to reach them. The live Worker has no
-  `workers.dev` or preview address. An admin page, if there ever is one, gets its own rule for the operator alone.
+  `workers.dev` or preview address. The operator's Worker, which is there only while it is used, has one. It sits fully behind
+  an Access application of its own, for the operator alone ([The operator](../cloud/README.md#the-operator)).
 
 **Why not in front of everything?** Its sessions last [a month at most](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/),
 calls from a page fail when one runs out, and an Access or Google outage would lock out parents who are already signed in.
