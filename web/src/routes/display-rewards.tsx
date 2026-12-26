@@ -66,6 +66,12 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
     setChoosing(null);
     setRetry(null);
   };
+  // While a request for it is open, the sheet shows the price that goes with that one, not the list's.
+  const choose = (reward: Reward) => {
+    const open = attempts.open(attemptFor(reward)) as { expectedCost?: number } | undefined;
+    setChoosing({ ...reward, cost: open?.expectedCost ?? reward.cost });
+    setRetry(null);
+  };
   const ask = async () => {
     if (!choosing) return;
     setBusy(true);
@@ -76,9 +82,11 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
         params: { path: { childId: child.id }, header },
         body,
       });
-      if (!response.ok && !(isAnswer(error) && [400, 404, 409, 422].includes(response.status))) {
-        // Not about this request (a proxy's 502/504, a session that ended): an earlier try may be done, so
-        // keep the key and let them try again.
+      const done = response.status === 201 && typeof data?.id === 'string';
+      const refused = isAnswer(error) && [400, 404, 409, 422].includes(response.status);
+      if (!done && !refused) {
+        // Not about this request (a proxy's page, a session that ended): it or an earlier try may be done,
+        // so keep the key and let them try again.
         setRetry('Couldn’t send that. Try again.');
         return;
       }
@@ -94,10 +102,10 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
           return;
         }
       }
-      if (response.status === 201 && data) {
+      if (done) {
         // On the child's iPad, iPad time bought here lifts the shields now.
         if (own) screenTimeChanged();
-        setSent({ ...choosing, cost: body.expectedCost });
+        setSent(choosing);
         setProblem(null);
       } else {
         setSent(null);
@@ -146,7 +154,7 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
             balance={child.points}
             icon={screenIcon(reward)}
             disabled={!reward.available || reward.cost > child.points}
-            onSelect={() => { setChoosing(reward); setRetry(null); }}
+            onSelect={() => { choose(reward); }}
           />
         ))}
       </div>

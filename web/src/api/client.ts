@@ -153,6 +153,10 @@ export function useAttempts(store?: string) {
       params(attempt: string): { header: { 'Idempotency-Key': string } } {
         return { header: { 'Idempotency-Key': begin(attempt).key } };
       },
+      /** The body that `request` keeps for an attempt that isn't settled. */
+      open(attempt: string): unknown {
+        return (keys.current.get(attempt) ?? saved.get(attempt))?.body;
+      },
       /**
        * The key, and the body to send with it: until the attempt is settled, the one that was sent first. The
        * server takes a key only with the same body, so what the page shows by now (a price) can't go in its place.

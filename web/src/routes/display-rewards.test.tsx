@@ -54,7 +54,7 @@ it('sends the same request until it has an answer, however often the sheet is cl
   let lose = () => {};
   const lost = new Promise<Response>((_, fail) => { lose = () => { fail(new TypeError('Failed to fetch')); }; });
   const { sent, click, costs } = page((nth) =>
-    nth === 1 ? lost : nth === 2 ? json(502, {}) : nth === 3 ? json(401, { error: { code: 'unauthorized', message: 'Sign in.' } }) : json(201, { id: child.id, status: 'pending' }));
+    nth === 1 ? lost : nth === 2 ? json(502, {}) : nth === 3 ? json(401, { error: { code: 'unauthorized', message: 'Sign in.' } }) : nth === 4 ? json(200, {}) : json(201, { id: child.id, status: 'pending' }));
 
   // Closed while it is on its way.
   await click(/A game/);
@@ -69,21 +69,25 @@ it('sends the same request until it has an answer, however often the sheet is cl
   await click('Not now');
   await click(/A game/);
   await click('Not now');
-  // It may have been bought at the old price, so what is sent stays the same.
+  // It may have been bought at the old price, so what is sent stays the same, and the sheet says so.
   await costs(20);
   await click(/A game.*20/);
-  await click('Ask for it');
-  await screen.findByText('Couldn’t send that. Try again.');
+  expect(screen.getByText(/This uses 10 of Robin’s 90 points/)).toBeInTheDocument();
+  for (let tries = 0; tries < 2; tries++) { // no session, then a 200 that is no purchase
+    await click('Ask for it');
+    await screen.findByText('Couldn’t send that. Try again.');
+  }
   await click('Ask for it');
   await screen.findByText('Asked for A game');
-  expect(sent).toEqual(Array(4).fill({ key: sent[0]?.key, cost: 10 }));
+  expect(sent).toEqual(Array(5).fill({ key: sent[0]?.key, cost: 10 }));
 
   // Answered: the next one is a new one.
   await click(/A game/);
+  expect(screen.getByText(/This uses 20 of Robin’s 90 points/)).toBeInTheDocument();
   await click('Ask for it');
-  await waitFor(() => { expect(sent).toHaveLength(5); });
-  expect(sent[4]?.key).not.toBe(sent[0]?.key);
-  expect(sent[4]?.cost).toBe(20);
+  await waitFor(() => { expect(sent).toHaveLength(6); });
+  expect(sent[5]?.key).not.toBe(sent[0]?.key);
+  expect(sent[5]?.cost).toBe(20);
 });
 
 it('shows a new price and asks again before it spends it', async () => {
