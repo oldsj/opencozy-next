@@ -30,11 +30,14 @@ pub fn read(look: &Look, caller: &Caller, wanted: TodayRead) -> Result<Answer, F
     let TodayRead::GetToday = wanted;
     let today = look.now.today();
     let since = day::start_of(today, &look.now.zone).0;
+    let starts_on = (today < look.now.first_day).then_some(look.now.first_day);
     let mut list = Vec::new();
     for task in tasks(look, None)? {
         let on_day = on(look, &task, today)?;
-        // What was done today stays, also when its days were changed since.
-        if task.rule().days.has(today) || on_day.state != State::Open {
+        // What was done today stays, also when its days were changed since. Before the first day nothing
+        // can be ticked, so nothing open is offered.
+        let offered = starts_on.is_none() && task.rule().days.has(today);
+        if offered || on_day.state != State::Open {
             list.push((task, on_day));
         }
     }
@@ -85,6 +88,7 @@ pub fn read(look: &Look, caller: &Caller, wanted: TodayRead) -> Result<Answer, F
         children,
         household_day: today,
         server_time: look.time()?,
+        starts_on,
     })
 }
 

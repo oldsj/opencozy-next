@@ -3500,6 +3500,14 @@ pub struct Today {
     pub household_day: Date,
     #[serde(rename = "serverTime")]
     pub server_time: Timestamp,
+    /// The family's first day here. Only there before it, while nothing can be ticked and nothing open is listed.
+    #[serde(
+        rename = "startsOn",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub starts_on: Option<Date>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
