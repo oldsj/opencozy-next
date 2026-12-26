@@ -393,6 +393,8 @@ function BlockedWebsites() {
   );
 }
 
+const IPAD_BLOCKS = 50; // as many as Apple's filter takes, the always blocked ones first (ios/Shared/WebFilter.swift)
+
 function WebFilterForm({
   filter,
   pending,
@@ -409,6 +411,8 @@ function WebFilterForm({
   const attempts = useAttempts();
   const [portals, setPortals] = useState(filter.gamePortals.join('\n'));
   const [games, setGames] = useState(filter.games.join('\n'));
+  const names = new Set(domainsFromText(`${portals}\n${games}`).map((name) => name.toLowerCase().replace(/\.$/, '')));
+  const over = names.size - IPAD_BLOCKS;
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     const body = { gamePortals: domainsFromText(portals), games: domainsFromText(games) };
@@ -419,6 +423,7 @@ function WebFilterForm({
       {error ? <Notice tone="error">{errorMessage(error)}</Notice> : saved ? <Notice tone="success">Saved.</Notice> : null}
       <Textarea label="Always blocked" hint="Game portals and other sites that are never allowed. One per line." rows={5} value={portals} onChange={(e) => { setPortals(e.target.value); }} />
       <Textarea label="Blocked unless iPad time is running" hint="Games that count as screen time. One per line." rows={5} value={games} onChange={(e) => { setGames(e.target.value); }} />
+      {over > 0 && <Notice tone="attention">An iPad can block {IPAD_BLOCKS}. The last {over === 1 ? 'one is' : `${String(over)} are`} blocked only at home.</Notice>}
       <div>
         <ButtonPrimary type="submit" disabled={pending}>Save</ButtonPrimary>
       </div>

@@ -46,8 +46,8 @@ function Child({ child }: { child: Changed }) {
           <Difference what="Points" of={child.points} words={pointsLabel} note={waiting > 0 ? `Without ${pointsLabel(waiting)} not paid yet` : undefined} />
           <Difference what="iPad time" of={child.ipadSeconds} words={exactTime} />
           <Difference what="TV time" of={child.tvSeconds} words={exactTime} />
-          {child.rewards.map(({ title, cost }, at) => (
-            <ListRow key={at} title={title} meta={`Not handed over yet. Its price, ${pointsLabel(cost)}, is off the points already`} trailing={<Tag tone="attention">Still owed</Tag>} />
+          {child.rewards.map(({ title, cost, approved }, at) => (
+            <ListRow key={at} title={title} meta={`Not handed over yet. Its price, ${pointsLabel(cost)}, is off the points already`} trailing={<Tag tone="attention">{approved ? 'Still owed' : 'Asked for, no answer yet'}</Tag>} />
           ))}
           {child.asksForTime && <ListRow title="Asked for more iPad time" meta="Nothing was given for it yet" trailing={<Tag tone="attention">No answer yet</Tag>} />}
         </List>

@@ -460,6 +460,13 @@ pub enum CardSize {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CheckRoutineStepBody {
+    #[serde(
+        rename = "childId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub child_id: Option<Uuid>,
     /// The household's date it was done on. Optional for now; today when left out.
     #[serde(
         default,
@@ -616,6 +623,13 @@ impl Limits for ClearMealQuery {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CompleteChoreBody {
+    #[serde(
+        rename = "childId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub child_id: Option<Uuid>,
     /// The household's date it was done on. Optional for now; today when left out.
     #[serde(
         default,
@@ -3357,6 +3371,8 @@ pub struct SinceSwitchChild {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SinceSwitchChildRewardsItem {
+    /// False while it waits for a parent's answer
+    pub approved: bool,
     pub cost: i64,
     pub title: String,
 }

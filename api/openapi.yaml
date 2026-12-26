@@ -1990,7 +1990,8 @@ paths:
       description: |
         `day` is the day it was done. Today and the two days before count. Otherwise it is 409: `not_yet`
         for a day to come, `too_late` for one longer ago, `before_first_day` for one before the family
-        moved here, and `not_on_list` for a day the chore wasn't on.
+        moved here, and `not_on_list` for a day the chore wasn't on, or when it isn't `childId`'s any
+        more. Without `childId` it counts for the child who has it now.
       tags:
         - today
       x-actors:
@@ -2044,7 +2045,8 @@ paths:
       description: |
         `day` is the day it was done. Today and the two days before count. Otherwise it is 409: `not_yet`
         for a day to come, `too_late` for one longer ago, `before_first_day` for one before the family
-        moved here, and `not_on_list` for a day the routine wasn't on.
+        moved here, and `not_on_list` for a day the routine wasn't on, or when it isn't `childId`'s any
+        more. Without `childId` it counts for the child who has it now.
       tags:
         - today
       x-actors:
@@ -4988,6 +4990,7 @@ paths:
     post:
       operationId: createAwardRule
       summary: Add an award rule
+      description: '422 `limit_too_low` when `points` is more than `dailyLimit`: such a rule would never pay.'
       tags:
         - learning
       x-actors:
@@ -5042,7 +5045,7 @@ paths:
     put:
       operationId: updateAwardRule
       summary: Change or archive an award rule
-      description: 'Archiving is final: an archived rule awards nothing more and can''t be changed; its past awards keep it. Add a new rule to start again.'
+      description: 'Archiving is final: an archived rule awards nothing more and can''t be changed; its past awards keep it. Add a new rule to start again. 422 `limit_too_low` when `points` is more than `dailyLimit`: such a rule would never pay.'
       tags:
         - learning
       x-actors:
@@ -5087,6 +5090,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '413':
           $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         default:
           $ref: '#/components/responses/Error'
   /learning/links:
@@ -6326,11 +6331,15 @@ components:
             required:
               - title
               - cost
+              - approved
             properties:
               title:
                 type: string
               cost:
                 type: integer
+              approved:
+                type: boolean
+                description: False while it waits for a parent's answer
         asksForTime:
           type: boolean
           description: They asked for more iPad time and have no answer yet. Nothing was given for it
@@ -9780,5 +9789,7 @@ components:
                 type: string
                 format: date
                 description: The household's date it was done on. Optional for now; today when left out.
+              childId:
+                $ref: '#/components/schemas/Id'
           example:
             day: '2026-12-24'

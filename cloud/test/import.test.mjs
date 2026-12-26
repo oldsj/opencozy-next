@@ -211,7 +211,7 @@ test("a family arrives with every point and second, and nothing from before can 
           { day: home.today(2), title: "Feed the cat", kind: "chore", points: 5, paid: true },
           { day: home.today(1), title: "Feed the cat", kind: "chore", points: 5, paid: false },
         ],
-        rewards: [{ title: "Ice cream", cost: 4 }],
+        rewards: [{ title: "Ice cream", cost: 4, approved: false }],
         asksForTime: true,
       },
       { id: ash.id, name: "Ash", isNew: true, running: false, points: same, ipadSeconds: same, tvSeconds: same, done: [], rewards: [], asksForTime: false },
@@ -234,7 +234,7 @@ test("a family arrives with every point and second, and nothing from before can 
       { day: home.today(2), title: "Return the books", kind: "chore", points: 2, paid: true },
       { day: home.today(1), title: "Feed the cat", kind: "chore", points: 5, paid: false },
     ],
-    [{ title: "Ice cream", cost: 4 }], true,
+    [{ title: "Ice cream", cost: 4, approved: false }], true,
   ]);
 });
 

@@ -56,7 +56,7 @@ async function ask(place: Place): Promise<Who | 'ended' | 'away'> {
 
 /** Sends one tick. `away`: OpenCozy didn't answer. `later`: it did, but not about this tick. */
 async function send(tick: Tick): Promise<'counted' | 'away' | 'later' | { refused: string }> {
-  const init = { body: { day: tick.day }, signal: AbortSignal.timeout(ANSWER_MS) };
+  const init = { body: { day: tick.day, ...(tick.childId ? { childId: tick.childId } : {}) }, signal: AbortSignal.timeout(ANSWER_MS) };
   const header = { 'Idempotency-Key': tick.key };
   try {
     const { error, response } = tick.routineId
@@ -275,7 +275,7 @@ export function createDevice(place: Place, queryClient: QueryClient) {
     },
     /** Counts a tap: kept in the browser first, then sent as soon as OpenCozy can be reached. */
     tick: (tapped: Omit<Tick, 'key' | 'refused'>) => {
-      const same = (t: Tick) => t.itemId === tapped.itemId && t.day === tapped.day;
+      const same = (t: Tick) => t.itemId === tapped.itemId && t.day === tapped.day && (t.childId ?? tapped.childId) === tapped.childId;
       if (saved?.ticks.some((t) => same(t) && t.refused === undefined)) return;
       saveTicks([...(saved?.ticks ?? []).filter((t) => !same(t)), { ...tapped, key: crypto.randomUUID() }]);
       showTicks();

@@ -23,6 +23,8 @@ export interface Tick {
   routineId?: string;
   title: string;
   childName: string;
+  /** The child it was shown for. Missing in ticks saved before it was kept. */
+  childId?: string;
   /** Why the server will never count it, in words to show. It isn't sent again. */
   refused?: string;
 }

@@ -351,7 +351,7 @@ on('get', '/household/since-switch', () =>
         { day: localDate(new Date(Date.now() - day)), title: 'Feed the cat', kind: 'chore' as const, points: 5, paid: true },
         { day: localDate(new Date(Date.now() - 12 * day)), title: 'Water the plants', kind: 'chore' as const, points: 2, paid: false },
       ],
-      rewards: at > 0 ? [] : [{ title: 'Ice cream', cost: 10 }],
+      rewards: at > 0 ? [] : [{ title: 'Ice cream', cost: 10, approved: false }],
       asksForTime: at === 0,
     })),
   }),
@@ -410,7 +410,7 @@ on('delete', '/home/tiles/{tileId}', ({ path }) => {
 on('get', '/calendar/google/connections', () => ok({ enabled: false, connections: [] }));
 let keys: S['Credential'][] = [{ id: 'key-1', kind: 'service', name: 'House', scopes: ['tv:gate'], allChildren: true, childIds: [], awardRuleIds: [], madeBy: { id: 'adult-2', name: 'Alex' }, createdAt: iso(Date.now() - 30 * day) }];
 on('get', '/credentials', () => ok({ items: keys }));
-on('get', '/learning/rules', () => ok({ rules: [{ id: 'rule-1', activityKey: 'reading', points: 3, dailyLimit: 2, version: 1, archived: false }] }));
+on('get', '/learning/rules', () => ok({ rules: [{ id: 'rule-1', activityKey: 'reading', points: 3, dailyLimit: 12, version: 1, archived: false }] }));
 on('get', '/learning/links', () => ok({ links: [] }));
 const kitchenView: S['View'] = { id: id(), name: 'Kitchen', version: 1, cards: [{ kind: 'today', size: 'full' }, { kind: 'calendar', size: 'half' }, { kind: 'meals', size: 'half' }, { kind: 'home', size: 'full' }, { kind: 'tvs', size: 'full' }] };
 let views: S['View'][] = [kitchenView, { id: id(), name: 'Hallway', version: 1, cards: [{ kind: 'calendar', size: 'full' }] }];

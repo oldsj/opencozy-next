@@ -111,9 +111,9 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
     if (over) void queryClient.invalidateQueries();
   }, [over, queryClient]);
 
-  const tickOf = (item: TodayItem) =>
-    device.ticks.some((t) => t.itemId === item.id && t.day === today.data?.householdDay && t.refused === undefined) ? (device.held ? 'held' : 'sending') : undefined;
-  const groupsOf = (childName: string, groups: TodayGroup[]) =>
+  const tickOf = (childId: string, item: TodayItem) =>
+    device.ticks.some((t) => t.itemId === item.id && (t.childId ?? childId) === childId && t.day === today.data?.householdDay && t.refused === undefined) ? (device.held ? 'held' : 'sending') : undefined;
+  const groupsOf = ({ id: childId, name: childName }: Pick<Child, 'id' | 'name'>, groups: TodayGroup[]) =>
     groups.map((group) => (
       <TaskGroup
         key={group.id}
@@ -130,8 +130,8 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
             title={item.title}
             points={item.points}
             status={item.state}
-            check={checkFor(item, tickOf(item), () => {
-              if (today.data) device.tick({ day: today.data.householdDay, itemId: item.id, title: item.title, childName, ...(group.kind === 'routine' ? { routineId: group.id } : {}) });
+            check={checkFor(item, tickOf(childId, item), () => {
+              if (today.data) device.tick({ day: today.data.householdDay, itemId: item.id, title: item.title, childName, childId, ...(group.kind === 'routine' ? { routineId: group.id } : {}) });
             })}
             message={item.rejectedReason}
           />
@@ -173,7 +173,7 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
           ) : over ? (
             <NoListYet />
           ) : mine && mine.groups.length > 0 ? (
-            <Section title="Your list">{groupsOf(kid.name, mine.groups)}</Section>
+            <Section title="Your list">{groupsOf(kid, mine.groups)}</Section>
           ) : (
             <EmptyState
               variant="surface"
@@ -201,7 +201,7 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
                 ) : groups.length === 0 ? (
                   <EmptyState {...emptyList(today.data)} />
                 ) : (
-                  groupsOf(child.name, groups)
+                  groupsOf(child, groups)
                 )}
               </PersonCard>
             ))}

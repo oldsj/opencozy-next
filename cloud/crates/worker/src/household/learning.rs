@@ -83,6 +83,7 @@ pub fn read(look: &Look, _: &Caller, wanted: LearningRead) -> Result<Answer, Fau
 pub fn change(change: &Change, caller: &Caller, wanted: LearningChange) -> Result<Answer, Fault> {
     match wanted {
         LearningChange::CreateAwardRule { body } => {
+            can_pay(body.points, body.daily_limit)?;
             free(change, &body.activity_key, None)?;
             let id = change.new_id()?;
             change.run(
@@ -118,6 +119,7 @@ fn edit(change: &Change, id: Uuid, new: &AwardRuleEdit) -> Result<Answer, Fault>
         return Err(stale("rule"));
     }
     if !new.archived {
+        can_pay(new.points, new.daily_limit)?;
         free(change, &new.activity_key, Some(id))?;
     }
     change.run(
@@ -130,6 +132,16 @@ fn edit(change: &Change, id: Uuid, new: &AwardRuleEdit) -> Result<Answer, Fault>
         }),
     )?;
     ok(&rule(change, id)?)
+}
+
+/// A rule that gives more at once than in a day never gives anything. The import brings such a one
+/// along as it was, and it can still be archived.
+fn can_pay(points: i64, daily_limit: i64) -> Result<(), Fault> {
+    if points > daily_limit {
+        let words = "The daily limit is lower than the points for one time, so this rule would never give any. Raise the limit or lower the points.";
+        return refuse(422, "limit_too_low", words);
+    }
+    Ok(())
 }
 
 /// An activity has at most one live rule.
