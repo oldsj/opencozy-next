@@ -129,8 +129,10 @@ and deletes it at the end, also after an error or Ctrl-C. It answers only to a k
 keeps in its memory, and refuses everybody 30 minutes after it was deployed. If one is left from an earlier time, the
 next run deletes it first.
 
-It needs `npx wrangler login`, or `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`: a token for this one account with
-"Workers Scripts: Edit" and "Workers R2 Storage: Read". The account also needs a workers.dev subdomain.
+It needs `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`: a token for this one account that may make and delete Workers, and
+read R2. [Only an admin of all Workers](https://developers.cloudflare.com/workers/authorization/) may do that, so this token reaches
+the account's other apps too. Make it for the day, let it end by itself, and run this only on the computer that releases the app.
+The account also needs a workers.dev subdomain.
 
 | Line | |
 | --- | --- |
