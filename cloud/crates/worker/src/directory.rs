@@ -213,6 +213,11 @@ impl Directory {
                 until,
                 address,
             } => {
+                // It was new enough when the Worker looked, but that can be a while ago. Below, nothing
+                // remembers one this old any more.
+                if until < now {
+                    return Ok(Reply::Used);
+                }
                 self.store.run(
                     "DELETE FROM used WHERE until < ?1->>'now'",
                     json!({"now": now}),
