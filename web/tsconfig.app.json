@@ -22,6 +22,5 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["src", "demo/*.tsx", "demo/api.ts", "demo/family.ts", "design/src", "design/.design-sync/previews", "design/scripts/harness.tsx"],
-  "exclude": ["src/routes/account.tsx", "src/routes/account.test.tsx"]
+  "include": ["src", "demo/*.tsx", "demo/api.ts", "demo/family.ts", "design/src", "design/.design-sync/previews", "design/scripts/harness.tsx"]
 }
