@@ -28,6 +28,8 @@ const OLDEST_S: i64 = 120;
 const SKEW_S: u32 = 5;
 const KEEP_KEYS_MS: i64 = 60 * 60 * 1000;
 const ASK_AT_MOST_EVERY_MS: i64 = 60 * 1000;
+/// The same while there are no keys at all, so that whoever tries again soon gets in.
+const ASK_AGAIN_MS: i64 = 10 * 1000;
 const LONGEST_KEYS: usize = 100_000;
 /// How long somebody who signs in waits for Access's keys.
 const PATIENCE_MS: u32 = 5_000;
@@ -136,8 +138,11 @@ async fn key(id: &str, issuer: &str, now: i64) -> Result<Option<DecodingKey>, Fa
     let found = find();
     // An unknown id may be a new key, but made-up ids must not make us ask again each time, nor when
     // Access doesn't answer.
-    let asked = KNOWN.with_borrow(|known| known.asked);
-    if found.is_some() || now - asked < ASK_AT_MOST_EVERY_MS {
+    let too_soon = KNOWN.with_borrow(|known| {
+        let some = now - known.fetched < KEEP_KEYS_MS;
+        now - known.asked < if some { ASK_AT_MOST_EVERY_MS } else { ASK_AGAIN_MS }
+    });
+    if found.is_some() || too_soon {
         return Ok(found);
     }
     KNOWN.with_borrow_mut(|known| known.asked = now);
