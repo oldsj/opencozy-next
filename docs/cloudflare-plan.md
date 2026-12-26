@@ -214,7 +214,7 @@ backups within 30 days.
 
 | Stolen | In the house | Children's data |
 |---|---|---|
-| Cloudflare login or deploy key | Can let TVs, games and iPads on or off, within the house's own limits, and change what the screens show. **Must not reach a lock, door, camera or light:** see below | All of it. This is the main risk, so use a separate Cloudflare account, passkeys on its login, and a key limited to this Worker |
+| Cloudflare login or deploy key | Can let TVs, games and iPads on or off, within the house's own limits, and change what the screens show. **Must not reach a lock, door, camera or light:** see below | All of it. This is the main risk: see "The account" below |
 | An adult's session | What a parent can do. Sensitive changes need a fresh sign-in | What a parent sees |
 | An adult's Google account | Nothing without the second check at the door (Face ID or a key), which each adult sets up first | Same |
 | The wall screen | Tick, spend points, ask for a TV | First names, chores, points |
@@ -226,6 +226,15 @@ backups within 30 days.
 - The wall screen runs pages from the cloud, so its app talks only to OpenCozy, on a network that can't reach other
   devices.
 - An assistant that reads OpenCozy never also controls the home. Text from the cloud could steer it.
+
+**The account.** It may hold the family's other apps, so they share the $5 a month, but nothing that strangers or customers use: that
+goes in another account. If OpenCozy itself is ever offered to others, it runs there, with data of its own.
+
+- A passkey on its login, recovery codes kept safe, no other members, and an alert on the bill.
+- Every release is made by the owner, on one computer, with a fingerprint. The key sits only in the password manager there, and is
+  limited to this Worker. It is never on GitHub, a server or a computer where agents work, so no pull request leads to a release.
+- Each app has a host, an Access application, a list of people and keys of its own, and a Worker binds only to its own storage.
+- Backups, calendar sign-ins and push addresses are encrypted with a key that only this Worker and the owner have.
 
 ## 5. Rust
 
@@ -325,7 +334,8 @@ being built in another project, or from the template made from it.
 caller and two families, sign-in, the same command twice, backup and import totals, no names in the log, and the iPad
 lock. Plus one check that it builds and starts. No tests of screens or wording.
 
-**Releases** never run from this repository's CI, because the deploy key can read every family's data.
+**Releases** never run from this repository's CI, because the deploy key can read every family's data. The owner makes them by hand
+([the account](#4-childrens-data)). That goes for the test in step 3 too.
 
 **Backups:** Cloudflare can rewind an object up to 30 days. An encrypted file is also written every night and can't be
 deleted for 14 days, and a copy is kept outside Cloudflare. One real restore is practiced before real data goes in.
@@ -334,7 +344,7 @@ deleted for 14 days, and a copy is kept outside Cloudflare. One real restore is 
 
 | A month | One family | Ten families |
 |---|---|---|
-| Workers plan, with Durable Objects | $5.00 | $5.00 |
+| Workers plan, with Durable Objects. It is per account, so other apps there share it | $5.00 | $5.00 |
 | Requests over the allowance, with the house asking every 5 seconds | $0.15 | $2.25 |
 | Storage and backups | $0 | $0 |
 | Access: [free up to 50 users](https://www.cloudflare.com/plans/zero-trust-services/), and only adults count. Beyond that, $7 a user | $0 | $0 |
