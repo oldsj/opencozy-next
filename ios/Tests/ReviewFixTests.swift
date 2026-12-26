@@ -71,9 +71,10 @@ final class NotificationLog {
     var removed: [String] = []
     var badges: [Int] = []
     var posted: [(title: String, body: String)] = []
+    var synced: [(ids: Set<String>, count: Int)] = []
 
     var notifier: ApprovalNotifier {
-        ApprovalNotifier(sync: { _, _ in },
+        ApprovalNotifier(sync: { [self] in synced.append(($0, $1)) },
                          remove: { [self] in removed.append($0) },
                          setBadge: { [self] in badges.append($0) },
                          post: { [self] in posted.append(($0, $1)) })

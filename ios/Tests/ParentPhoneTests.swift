@@ -181,6 +181,26 @@ struct ParentPhoneTests {
         #expect(server.requests.filter { $0.path == "/api/phone/session/push" }.map { $0.headers["Authorization"] } == ["Bearer ocp_1", "Bearer ocp_2"])
     }
 
+    /// A TV's question is open until it's answered: its notification and the badge stay.
+    @Test func aTVsQuestionCountsAsOpen() async throws {
+        let log = NotificationLog(), question = "0b9e2f4a-6c1d-4e8b-9a37-5f2d8c1e6b41"
+        let new = Self.new(started: Self.started(true))
+        let server = StandInServer { request in
+            guard request.line == "GET /api/inbox" else { return new(request) }
+            return .ok(#"""
+            {"items":[{"id":"\#(Self.item)","kind":"completion","child":{"id":"k","name":"Robin","color":"sky"},"title":"Tidy room","submittedAt":"2026-11-07T10:00:00Z"}],
+             "tvs":{"serverTime":"2026-11-07T10:06:00Z","children":[],"tvs":[{"id":"tv","name":"Den TV","session":null,
+                    "prompt":{"id":"\#(question)","version":1,"source":"router","createdAt":"2026-11-07T10:05:00Z"}}]}}
+            """#)
+        }
+        let model = phone(old: nil, log: log)
+        #expect(await model.signIn(at: server.origin, sheet: sheet))
+        await model.refresh()
+        #expect(model.pendingCount == 2)
+        for _ in 0..<100 where log.synced.last?.count != 2 { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(log.synced.last?.ids == [Self.item, question] && log.synced.last?.count == 2)
+    }
+
     @Test func theWebViewGetsItsOwnCookie() async throws {
         let server = StandInServer(Self.new(started: Self.started(true)))
         let model = phone(old: nil)

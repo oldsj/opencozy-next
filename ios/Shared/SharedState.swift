@@ -163,6 +163,7 @@ public struct QueuedTimeRequest: Codable, Equatable, Sendable {
 public struct SharedStore: Sendable {
     private static let selectionKey = "familyActivitySelection.v1"
     private static let unlockKey = "unlockState.v1"
+    private static let childKey = "childId.v1"
     private static let scheduledKey = "scheduledLockAt.v1"
     private static let armedKey = "armedAtMonotonic.v1"
     private static let selfTestNonceKey = "selfTestNonce.v1"
@@ -219,6 +220,13 @@ public struct SharedStore: Sendable {
     public var unlockState: UnlockState? {
         get { decode(UnlockState.self, Self.unlockKey) }
         nonmutating set { encode(newValue, Self.unlockKey) }
+    }
+
+    /// The child `unlockState` and what the shield queued belong to. Kept when the device locks. Missing until
+    /// a server has said when it locks, so also right after an update from a version that didn't store it.
+    public var childId: String? {
+        get { defaults?.string(forKey: Self.childKey) }
+        nonmutating set { defaults?.set(newValue, forKey: Self.childKey) }
     }
 
     /// Whether time can be running here: a server has said until when (or that it's locked), or

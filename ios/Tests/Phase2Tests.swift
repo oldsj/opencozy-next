@@ -34,6 +34,9 @@ struct DeviceReassignmentTests {
         await model.refresh()
         #expect(model.childName == "Robin")
         #expect(model.unlockedUntil != nil)
+        // Robin's window has lifted the shield, and one before it has ended.
+        model.lock.store.lockEpoch = 1
+        OneMoreMinute.serverWindowOpened(store: model.lock.store)
         // Robin pressed these on the shield just before the move: they aren't Sky's to send.
         model.lock.store.enqueue(ScreenTimeEvent(id: "00000000-0000-4000-8000-0000000000e9", kind: .oneMoreMinute, at: .now()))
         model.lock.store.queuedTimeRequest = QueuedTimeRequest(requestId: "00000000-0000-4000-8000-0000000000f9", at: Date())
@@ -41,10 +44,125 @@ struct DeviceReassignmentTests {
         await model.refresh()
         #expect(model.lock.store.pendingEvents.isEmpty)
         #expect(model.lock.store.queuedTimeRequest == nil)
+        Self.expectAMinuteOnlyAfterItsOwnWindow(model.lock.store)
         #expect(model.childId == "00000000-0000-4000-8000-0000000000c2")
         #expect(model.childName == "Sky")
         // Robin's window isn't Sky's.
         #expect(model.unlockedUntil == nil)
+    }
+
+    /// "One more minute" comes after a window of this child's own, once.
+    private static func expectAMinuteOnlyAfterItsOwnWindow(_ store: SharedStore) {
+        #expect(!OneMoreMinute.isAvailable(store: store))
+        OneMoreMinute.shielded(store: store)
+        #expect(!OneMoreMinute.isAvailable(store: store), "that lock followed no window")
+        OneMoreMinute.serverWindowOpened(store: store)
+        OneMoreMinute.shielded(store: store)
+        #expect(OneMoreMinute.isAvailable(store: store))
+        OneMoreMinute.start(store: store, clock: .now())
+        #expect(!OneMoreMinute.isAvailable(store: store, clock: .now().advanced(by: 61)))
+    }
+
+    @Test func unpairingEndsTheMinuteToo() {
+        let model = AppModel(preview: FixtureAPI(), config: BothServersTests.isolatedConfig())
+        model.lock.store.lockEpoch = 1
+        OneMoreMinute.serverWindowOpened(store: model.lock.store)
+        model.unpair()
+        Self.expectAMinuteOnlyAfterItsOwnWindow(model.lock.store)
+    }
+
+    /// What an app that was just started finds: 45 minutes running, and what was pressed on the shield.
+    @MainActor private final class Started {
+        var model: AppModel?
+        var answers = false
+        /// Runs before the answer arrives.
+        var meanwhile: (() -> Void)?
+        /// The end that was stored when the server was asked for the child's time.
+        var endWhenAsked: [Date?] = []
+
+        init(child: String, stored: String?) {
+            let model = AppModel(preview: API(child: child, started: self), config: BothServersTests.isolatedConfig())
+            let store = model.lock.store
+            store.childId = stored
+            store.unlockState = UnlockState(unlockedUntil: Date().addingTimeInterval(45 * 60), synced: .now())
+            store.enqueue(ScreenTimeEvent(id: "00000000-0000-4000-8000-0000000000e8", kind: .oneMoreMinute, at: .now()))
+            store.queuedTimeRequest = QueuedTimeRequest(requestId: "00000000-0000-4000-8000-0000000000f8", at: Date())
+            self.model = model
+        }
+
+        func asked() throws {
+            endWhenAsked.append(model?.lock.store.unlockState?.unlockedUntil)
+            meanwhile?()
+            if !answers { throw APIError.transport("lost") }
+        }
+    }
+
+    private struct API: OpenCozyAPI {
+        let child: String
+        let started: Started
+        func device() async throws -> DeviceInfo {
+            var info = try await FixtureAPI().device()
+            info.device.child = DeviceChild(id: child, name: "Robin", color: nil)
+            return info
+        }
+        func screenTime(childId: String) async throws -> (ScreenTime, receivedAt: Date) {
+            try await started.asked()
+            return try await FixtureAPI(unlockedMinutes: 45).screenTime(childId: childId)
+        }
+    }
+
+    /// The server counts the previous child's time as over once it is asked for the new child's.
+    @Test func afterARestartItLocksBeforeItAsksForAnotherChild() async throws {
+        let sky = "00000000-0000-4000-8000-0000000000c2"
+        let started = Started(child: sky, stored: FixtureAPI.childId)
+        let model = try #require(started.model)
+        await model.refresh()
+        #expect(model.syncFailed)
+        #expect(started.endWhenAsked == [nil])
+        #expect(model.lock.store.pendingEvents.isEmpty && model.lock.store.queuedTimeRequest == nil)
+        #expect(model.lock.store.childId == sky)
+    }
+
+    /// The version before didn't store the child. Its running time goes on, also when an answer is lost.
+    @Test(arguments: [nil, FixtureAPI.childId])
+    func anUpdateOrARestartTakesNoTimeAway(stored: String?) async throws {
+        let started = Started(child: FixtureAPI.childId, stored: stored)
+        let model = try #require(started.model)
+        await model.refresh()
+        #expect(model.syncFailed && started.endWhenAsked.count == 1)
+        #expect(model.lock.store.unlockState?.unlockedUntil != nil)
+        #expect(model.lock.store.pendingEvents.count == 1 && model.lock.store.queuedTimeRequest != nil)
+        #expect(model.lock.store.childId == stored)
+        started.answers = true
+        await model.refresh()
+        #expect(model.unlockedUntil != nil && model.lock.store.childId == FixtureAPI.childId)
+    }
+
+    /// Paired again, for Robin, while Sky's time runs. Nothing after the pairing gets through.
+    @Test func pairingForAnotherChildLocksAtOnce() async throws {
+        struct Unreachable: OpenCozyAPI {
+            func device() async throws -> DeviceInfo { throw APIError.transport("offline") }
+            func screenTime(childId: String) async throws -> (ScreenTime, receivedAt: Date) { throw APIError.transport("offline") }
+        }
+        let model = AppModel(preview: Unreachable(), config: BothServersTests.isolatedConfig())
+        model.lock.store.childId = "00000000-0000-4000-8000-0000000000c2"
+        model.lock.store.unlockState = UnlockState(unlockedUntil: Date().addingTimeInterval(45 * 60), synced: .now())
+        _ = try await model.pair(.code(origin: URL(string: "https://opencozy.example.org")!, code: "ABCD-EFGH"), deviceName: "Tablet",
+                                 pairing: PairingFlowTests.FakePairing(recorder: PairingFlowTests.Recorder()))
+        #expect(model.syncFailed)
+        #expect(model.lock.store.unlockState?.unlockedUntil == nil)
+        #expect(model.lock.store.childId == FixtureAPI.childId)
+    }
+
+    /// The answer was on its way when a parent unpaired the iPad.
+    @Test func aLateAnswerOpensNothingOnceUnpaired() async throws {
+        let started = Started(child: FixtureAPI.childId, stored: FixtureAPI.childId)
+        let model = try #require(started.model)
+        started.answers = true
+        started.meanwhile = { [weak model] in model?.unpair() }
+        await model.refresh()
+        #expect(started.endWhenAsked.count == 1)
+        #expect(model.unlockedUntil == nil && model.lastSync == nil)
     }
 }
 
