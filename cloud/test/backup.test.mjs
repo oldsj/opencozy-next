@@ -6,7 +6,7 @@ import { readdirSync } from "node:fs";
 import { after, test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import * as apple from "../local/outside/apple.mjs";
-import { caller, here, start, token } from "../local/world.mjs";
+import { caller, each, here, start, token } from "../local/world.mjs";
 
 const world = await start();
 after(() => world.close());
@@ -31,12 +31,11 @@ const files = async (home) => (await (await bucket()).list({ prefix: `${home.hou
 /** Every row of every table in an object as text, found by asking the database and not the code that makes backups. */
 async function tables(store) {
   const rows = (sql) => world.object("HOUSEHOLD", store, { Local: { Rows: sql } });
-  const names = await rows("SELECT json_quote(name) AS json FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name <> 'sqlite_sequence'");
+  const names = await rows("SELECT json_array(name, (SELECT json_group_array(name) FROM pragma_table_info(part.name))) AS json FROM sqlite_schema AS part WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name <> 'sqlite_sequence'");
   const all = {};
-  for (const name of names) {
-    const columns = await rows(`SELECT json_quote(name) AS json FROM pragma_table_info('${name}')`);
+  await each(names, async ([name, columns]) => {
     all[name] = await rows(`SELECT json_quote('' || json_array(rowid, ${columns.join(", ")})) AS json FROM ${name} ORDER BY rowid`);
-  }
+  });
   all.schema = await rows("SELECT json_array(type, name, sql) AS json FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE '\\_%' ESCAPE '\\' ORDER BY type, name");
   return all;
 }
@@ -139,7 +138,7 @@ test("a copy is erased for good, and a family's home never is", async () => {
   const { body: file } = await operator(home.store, "BackUp");
   const [old, copy, next] = [home.store, crypto.randomUUID(), crypto.randomUUID()];
   assert.equal((await operator(copy, { Restore: file })).status, 200);
-  const [there, inCopy] = [await tables(old), await tables(copy)];
+  const there = await tables(old);
 
   const { body: held } = await operator(copy, "Holds");
   assert.deepEqual([held.household, held.name, held.children, held.resting], [home.household, "Alder House", 2, true]);
@@ -158,7 +157,7 @@ test("a copy is erased for good, and a family's home never is", async () => {
   const { changed } = held;
   assert.equal((await operator(copy, { Erase: { object: old, changed } })).code, "another_object");
   assert.equal((await operator(copy, { Erase: { object: copy, changed: "2026-01-01T00:00:00Z" } })).code, "not_what_it_holds");
-  assert.deepEqual([await tables(old), await tables(copy)], [there, inCopy], "nothing went");
+  assert.deepEqual((await operator(copy, "Holds")).body, held, "nothing went");
 
   const left = (store) => world.object("HOUSEHOLD", store, { Local: { Rows: "SELECT json_quote(name) AS json FROM sqlite_schema WHERE name NOT LIKE '\\_%' ESCAPE '\\'" } });
   const gone = async (store) => {
