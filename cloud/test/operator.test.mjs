@@ -36,7 +36,7 @@ const through = (world, door) => async (path, { headers: { "cf-access-token": sh
 /** Runs `questions` as somebody who types and reads: `ask` types a line and gives what was said until the next. */
 async function session(questions, { way = through, ...more } = {}) {
   const [said, typed, removed, door] = [[], [], [], { ended: false }];
-  let world, wake, all;
+  let world, wake, all, open;
   const wait = () => new Promise((resolve) => { wake = resolve; });
   const ask = (line) => new Promise((resolve) => { typed.push({ line, resolve }); wake?.(); });
   async function* lines() {
@@ -51,7 +51,7 @@ async function session(questions, { way = through, ...more } = {}) {
     }
   }
   const deploy = async (vars) => {
-    assert.ok(vars.UNTIL <= Date.now() + 30 * 60_000, "open for longer than half an hour");
+    open = vars.UNTIL - Date.now();
     world = await start({ ...here, beside: [worker({ ...vars, ...settings })] });
     return { url, send: way(world, door) };
   };
@@ -64,6 +64,7 @@ async function session(questions, { way = through, ...more } = {}) {
   if (!error) await all;
   await world.close();
   assert.deepEqual(removed, [true, false], "before and after, always");
+  assert.ok(open <= 30 * 60_000, "open for longer than half an hour");
   return { said, error };
 }
 
