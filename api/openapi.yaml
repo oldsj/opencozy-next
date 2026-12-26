@@ -6919,7 +6919,7 @@ components:
           description: The phone gets pushes
           type: boolean
         current:
-          description: This is the phone making the request
+          description: This is the phone making the request, itself or in its app's web view
           type: boolean
     PhoneSignedIn:
       type: object

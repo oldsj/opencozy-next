@@ -2671,7 +2671,7 @@ export interface components {
             lastUsedAt: string | null;
             /** @description The phone gets pushes */
             pushRegistered: boolean;
-            /** @description This is the phone making the request */
+            /** @description This is the phone making the request, itself or in its app's web view */
             current: boolean;
         };
         PhoneSignedIn: {
