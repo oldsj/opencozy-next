@@ -5,6 +5,12 @@ A React web app and native apps, on a server in Rust for Cloudflare (`cloud/`, b
 for behavior until the switch. It keeps its own copy of the contract, so it doesn't follow `api/`.
 `CLAUDE.md` only imports this file; edit this one.
 
+Read the rules for every app first: @.template/agents.md. They come from a shared template. Where they differ from this
+file, this file wins:
+
+- **Children's data:** what is kept, for how long and what is encrypted is in `docs/cloudflare-plan.md`, "Children's data".
+- **Verify:** there is no verify skill. Use the change with `make dev` (`cloud/README.md`), as `.template/verify.md` says.
+
 ## Layout
 
 ```text
@@ -15,6 +21,7 @@ web/src/offline/        The wall and a child's page without internet: the saved 
                         and the wall's live updates (/api/live)
 web/design/             OpenCozy's design system (@app/design): tokens, components, previews (its README; why: DESIGN.md)
 ios/                    iOS app (XcodeGen, Swift): its own README; CI in .github/workflows/ios.yml
+.template/              Shared by every app made from the template. Never edit it here: its README
 android/                The wall display's WebView shell (Gradle, Java): its own README; CI in .github/workflows/android.yml
 cloud/                  The server, in Rust for Cloudflare: its own README, which says how to add an area.
                         `make cloud`; CI in .github/workflows/cloud.yml
