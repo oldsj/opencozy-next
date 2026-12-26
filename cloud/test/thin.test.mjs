@@ -155,3 +155,17 @@ test("time goes to the family's own days, once, whether the household thins ever
   assert.deepEqual(kept[nightly.store], kept[once.store]);
   assert.ok(kept[once.store][1].length > 0, "the newest are still whole");
 });
+
+test("a chore with a date that was paid stays done, however long ago", async () => {
+  const home = await world.family({ name: "Maple House", adults: [["Olive", "dated@example.test"]], children: ["Robin"] });
+  let parent = await home.as("adult");
+  const { id } = await parent.made("/chores", { childId: home.children[0], title: "Rake the leaves", points: 8, date: home.today() });
+  assert.equal((await parent.post(`/today/chores/${id}/complete`)).body.state, "complete");
+  for (const days of [31, 366]) {
+    await sleep(home, days);
+    parent = await home.as("adult");
+    assert.deepEqual((await parent.get("/today")).body.children[0].groups, []);
+    refused(await parent.post(`/today/chores/${id}/complete`), 404, "not_found");
+  }
+  assert.equal((await parent.get(`/children/${home.children[0]}/history`)).body.balance, 8);
+});

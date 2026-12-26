@@ -355,7 +355,9 @@ impl Family {
             }
             Action::Tick(task, step, days_ago, by) => {
                 let task = self.tasks[task].clone();
-                let day = add_days(sent.day, -days_ago);
+                let day = task
+                    .days
+                    .day_for(add_days(sent.day, -days_ago), now.today());
                 let key = occurrence_id(task.id, day);
                 let known = self.occurrences.get(&key).cloned();
                 let mut occurrence = known.unwrap_or_else(|| Occurrence::new(&task, day));
@@ -373,10 +375,11 @@ impl Family {
                 )?;
                 assert!(day >= now.first_day && day >= task.since);
                 assert!(match task.days {
-                    Days::Weekly(days) => days.has(day),
-                    Days::Once(date) => date == day,
+                    Days::Weekly(days) =>
+                        days.has(day)
+                            && (0..=LATE_DAYS).any(|late| day == add_days(now.today(), -late)),
+                    Days::Once(date) => date == day && day <= now.today(),
                 });
-                assert!((0..=LATE_DAYS).any(|late| day == add_days(now.today(), -late)));
                 assert_eq!(occurrence.child, task.child, "it would pay the wrong child");
                 assert_eq!(occurrence.points, task.points);
                 if occurrence.state != State::Open {

@@ -849,8 +849,8 @@ pub enum CreditSource {
     TimeRequest,
 }
 
-/// How a chore with a date is going. `missed` is an open one after its date. It stays missed, though a
-/// tick for that day still counts for two days (completeChore).
+/// How a chore with a date is going. `missed` is an open one after its date. It stays on the list and can
+/// still be done (completeChore).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DateState {
     #[serde(rename = "open")]
@@ -3591,6 +3591,13 @@ pub enum TodayGroupKind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct TodayItem {
+    /// The day it is for, when that is before today, such as the date of a chore that was missed
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub date: Option<Date>,
     pub id: Uuid,
     #[serde(
         default,

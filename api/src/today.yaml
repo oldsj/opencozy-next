@@ -2,6 +2,10 @@ today:
   get:
     operationId: getToday
     summary: Today for every child, as the wall display shows it
+    description: |
+      A chore with a date that nobody did on it is here on every later day, before that child's other chores
+      and with its `date`, until somebody does it or a parent removes it. It stays while it waits for a
+      parent, and for the rest of the day on which one approves it.
     tags: [today]
     x-actors: [adult, phone, display, device-web, assistant]
     x-scopes: [today:read]
@@ -28,6 +32,10 @@ completeChore:
       for a day to come, `too_late` for one longer ago, `before_first_day` for one before the family
       moved here, and `not_on_list` for a day the chore wasn't on, or when it isn't `childId`'s any
       more. Without `childId` it counts for the child who has it now.
+
+      A chore with a date can be done on its date or any day after it, however late, and counts once, for
+      its date. Every `day` from its date up to today means that, and so does leaving `day` out. A `day`
+      before its date is refused.
     tags: [today]
     x-actors: [adult, phone, display, device-web, assistant]
     x-scopes: [today:complete]
@@ -214,6 +222,10 @@ schemas:
         $ref: common.yaml#/schemas/Id
       title:
         type: string
+      date:
+        type: string
+        format: date
+        description: The day it is for, when that is before today, such as the date of a chore that was missed
       points:
         type: integer
       state:

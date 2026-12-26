@@ -173,7 +173,7 @@ export function move(dump, { taken, household, leave = false, now = Date.now() }
   const paid = ledger.filter((row) => row.occurrence_id !== null && row.kind === "award" && !back.has(row.id));
   if (new Set(paid.map(({ id }) => id)).symmetricDifference(new Set(of("chore_active_award").map((row) => row.ledger_id))).size > 0) stop("The old app's list of paid chores doesn't fit its points.");
   const dayOf = new Map(days.map((row) => [row.id, { task: row.task, day: row.local_day }]));
-  // There they stay on the wall until somebody does them. Here a chore is for its one day, and the first is tomorrow.
+  // They stay on the wall until somebody does them. Here nothing dated before the first day can be done, and that is tomorrow.
   const once = new Set(paid.map(({ on }) => `${dayOf.get(on).task} ${dayOf.get(on).day}`));
   const living = new Map(of("child").filter((row) => row.archived_at === null).map((row) => [row.id, row.name]));
   const undone = of("chore_definition").filter((row) => row.schedule_kind === "once" && row.archived_at === null && living.has(row.assigned_child_id)

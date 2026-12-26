@@ -80,7 +80,8 @@ pub enum Kind {
 
 /// How far ahead a chore's one date can be, in days.
 const AHEAD: i64 = 366;
-/// A chore with a date is off the lists this many days after it.
+/// A chore with a date is off the lists this many days after a parent approved it. An open one, or one that
+/// waits for a parent, never is.
 const KEPT: i64 = 14;
 
 /// One that isn't archived.
@@ -94,6 +95,8 @@ pub struct Task {
     days: u8,
     date: Option<Date>,
     since: Date,
+    /// When a chore with a date was approved for that date.
+    pub approved: Option<i64>,
     pub steps: Vec<Step>,
     version: i64,
 }
@@ -154,12 +157,18 @@ impl Task {
 
 /// One of them or all, oldest first.
 pub fn tasks(look: &Look, only: Option<Uuid>) -> Result<Vec<Task>, Fault> {
+    let oldest = day::add_days(look.now.today(), -KEPT);
     look.rows(
-        "SELECT json_object('id', id, 'kind', kind, 'child', child, 'title', title, 'points', points,
-            'days', days, 'date', date, 'since', since, 'steps', json(steps), 'version', version) AS json
-         FROM task WHERE archived IS NULL AND id = coalesce(?1->>'only', id)
-            AND (date IS NULL OR date >= ?1->>'oldest') ORDER BY created, rowid",
-        json!({"only": only, "oldest": day::add_days(look.now.today(), -KEPT)}),
+        // The parent's answer is thrown away after a while (`thin.rs`). By then the chore is long off the lists.
+        "SELECT json_object('id', task.id, 'kind', task.kind, 'child', task.child, 'title', task.title,
+            'points', task.points, 'days', task.days, 'date', task.date, 'since', task.since,
+            'approved', finish.decided, 'steps', json(task.steps), 'version', task.version) AS json
+         FROM task
+            LEFT JOIN occurrence AS done ON done.task = task.id AND done.day = task.date AND done.state = 'done'
+            LEFT JOIN finish ON finish.id = done.finish
+         WHERE task.archived IS NULL AND task.id = coalesce(?1->>'only', task.id)
+            AND (done.id IS NULL OR finish.decided >= ?1->>'oldest') ORDER BY task.created, task.rowid",
+        json!({"only": only, "oldest": day::start_of(oldest, &look.now.zone).0}),
     )
 }
 

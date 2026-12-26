@@ -58,15 +58,19 @@ pub fn portion(change: &Change) -> Result<(), Fault> {
 
     // What was done each day. Then only whether it was: the occurrence's state.
     old.gone("DELETE FROM finish WHERE rowid IN (SELECT rowid FROM finish WHERE decided < ?1->>'details' LIMIT ?1->>'limit')")?;
+    // A chore with a date can be done until somebody does it. So its one day stays for as long as the chore is
+    // there: without it the chore would be open again, and paid again.
     old.gone(
         "UPDATE occurrence SET ticked = '[]', reason = NULL WHERE rowid IN (SELECT rowid FROM occurrence
             WHERE day < ?1->>'details_day' AND state <> 'waiting' AND (ticked <> '[]' OR reason IS NOT NULL)
+                AND NOT EXISTS (SELECT 1 FROM task WHERE task.id = occurrence.task AND task.date = occurrence.day AND task.archived IS NULL)
             LIMIT ?1->>'limit')",
     )?;
     old.gone(
         "DELETE FROM occurrence WHERE rowid IN (SELECT rowid FROM occurrence
             WHERE day < ?1->>'rest_day' AND state <> 'waiting'
                 AND id NOT IN (SELECT occurrence FROM finish)
+                AND NOT EXISTS (SELECT 1 FROM task WHERE task.id = occurrence.task AND task.date = occurrence.day AND task.archived IS NULL)
             LIMIT ?1->>'limit')",
     )?;
 
