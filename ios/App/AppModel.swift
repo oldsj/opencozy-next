@@ -14,7 +14,8 @@ final class AppModel {
 
     // Screen state
     private(set) var authorizationStatus: AuthorizationStatus
-    /// Bumped on pair/unpair so views depending on `isPaired` update.
+    /// Bumped on pair, unpair and a change of servers: views depending on `isPaired` update, and an
+    /// answer that was asked for before no longer counts.
     private(set) var pairingRevision = 0
     /// This device as the server last described it (name, child, household).
     private(set) var device: DeviceInfo?
@@ -228,18 +229,15 @@ final class AppModel {
 
     private func syncOnce() async {
         guard phase == .ready, let api else { return }
-        let side = self.side
+        let pairing = pairingRevision
         do {
             // The server owns which child this device belongs to.
             let info = try await api.device()
-            // Changed sides meanwhile: this server's answers no longer count.
-            guard side == self.side else { return }
-            // The stored one also holds after a restart. Without one (just updated) nothing is known to be
-            // wrong, so time that runs isn't cut off: the answer below replaces it, and stores the child.
-            let previous = lock.store.childId ?? self.childId
+            // Unpaired, paired again or changed sides meanwhile: these answers no longer count.
+            guard pairing == pairingRevision else { return }
+            if let child = info.device.childId { belongs(to: child) }
             device = info
             guard let childId = info.device.childId else { throw SetupError.noChild }
-            if let previous, previous != childId { childChanged(to: childId) }
             // The lock first: nothing after it may keep it from hearing what the server says now.
             var ended = try await fetchScreenTime(api: api, childId: childId)
             var confirmed: Set<String> = []
@@ -249,17 +247,19 @@ final class AppModel {
                 // changed nothing and now names the next one.
                 ended = try await fetchScreenTime(api: api, childId: childId)
             }
+            guard pairing == pairingRevision else { return }
             try await uploadShieldEvents(api: api)
             let asked = try await sendQueuedTimeRequest(api: api, childId: childId)
             await registerPushTokenIfNeeded()
             // So the shield says that a parent was asked.
             if asked { try await fetchScreenTime(api: api, childId: childId) }
+            guard pairing == pairingRevision else { return }
             lastSync = Date()
             syncFailed = false
             accessProblem = nil
             errorMessage = nil
         } catch {
-            guard side == self.side else { return }
+            guard pairing == pairingRevision else { return }
             // Keep the last server-confirmed window (already enforced above): an
             // offline device finishes time it was granted but never gains more.
             syncFailed = true
@@ -332,6 +332,14 @@ final class AppModel {
         }
     }
 
+    /// The server said whose device this is. The stored child also holds after a restart. Without one
+    /// (just updated) nothing is known to be wrong, so time that runs isn't cut off: the next screen
+    /// time replaces it, and stores the child.
+    private func belongs(to childId: String) {
+        guard let previous = lock.store.childId ?? self.childId, previous != childId else { return }
+        childChanged(to: childId)
+    }
+
     /// The device was reassigned to another child. Nothing of the previous child's
     /// carries over: the device locks until the new child's screen time is applied. Before it asks for
     /// that, because then the server takes the previous child's time as over, and may give it back.
@@ -339,6 +347,7 @@ final class AppModel {
         unlockedUntil = nil
         lock.store.oneMoreMinute = nil
         lockOutcome = lock.update(unlockedUntil: nil)
+        OneMoreMinute.startOver(store: lock.store)
         // What the previous child did on the shield isn't the new child's to send.
         lock.store.pendingEvents = []
         lock.store.queuedTimeRequest = nil
@@ -353,9 +362,9 @@ final class AppModel {
     @discardableResult
     private func fetchScreenTime(api: any OpenCozyAPI, childId: String) async throws -> String? {
         screenTimeRequested += 1
-        let ticket = screenTimeRequested, side = self.side
+        let ticket = screenTimeRequested, pairing = pairingRevision
         let (screen, receivedAt) = try await api.screenTime(childId: childId)
-        guard ticket > screenTimeApplied, side == self.side else { return nil }
+        guard ticket > screenTimeApplied, pairing == pairingRevision else { return nil }
         screenTimeApplied = ticket
         return applyScreenTime(screen, receivedAt: receivedAt, childId: childId) ? screen.ending?.window : nil
     }
@@ -447,7 +456,7 @@ final class AppModel {
         guard let api, let origin = config.baseURL else {
             throw APIError.notConfigured
         }
-        let side = self.side
+        let pairing = pairingRevision
         do {
             let response = try await api.webSession()
             guard let url = DeviceWebSession.resolve(response.url, origin: origin) else {
@@ -455,7 +464,7 @@ final class AppModel {
             }
             return url
         } catch {
-            if side == self.side { handleRejection(error) }
+            if pairing == pairingRevision { handleRejection(error) }
             throw error
         }
     }
@@ -500,6 +509,8 @@ final class AppModel {
         pairingRevision += 1
         // What the server in use said still holds when the other one was paired beside it.
         if paired.side == side {
+            // At once: the next request may get lost.
+            if let child = paired.info.device.childId { belongs(to: child) }
             registeredPushToken = nil
             accessProblem = nil
             device = nil
@@ -518,6 +529,7 @@ final class AppModel {
         pairingRevision += 1
         device = nil
         lockOutcome = lock.lockNow()
+        OneMoreMinute.startOver(store: lock.store)
         unlockedUntil = nil
         if !isPreview { WebDataGate.shared.reset() }
     }

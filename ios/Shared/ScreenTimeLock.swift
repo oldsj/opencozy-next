@@ -103,6 +103,13 @@ public enum OneMoreMinute {
         store.serverWindowSeen = false
     }
 
+    /// Another child's device now, or nobody's: the windows before weren't theirs.
+    public static func startOver(store: SharedStore) {
+        store.serverWindowSeen = false
+        store.lockEpoch = 0
+        store.oneMoreMinuteEpoch = nil
+    }
+
     /// Marks it used for this lock and starts the minute.
     public static func start(store: SharedStore, clock: ClockReading) {
         store.oneMoreMinuteEpoch = store.lockEpoch
