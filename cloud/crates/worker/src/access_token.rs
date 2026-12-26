@@ -139,8 +139,11 @@ async fn key(id: &str, issuer: &str, now: i64) -> Result<Option<DecodingKey>, Fa
     // An unknown id may be a new key, but made-up ids must not make us ask again each time, nor when
     // Access doesn't answer.
     let too_soon = KNOWN.with_borrow(|known| {
-        let some = now - known.fetched < KEEP_KEYS_MS;
-        now - known.asked < if some { ASK_AT_MOST_EVERY_MS } else { ASK_AGAIN_MS }
+        let pause = match now - known.fetched < KEEP_KEYS_MS {
+            true => ASK_AT_MOST_EVERY_MS,
+            false => ASK_AGAIN_MS,
+        };
+        now - known.asked < pause
     });
     if found.is_some() || too_soon {
         return Ok(found);
