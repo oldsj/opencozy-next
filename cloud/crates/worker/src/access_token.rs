@@ -29,6 +29,8 @@ const SKEW_S: u32 = 5;
 const KEEP_KEYS_MS: i64 = 60 * 60 * 1000;
 const ASK_AT_MOST_EVERY_MS: i64 = 60 * 1000;
 const LONGEST_KEYS: usize = 100_000;
+/// How long somebody who signs in waits for Access's keys.
+const PATIENCE_MS: u32 = 5_000;
 
 /// A token that passed every check here. Whether it was used before is for the Directory to say.
 pub struct Checked {
@@ -70,12 +72,14 @@ type Key = (String, DecodingKey);
 
 struct Known {
     keys: Vec<Key>,
+    /// When Access gave them, and when it was last asked, which may have failed.
+    fetched: i64,
     asked: i64,
 }
 
 thread_local! {
     /// Access's public keys, kept while this copy of the Worker lives.
-    static KNOWN: RefCell<Known> = const { RefCell::new(Known { keys: Vec::new(), asked: 0 }) };
+    static KNOWN: RefCell<Known> = const { RefCell::new(Known { keys: Vec::new(), fetched: 0, asked: 0 }) };
 }
 
 /// `None` for anything but a token made for this app less than two minutes ago. The signature comes
@@ -122,22 +126,27 @@ pub async fn check(request: &Request, env: &Env) -> Result<Option<Checked>, Faul
 }
 
 async fn key(id: &str, issuer: &str, now: i64) -> Result<Option<DecodingKey>, Fault> {
+    // Access can take a key back, so an old one is as good as none, also when Access doesn't answer.
     let find = || {
         KNOWN.with_borrow(|known| {
             let (_, key) = known.keys.iter().find(|(kid, _)| kid == id)?;
-            Some(key.clone())
+            (now - known.fetched < KEEP_KEYS_MS).then(|| key.clone())
         })
     };
-    let age = now - KNOWN.with_borrow(|known| known.asked);
     let found = find();
     // An unknown id may be a new key, but made-up ids must not make us ask again each time, nor when
     // Access doesn't answer.
-    if age < ASK_AT_MOST_EVERY_MS || (found.is_some() && age < KEEP_KEYS_MS) {
+    let asked = KNOWN.with_borrow(|known| known.asked);
+    if found.is_some() || now - asked < ASK_AT_MOST_EVERY_MS {
         return Ok(found);
     }
     KNOWN.with_borrow_mut(|known| known.asked = now);
     let keys = fetch_keys(issuer).await?;
-    KNOWN.set(Known { keys, asked: now });
+    KNOWN.set(Known {
+        keys,
+        fetched: now,
+        asked: now,
+    });
     Ok(find())
 }
 
@@ -146,7 +155,8 @@ async fn fetch_keys(issuer: &str) -> Result<Vec<Key>, Fault> {
     init.with_method(Method::Get)
         .with_redirect(RequestRedirect::Manual);
     let asked = Request::new_with_init(&format!("{issuer}/cdn-cgi/access/certs"), &init)?;
-    let mut answer = Fetch::Request(asked).send().await?;
+    let limit = web_sys::AbortSignal::timeout_with_u32(PATIENCE_MS).into();
+    let mut answer = Fetch::Request(asked).send_with_signal(&limit).await?;
     let body = match answer.status_code() {
         200 => read(answer.stream()?, LONGEST_KEYS).await?,
         _ => None,
