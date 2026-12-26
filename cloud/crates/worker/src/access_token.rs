@@ -13,7 +13,10 @@ use crate::{
     settings,
 };
 use jsonwebtoken::{
-    Algorithm, DecodingKey, Validation, dangerous::insecure_decode, decode, jwk::Jwk,
+    Algorithm, DecodingKey, Validation,
+    dangerous::insecure_decode,
+    decode,
+    jwk::{AlgorithmParameters, Jwk},
 };
 use serde::Deserialize;
 use std::cell::RefCell;
@@ -150,8 +153,9 @@ async fn fetch_keys(issuer: &str) -> Result<Vec<Key>, Fault> {
     };
     let mut keys = Vec::new();
     for key in serde_json::from_slice::<Keys>(&body.unwrap_or_default())?.keys {
-        // One of a kind we don't know must not shut out everybody whose token has another.
+        // One of another kind must not shut out everybody whose token has ours, also not by having its ID.
         if let Ok(jwk) = serde_json::from_value::<Jwk>(key)
+            && matches!(jwk.algorithm, AlgorithmParameters::RSA(_))
             && let Ok(key) = DecodingKey::from_jwk(&jwk)
             && let Some(id) = jwk.common.key_id
         {
