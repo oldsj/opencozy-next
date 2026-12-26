@@ -198,7 +198,7 @@ test("a warning that is sent once waits for the end of a mute and for a parent's
   await register(phones[2], late);
   await register(phones[2], late);
   await apple.to(late);
-  await home.quiet();
+  await until(async () => (await home.rows("SELECT json_quote(key) AS json FROM job WHERE kind = 'send_push'")).length === 0);
   const titles = (token) => apple.sent.filter(({ to }) => to === token).map(({ payload }) => payload.aps.alert.title);
   assert.deepEqual(titles(late), ["A wall screen is on another network"]);
   assert.deepEqual(titles(quiet).sort(), [...stillTrue, "Your home is back in touch"].sort());
