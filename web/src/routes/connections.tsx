@@ -74,7 +74,8 @@ export function ConnectionsPage() {
   const reauth = useReauth();
 
   const [adding, setAdding] = useState(false);
-  const [kind, setKind] = useState<Kind>('service');
+  // Not offered: an assistant. The server doesn't answer one yet (/mcp says 501).
+  const kind = 'service' as Kind;
   const [name, setName] = useState('');
   const [scopes, setScopes] = useState<string[]>([]);
   // Which children a key may act for is always picked on purpose: none until chosen.
@@ -141,7 +142,7 @@ export function ConnectionsPage() {
     <>
       <PageHeader
         title="Connections"
-        description="Home servers, assistants and learning services. Each has its own key and sees only what you allow."
+        description="Home servers and learning services. Each has its own key and sees only what you allow."
         actions={<Button variant="primary" onClick={() => { reauth.first(() => { setAdding(true); }); }}>Add a service</Button>}
       />
       {list.length ? (
@@ -172,7 +173,7 @@ export function ConnectionsPage() {
           </List>
         </Section>
       ) : (
-        credentials.isSuccess && <EmptyState variant="surface" icon={Plug} title="Nothing connected yet" description="Add a home server, an assistant or a learning service." />
+        credentials.isSuccess && <EmptyState variant="surface" icon={Plug} title="Nothing connected yet" description="Add a home server or a learning service." />
       )}
 
       <Sheet
@@ -190,15 +191,6 @@ export function ConnectionsPage() {
         }
       >
         <form id="add-connection" onSubmit={submit} className="grid gap-5" aria-label="Add a connection">
-          <SegmentedControl
-            label="Kind"
-            value={kind}
-            onChange={(k) => { setKind(k); setScopes([]); }}
-            options={[
-              { value: 'service', label: kindLabels.service.label },
-              { value: 'assistant', label: kindLabels.assistant.label },
-            ]}
-          />
           <p className="m-0 text-muted-foreground">{kindLabels[kind].detail}</p>
           <Input label="Name" hint="So you recognize it later, such as Router." maxLength={80} value={name} onChange={(e) => { setName(e.target.value); }} required />
           <Section title="It can" description={kind === 'service' ? 'One thing for each key. Add another connection for the rest.' : undefined}>

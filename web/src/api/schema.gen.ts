@@ -815,7 +815,8 @@ export interface paths {
          * Mark a chore done; it waits for an adult's approval
          * @description `day` is the day it was done. Today and the two days before count. Otherwise it is 409: `not_yet`
          *     for a day to come, `too_late` for one longer ago, `before_first_day` for one before the family
-         *     moved here, and `not_on_list` for a day the chore wasn't on.
+         *     moved here, and `not_on_list` for a day the chore wasn't on, or when it isn't `childId`'s any
+         *     more. Without `childId` it counts for the child who has it now.
          */
         post: operations["completeChore"];
         delete?: never;
@@ -837,7 +838,8 @@ export interface paths {
          * Tick a step of a routine; the last one sends the routine for approval
          * @description `day` is the day it was done. Today and the two days before count. Otherwise it is 409: `not_yet`
          *     for a day to come, `too_late` for one longer ago, `before_first_day` for one before the family
-         *     moved here, and `not_on_list` for a day the routine wasn't on.
+         *     moved here, and `not_on_list` for a day the routine wasn't on, or when it isn't `childId`'s any
+         *     more. Without `childId` it counts for the child who has it now.
          */
         post: operations["checkRoutineStep"];
         delete?: never;
@@ -1896,7 +1898,10 @@ export interface paths {
         /** Award rules, the points a learning app's activities are worth */
         get: operations["listAwardRules"];
         put?: never;
-        /** Add an award rule */
+        /**
+         * Add an award rule
+         * @description 422 `limit_too_low` when `points` is more than `dailyLimit`: such a rule would never pay.
+         */
         post: operations["createAwardRule"];
         delete?: never;
         options?: never;
@@ -1916,7 +1921,7 @@ export interface paths {
         get?: never;
         /**
          * Change or archive an award rule
-         * @description Archiving is final: an archived rule awards nothing more and can't be changed; its past awards keep it. Add a new rule to start again.
+         * @description Archiving is final: an archived rule awards nothing more and can't be changed; its past awards keep it. Add a new rule to start again. 422 `limit_too_low` when `points` is more than `dailyLimit`: such a rule would never pay.
          */
         put: operations["updateAwardRule"];
         post?: never;
@@ -2440,6 +2445,8 @@ export interface components {
             rewards: {
                 title: string;
                 cost: number;
+                /** @description False while it waits for a parent's answer */
+                approved: boolean;
             }[];
             /** @description They asked for more iPad time and have no answer yet. Nothing was given for it */
             asksForTime: boolean;
@@ -3894,6 +3901,7 @@ export interface components {
                      * @description The household's date it was done on. Optional for now; today when left out.
                      */
                     day?: string;
+                    childId?: components["schemas"]["Id"];
                 };
             };
         };
@@ -8471,6 +8479,7 @@ export interface operations {
                 };
             };
             413: components["responses"]["TooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
             default: components["responses"]["Error"];
         };
     };

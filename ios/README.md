@@ -3,7 +3,7 @@
 A thin native shell around the OpenCozy web app, with two roles chosen on first run. Almost all UI ships from the server, so it changes without an app update. The app keeps native only what Apple requires to be native.
 
 - **A child's device.** The web app's kid pages (today's chores and routines, points, rewards and screen-time rewards) in a web view, signed in as this device's child only. Natively, the app keeps chosen apps locked until the child spends points on screen time, and they lock again when the time runs out. A PIN-protected **Parent** button opens on-device setup: pairing, the app picker and unpairing.
-- **A parent's device.** The whole web app (inbox, manage, everything) in a web view, signed in as the adult. Natively, push notifications with **Approve** and **Reject** (and the Ask-for-more-time answers) that work from the notification and from an Apple Watch, without unlocking the iPhone. Set Show Previews to When Unlocked to hide them on a locked iPhone. This role never touches Family Controls.
+- **A parent's device.** The whole web app (inbox, manage, everything) in a web view, signed in as the adult. Natively, push notifications. Those of the old server have **Approve** and **Reject** (and the Ask-for-more-time answers), which work from the notification and from an Apple Watch, without unlocking the iPhone. Those of the new server only say that something needs an OK, and a tap opens the app; buttons there are not built yet. Set Show Previews to When Unlocked to hide them on a locked iPhone. This role never touches Family Controls.
 
 The OpenCozy server is the source of truth for the unlock window, the device's child and the inbox. Screen time uses Apple's **Family Controls** (authorization and the app picker), **ManagedSettings** (shields) and **DeviceActivity** (re-locking on schedule).
 
@@ -19,7 +19,8 @@ The OpenCozy server is the source of truth for the unlock window, the device's c
 > The parent's device signs in through `/signin` in the system's sheet, swaps the code for an `ocp_`
 > phone session (`POST /api/phone/sessions`), signs its web view in with that
 > (`POST /api/phone/web-session`), and
-> registers its APNs token (`PUT /api/phone/session/push`). Notification actions approve, reject
+> registers its APNs token (`PUT /api/phone/session/push`). The app's notification actions, which so far
+> only the old server's notifications offer, approve, reject
 > (`/api/inbox/{id}/approve|reject`) and answer a request for more time
 > (`/api/inbox/{id}/answer`), with an `Idempotency-Key` of
 > `<phone session id>:<item id>:approve|reject|answer:<choice>`; a 409 is shown as Already
@@ -199,7 +200,7 @@ When the old server is retired, `OldServer.swift` and everything named `old` can
    On the **old server**, sign in on its web page. The app then gets this phone's session for notifications by itself (`POST /api/parent-sessions` with the web view's cookie, sent natively, so the token never enters the page). **Stop notifications** under the bell removes it, and so does an adult who revokes the phone. After that it stays off until **Turn on notifications** is tapped there.
 4. **Approve.**
    - In the app, the inbox is the web app's.
-   - From a notification, **Approve** and **Reject** run in the background without unlocking, including from an Apple Watch. If one doesn't go through, a follow-up notification says why.
+   - From a notification of the old server, **Approve** and **Reject** run in the background without unlocking, including from an Apple Watch. If one doesn't go through, a follow-up notification says why.
    - Both parents share one inbox, and the first decision wins. A stale action is answered with an **Already handled** notification.
    - When an item is settled elsewhere, the server sends a background push. The app removes that item's notification from the lock screen and updates the badge, so a stale Approve or Reject can't be tapped later. Apple throttles background pushes, so this is best effort.
    - The old server is LAN-only. Away from home without the VPN, the app says **Can't reach OpenCozy. Are you home or on the VPN?** with **Try again**.
@@ -213,7 +214,7 @@ When the old server is retired, `OldServer.swift` and everything named `old` can
 - **Web data never crosses roles.** The server prefers an adult cookie over the kid device's, so a parent sign-in left in the store would make the kid web view act as the adult. The app wipes every cookie and all storage (`removeData(ofTypes: allWebsiteDataTypes())`):
   - at once, when the role changes, on unpair, when the server refuses the device (its own 401/403), and when a parent phone signs out or forgets its servers;
   - before any web view loads for a different owner than last time (kid device ID and server, or parent and server). A stamp in `UserDefaults` makes this hold across crashes and relaunches. On a kid device this runs before the first exchange of each pairing.
-- **Parent home:** a parent phone opens `/manage/inbox`. Signed out, the app asks to sign in (on the old server, that page does).
+- **Parent home:** a parent phone opens `/inbox` (on the old server `/manage/inbox`). Signed out, the app asks to sign in (on the old server, that page does).
 - **Web Inspector** is off in every build unless `SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) OPENCOZY_WEB_INSPECTOR` is in `Config/Local.xcconfig`. Household installs are Xcode Debug builds, so `DEBUG` alone doesn't enable it.
 - **Offline:** a page that can't load shows **Can't reach OpenCozy. Are you home or on the VPN?** with **Try again**. Pull to refresh reloads.
 - **User agent:** the app appends `OpenCozy-iOS`, so the web app can tell it's in the app.
@@ -233,7 +234,7 @@ When the old server is retired, `OldServer.swift` and everything named `old` can
 - Before signing, any query-string character outside RFC 3986's unreserved set is percent-encoded, and that exact URL is sent. The server signs over WHATWG `url.search`, which would otherwise encode some characters (such as `'`) that Foundation leaves raw.
 - The server accepts timestamps within 60 seconds of its own time. The app tracks the offset from `serverTime` on every sync. After OpenCozy's own 401, it also checks the response's `Date` header; if that's more than 30 seconds off, it corrects the offset and retries once.
 - Every request also sends `X-OpenCozy-Client: OpenCozy-iOS/<version>`, so the server can refuse (426) an app too old for it.
-- Every sync starts with `GET /api/device`, and the app renders for whichever child the server reports. Pairing sends `platform` (`ipad` or `iphone`) and `name`.
+- Every sync starts with `GET /api/device`, and the app renders for whichever child the server reports. The App Group keeps whose the stored window is. If the server names another child, also after a restart, the device locks and drops what the shield queued before it asks for the new child's time. Pairing sends `platform` (`ipad` or `iphone`) and `name`.
 
 ### Screen time (child's device)
 

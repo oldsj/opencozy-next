@@ -167,6 +167,7 @@ had there, and all of it is kept or nothing (`household/import.rs`).
 2. In the app from before, parents answer what waits for them, and give each one-time chore that isn't done yet a date
    after this day. Stop it when no time runs. Then make a backup of it, and [the files](#the-backup-from-before) from
    that, and go on the same day. Never start it again while this one says "started".
+   Compare the new `family.json` with the one from step 1. If they differ, stop: the family here was made from the first.
 3. `<object> "BackUp"`. This one is the way to a second try: it has the family without the data.
 4. `<object> try-import @/somewhere/private/move.jsonl` says how it would go, and keeps nothing. Then the same with `import`.
 5. `<object> {"Started": true}`.

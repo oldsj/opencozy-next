@@ -179,12 +179,15 @@ schemas:
           is off the points already
         items:
           type: object
-          required: [title, cost]
+          required: [title, cost, approved]
           properties:
             title:
               type: string
             cost:
               type: integer
+            approved:
+              type: boolean
+              description: False while it waits for a parent's answer
       asksForTime:
         type: boolean
         description: They asked for more iPad time and have no answer yet. Nothing was given for it
