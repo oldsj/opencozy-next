@@ -148,8 +148,8 @@ cloud/
 3. Every other call needs that session or a device's own key. A wrong route or a missing Access rule means nobody can sign
    in, never that anyone can.
 
-- **It replaces our passkeys, passwords, single sign-on code and recovery codes.** We still write the token check, the
-  session, and the hand-over to the iPhone app.
+- **It replaces our passkeys, passwords, single sign-on code and recovery codes.** A library,
+  `jsonwebtoken`, checks the token. We still write the session and the hand-over to the iPhone app.
 - **Two lists must agree:** exact addresses in Access (never "any Google account") and the adults in OpenCozy. Removing an adult in OpenCozy ends their sessions at once; removing them only in Access doesn't.
 - **Sensitive changes** (pairing a device, making a key) go through `/signin` again.
 - **Lost Google account:** the other adult still gets in and changes the address in OpenCozy; the operator changes it in Access.
