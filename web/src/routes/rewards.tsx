@@ -10,7 +10,8 @@ import { RouterButtonLink } from '../link';
 import { EditError } from './edit-error';
 
 type Reward = components['schemas']['Reward'];
-type RewardBody = { title: string; cost: number; kind: 'item' | 'screen_time'; minutes?: number; available: boolean };
+type Target = components['schemas']['Target'];
+type RewardBody = { title: string; cost: number; kind: 'item' | 'screen_time'; minutes?: number; target?: Target; available: boolean };
 
 // Manage: what the children can spend points on. Removing one keeps its history.
 export function RewardsPage() {
@@ -27,6 +28,7 @@ export function RewardsPage() {
   const [cost, setCost] = useState('5');
   const [kind, setKind] = useState<'item' | 'screen_time'>('item');
   const [minutes, setMinutes] = useState('20');
+  const [target, setTarget] = useState<Target>('ipad');
   const [removing, setRemoving] = useState<{ id: string; title: string } | null>(null);
   const attempts = useAttempts();
 
@@ -45,7 +47,7 @@ export function RewardsPage() {
 
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
-    const body = { title, cost: Number(cost), kind, ...(kind === 'screen_time' ? { minutes: Number(minutes) } : {}) };
+    const body = { title, cost: Number(cost), kind, ...(kind === 'screen_time' ? { minutes: Number(minutes), target } : {}) };
     const attempt = JSON.stringify(body);
     create.mutate({ params: attempts.params(attempt), body }, { onSettled: attempts.settleIfAnswered(attempt), onSuccess: () => { setTitle(''); setAdding(false); } });
   };
@@ -86,7 +88,10 @@ export function RewardsPage() {
             </select>
           </Field>
           {kind === 'screen_time' && (
-            <Input label="Minutes" type="number" inputMode="numeric" min={1} max={1440} value={minutes} onChange={(e) => { setMinutes(e.target.value); }} required />
+            <>
+              <ScreenField id="reward-screen" value={target} onChange={setTarget} />
+              <Input label="Minutes" type="number" inputMode="numeric" min={1} max={1440} value={minutes} onChange={(e) => { setMinutes(e.target.value); }} required />
+            </>
           )}
         </form>
       </Sheet>
@@ -156,16 +161,28 @@ export function RewardsPage() {
   );
 }
 
+function ScreenField({ id, value, onChange }: { id: string; value: Target; onChange: (target: Target) => void }) {
+  return (
+    <Field label="Screen" htmlFor={id}>
+      <select id={id} value={value} onChange={(e) => { onChange(e.target.value === 'tv' ? 'tv' : 'ipad'); }}>
+        <option value="ipad">iPad</option>
+        <option value="tv">TV</option>
+      </select>
+    </Field>
+  );
+}
+
 /** The edit form, started from one version of the reward (keyed by it, so a newer one starts again). */
 function RewardForm({ reward, children, onSave }: { reward: Reward; children: ReactNode; onSave: (body: RewardBody) => void }) {
   const [title, setTitle] = useState(reward.title);
   const [cost, setCost] = useState(String(reward.cost));
   const [kind, setKind] = useState(reward.kind);
   const [minutes, setMinutes] = useState(String(reward.minutes ?? 20));
+  const [target, setTarget] = useState<Target>(reward.target ?? 'ipad');
   const [available, setAvailable] = useState(reward.available ? 'shown' : 'hidden');
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
-    onSave({ title, cost: Number(cost), kind, ...(kind === 'screen_time' ? { minutes: Number(minutes) } : {}), available: available === 'shown' });
+    onSave({ title, cost: Number(cost), kind, ...(kind === 'screen_time' ? { minutes: Number(minutes), target } : {}), available: available === 'shown' });
   };
   return (
     <form id="reward-edit" onSubmit={submit} className="grid gap-5">
@@ -179,7 +196,10 @@ function RewardForm({ reward, children, onSave }: { reward: Reward; children: Re
         </select>
       </Field>
       {kind === 'screen_time' && (
-        <Input label="Minutes" type="number" inputMode="numeric" min={1} max={1440} value={minutes} onChange={(e) => { setMinutes(e.target.value); }} required />
+        <>
+          <ScreenField id="reward-edit-screen" value={target} onChange={setTarget} />
+          <Input label="Minutes" type="number" inputMode="numeric" min={1} max={1440} value={minutes} onChange={(e) => { setMinutes(e.target.value); }} required />
+        </>
       )}
       <SegmentedControl
         label="Children can choose it"

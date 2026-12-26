@@ -2857,10 +2857,28 @@ pub enum RecordScreenTimeEventsBodyEventsItemKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct RedeemRewardBody {
+    /// The cost that the page showed. If the reward costs something else now, nothing is spent
+    #[serde(
+        rename = "expectedCost",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub expected_cost: Option<i64>,
     #[serde(rename = "rewardId")]
     pub reward_id: Uuid,
+}
+
+limited!(RedeemRewardBody);
+impl Limits for RedeemRewardBody {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.expected_cost {
+            whole("expectedCost", one, 1, 100000)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2933,7 +2951,7 @@ pub struct RedemptionRow {
     pub target: Option<Target>,
     /// A year after it is over only general words
     pub title: String,
-    /// iPad time used so far, rounded up
+    /// Screen time used so far, rounded up. On a TV that is running, up to now
     #[serde(
         rename = "usedMinutes",
         default,
