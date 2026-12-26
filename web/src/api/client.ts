@@ -87,6 +87,12 @@ export function idempotencyKey(): { header: { 'Idempotency-Key': string } } {
  */
 const attemptTTL = 60 * 60_000; // a pending key older than this is a new change
 
+interface Attempt {
+  key: string;
+  /** What was first sent with the key, if `request` made it. */
+  body?: unknown;
+}
+
 // Keys kept in sessionStorage (when `store` is given) outlive a reload or a closed sheet: a tap
 // whose answer was lost, then a reload, still sends the same key, so the server replays the
 // outcome instead of doing it twice. Storage can be missing or throw (private mode, a full
@@ -94,23 +100,23 @@ const attemptTTL = 60 * 60_000; // a pending key older than this is a new change
 function stored(store: string | undefined) {
   const name = (attempt: string) => `opencozy:attempt:${store ?? ''}:${attempt}`;
   return {
-    get(attempt: string): string | undefined {
+    get(attempt: string): Attempt | undefined {
       if (!store) return undefined;
       try {
         const raw = sessionStorage.getItem(name(attempt));
         if (!raw) return undefined;
-        const { key, at } = JSON.parse(raw) as { key?: unknown; at?: unknown };
-        if (typeof key === 'string' && typeof at === 'number' && Date.now() - at < attemptTTL) return key;
+        const { key, at, body } = JSON.parse(raw) as { key?: unknown; at?: unknown; body?: unknown };
+        if (typeof key === 'string' && typeof at === 'number' && Date.now() - at < attemptTTL) return { key, body };
         sessionStorage.removeItem(name(attempt));
       } catch {
         // unreadable: memory only
       }
       return undefined;
     },
-    set(attempt: string, key: string) {
+    set(attempt: string, { key, body }: Attempt) {
       if (!store) return;
       try {
-        sessionStorage.setItem(name(attempt), JSON.stringify({ key, at: Date.now() }));
+        sessionStorage.setItem(name(attempt), JSON.stringify({ key, at: Date.now(), body }));
       } catch {
         // full or blocked: memory only
       }
@@ -127,22 +133,33 @@ function stored(store: string | undefined) {
 }
 
 export function useAttempts(store?: string) {
-  const keys = useRef(new Map<string, string>());
+  const keys = useRef(new Map<string, Attempt>());
   return useMemo(() => {
     const saved = stored(store);
     const forget = (attempt: string) => {
       keys.current.delete(attempt);
       saved.delete(attempt);
     };
+    const begin = (attempt: string, body?: unknown): Attempt => {
+      let begun = keys.current.get(attempt) ?? saved.get(attempt);
+      if (!begun) {
+        begun = { key: crypto.randomUUID(), body };
+        saved.set(attempt, begun);
+      }
+      keys.current.set(attempt, begun);
+      return begun;
+    };
     return {
       params(attempt: string): { header: { 'Idempotency-Key': string } } {
-        let key = keys.current.get(attempt) ?? saved.get(attempt);
-        if (!key) {
-          key = crypto.randomUUID();
-          saved.set(attempt, key);
-        }
-        keys.current.set(attempt, key);
-        return { header: { 'Idempotency-Key': key } };
+        return { header: { 'Idempotency-Key': begin(attempt).key } };
+      },
+      /**
+       * The key, and the body to send with it: until the attempt is settled, the one that was sent first. The
+       * server takes a key only with the same body, so what the page shows by now (a price) can't go in its place.
+       */
+      request<Body>(attempt: string, body: Body): { header: { 'Idempotency-Key': string }; body: Body } {
+        const begun = begin(attempt, body);
+        return { header: { 'Idempotency-Key': begun.key }, body: (begun.body ?? body) as Body };
       },
       /** The answer came (or the user gave up): a later try is a new change. */
       settle: forget,

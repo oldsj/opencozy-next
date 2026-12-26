@@ -158,7 +158,12 @@ redemptions:
             properties:
               rewardId:
                 $ref: common.yaml#/schemas/Id
-          example: { rewardId: 0190f0e0-0000-7000-8000-000000000002 }
+              expectedCost:
+                type: integer
+                minimum: 1
+                maximum: 100000
+                description: The cost that the page showed. If the reward costs something else now, nothing is spent
+          example: { rewardId: 0190f0e0-0000-7000-8000-000000000002, expectedCost: 10 }
     responses:
       '201':
         description: Spent
@@ -175,7 +180,11 @@ redemptions:
       '404':
         $ref: common.yaml#/responses/NotFound
       '409':
-        $ref: common.yaml#/responses/Conflict
+        description: '`price_changed`: it no longer costs `expectedCost`, so fetch the rewards again; `reward_unavailable`; `not_enough_points`'
+        content:
+          application/json:
+            schema:
+              $ref: common.yaml#/schemas/Error
       '413':
         $ref: common.yaml#/responses/TooLarge
       '422':
@@ -461,7 +470,7 @@ schemas:
         description: For screen time, which screen
       usedMinutes:
         type: integer
-        description: iPad time used so far, rounded up
+        description: Screen time used so far, rounded up. On a TV that is running, up to now
       refundedPoints:
         type: integer
         description: Points given back (a rejection or a cancellation)

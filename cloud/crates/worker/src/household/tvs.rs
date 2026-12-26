@@ -40,6 +40,7 @@ use rules::{
 };
 use serde::Deserialize;
 use serde_json::json;
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 const MOST_TVS: usize = 50;
@@ -438,6 +439,18 @@ pub fn bank_changed<T>(
     state.tvs.settle(change.now);
     state.save_with(change, TvPromptSource::Adult, by)?;
     Ok(done)
+}
+
+/// The seconds used of each credit that has time left, with what is running now, which isn't stored yet.
+pub fn used_now(look: &Look) -> Result<BTreeMap<Uuid, i64>, Fault> {
+    let mut state = State::load(look, None)?;
+    let children: Vec<Uuid> = state.tvs.viewers.iter().map(|one| one.child).collect();
+    let mut used = BTreeMap::new();
+    for child in children {
+        let bank = state.tvs.bank(child, look.now)?;
+        used.extend(bank.credits.iter().map(|credit| (credit.id, credit.used)));
+    }
+    Ok(used)
 }
 
 /// Ends what a child is watching. Before they are archived: after it they have no bank to charge.

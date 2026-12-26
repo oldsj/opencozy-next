@@ -168,6 +168,11 @@ test("time given or taken back while a TV runs counts what was watched first", a
   assert.equal(taken.body.forfeitedSeconds, 1800);
   about(taken.body.tv.watching.secondsRemaining, HOUR - 900);
   await pass(930);
+  const stored = () => home.rows("SELECT json_object('id', id, 'used', used) AS json FROM credit ORDER BY id");
+  const before = await stored();
+  const shown = (await parent.get("/redemptions")).body.redemptions.find(({ id }) => id === credit);
+  assert.equal(shown.usedMinutes, 31, "what runs now counts, before anything stores it");
+  assert.deepEqual(await stored(), before);
   const half = await cancel(credit);
   assert.deepEqual([half.refundedPoints, half.usedMinutes], [2, 31], "a little more than half was watched");
   assert.deepEqual(await at.online(), {}, "nothing is left to watch with");
