@@ -47,6 +47,10 @@ tools/go.mod            Pinned Go tools (oapi-codegen, sqlc, golangci-lint, govu
   internal hostnames or addresses, or screenshots of a real installation. Fixtures and examples
   use fictional data and `example.test`. CI runs on GitHub-hosted runners only; never add
   self-hosted runners.
+- **Private words are checked before every push** by a git hook (`make hooks`), from a list outside the
+  repository: `~/.config/opencozy-next/private-words.txt`. Pass a pull request's or issue's text through
+  `node web/scripts/private-check.mjs text <file>` before you post it. Never skip the hook, and never
+  print or commit the list.
 
 - **The server's own rules** are in `cloud/README.md`. Read it before you change anything in `cloud/`.
 - **Contract first.** Change `api/src/*.yaml`, then `make gen`. Never edit `api/openapi.yaml`,

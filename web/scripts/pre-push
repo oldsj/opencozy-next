@@ -1,0 +1,5 @@
+#!/bin/sh
+# Installed by `make hooks`. A branch without the check can't be pushed: rebase it on main.
+check=$(git rev-parse --show-toplevel)/web/scripts/private-check.mjs
+[ -f "$check" ] || { echo "Push refused: this branch has no web/scripts/private-check.mjs." >&2; exit 1; }
+exec node "$check" push
