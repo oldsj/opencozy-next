@@ -35,8 +35,15 @@ pub fn address_key(env: &Env) -> Option<String> {
 /// The key behind everything sealed (`seal.rs`): 32 random bytes in base64. Without it, or with
 /// anything else in its place, nothing is sealed and nothing opens.
 pub fn seal_key(env: &Env) -> Option<[u8; 32]> {
-    let text = env.secret("SEAL_KEY").ok()?.to_string();
-    Base64::decode_vec(text.trim()).ok()?.try_into().ok()
+    key(env, "SEAL_KEY")
+}
+
+/// The key that signs every call to our objects (`objects.rs`): 32 random bytes in base64. Without it, or with
+/// anything else in its place, nothing is asked and nothing answered.
+///
+/// It is one of its own because the operator's program needs it too, and that one opens nothing that is sealed.
+pub fn object_key(env: &Env) -> Option<[u8; 32]> {
+    key(env, "OBJECT_KEY")
 }
 
 /// What Apple gave for sending notifications to the app. Its key is a secret.
@@ -76,6 +83,11 @@ impl Google {
             back: format!("https://{}/api/calendar/google/callback", host(env)?),
         })
     }
+}
+
+fn key(env: &Env, name: &str) -> Option<[u8; 32]> {
+    let text = env.secret(name).ok()?.to_string();
+    Base64::decode_vec(text.trim()).ok()?.try_into().ok()
 }
 
 fn text(env: &Env, name: &str) -> Option<String> {

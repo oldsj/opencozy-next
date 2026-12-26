@@ -44,7 +44,9 @@
   // The only host this Worker answers for, and Cloudflare Access: the team's name and the tag of the
   // application in front of /signin. While they are empty nobody gets in. The secret ADDRESS_KEY is the
   // key under which the directory knows parents' addresses: 32 random bytes. The secret SEAL_KEY encrypts
-  // what opens other doors, and backups: 32 random bytes in base64. Whoever loses it loses both.
+  // what opens other doors, and backups: 32 random bytes in base64. Whoever loses it loses both. The secret
+  // OBJECT_KEY signs every call to the objects above: 32 random bytes in base64. Without it nothing works, and
+  // whoever loses it sets a new one. README.md, "The secrets", says how.
   // Notifications need Apple's key, the secret APNS_KEY (the text of the .p8 file), its ID, the team's ID and
   // the app's bundle ID. Without all four none is sent. Google calendars need a client of ours at Google: its
   // ID and the secret GOOGLE_CLIENT_SECRET. README.md says how to make one.

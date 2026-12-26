@@ -174,15 +174,19 @@ pub struct Leads {
 
 #[durable_object]
 pub struct Directory {
+    state: State,
+    env: Env,
     store: Store,
     #[cfg(feature = "local")]
     quiet: std::cell::Cell<bool>,
 }
 
 impl DurableObject for Directory {
-    fn new(state: State, _: Env) -> Self {
+    fn new(state: State, env: Env) -> Self {
         let store = Store::open(&state, AREAS);
         Self {
+            state,
+            env,
             store,
             #[cfg(feature = "local")]
             quiet: std::cell::Cell::default(),
@@ -190,7 +194,7 @@ impl DurableObject for Directory {
     }
 
     async fn fetch(&self, mut request: Request) -> WorkerResult<Response> {
-        let call = objects::asked(&mut request).await;
+        let call = objects::asked(objects::DIRECTORY, &self.state, &self.env, &mut request).await;
         objects::answer(call.and_then(|call| self.answer(call)))
     }
 }

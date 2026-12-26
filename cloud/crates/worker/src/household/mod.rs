@@ -233,7 +233,8 @@ impl DurableObject for Household {
     }
 
     async fn fetch(&self, mut request: Request) -> WorkerResult<Response> {
-        let call = match objects::asked(&mut request).await {
+        let call = objects::asked(objects::HOUSEHOLD, &self.state, &self.env, &mut request).await;
+        let call = match call {
             Ok(call) => call,
             Err(fault) => return objects::answer::<()>(Err(fault)),
         };

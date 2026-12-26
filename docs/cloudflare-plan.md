@@ -111,6 +111,8 @@ the house (asks only) ─────────>   │
 - **Static files** are served straight from Cloudflare. Only `/api` and `/.well-known` reach Rust.
 - **The household's object decides,** never the Worker alone. The household comes from the credential, never from
   the request.
+- **The objects answer only the app.** Every call to the Directory or a household is signed with a secret of the
+  installation, for that one object and for a minute. Without a right signature an object does nothing.
 - **One call at a time per household** replaces the locks, leases and savepoints of the Go server. The
   `Idempotency-Key`, the recorded answers and "never below zero" stay.
 - **One alarm with a job table:** end of TV and iPad time, day change, notifications, backup, cleanup. No

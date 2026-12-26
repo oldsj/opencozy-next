@@ -34,6 +34,9 @@ the server, stop it and start it again, which also makes the families anew.
    `Idempotency-Key` used before. Then your handler runs, in one transaction with the recorded answer.
 4. After the change is stored: live messages, the alarm for the next job, new and closed doors for the Directory.
 
+The app's objects answer only calls signed by the app, each for one object and good for a minute. Every call goes through
+`objects.rs`, which signs it and, at the other end, checks it. Tests ask an object with `world.object`, which signs like the app.
+
 ## Add an area
 
 An area is a file in `src/household/`. `chores.rs` (what parents set up) and `today.rs` (what happens with it) are the
@@ -96,6 +99,22 @@ delete what they have saved), and a command sent again later, also with a child'
   read again, such as a calendar link, is stored as `change.seal("calendar")?.close_text(&row_id, &link)?` gives it.
 - Put anything behind the feature `local` that a real household could need, or reach it from a request.
 
+## The secrets
+
+Each is set with `npx wrangler secret put <name>` in `cloud/`. Cloudflare never shows one again, so keep a copy of the first
+three elsewhere.
+
+| Secret | What it is | Without it, or when it is lost |
+| --- | --- | --- |
+| `ADDRESS_KEY` | The key under which the Directory knows parents' addresses: 32 random bytes | Nobody can sign in. With a new one, every parent's door has to be found again |
+| `SEAL_KEY` | Encrypts calendar links, push addresses and backups: 32 random bytes in base64 | All of that is lost for good, the backups too |
+| `OBJECT_KEY` | Signs every call to the app's objects: 32 random bytes in base64 | Nothing works, but nothing is lost: set a new one. [The operator](#the-operator) needs it too |
+| `APNS_KEY` | Apple's key for notifications, the text of the .p8 file | No notifications |
+| `GOOGLE_CLIENT_SECRET` | [Our client at Google](#google-calendars) | No Google calendars |
+
+`openssl rand -base64 32` makes an `OBJECT_KEY` or a `SEAL_KEY`. A new `OBJECT_KEY` takes a moment to arrive everywhere, and
+until then some requests fail.
+
 ## What Access has to be set to
 
 Signing in relies on these settings in Cloudflare Access, and the Worker can't see whether they are right:
@@ -130,7 +149,9 @@ and deletes it at the end, also after an error or Ctrl-C. It answers only to a k
 keeps in its memory, and refuses everybody 30 minutes after it was deployed. If one is left from an earlier time, the
 next run deletes it first.
 
-It needs `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`: a token for this one account that may make and delete Workers, and
+It needs three settings in its environment. `OBJECT_KEY` is the same as [the app's](#the-secrets), because the objects answer
+only what is signed with it. The second Worker gets it as a secret, and it goes with that Worker at the end. The others are
+`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`: a token for this one account that may make and delete Workers, and
 read R2. [Only an admin of all Workers](https://developers.cloudflare.com/workers/authorization/) may do that, so this token reaches
 the account's other apps too. Make it for the day, let it end by itself, and run this only on the computer that releases the app.
 The account also needs a workers.dev subdomain.

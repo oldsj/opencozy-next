@@ -1,25 +1,46 @@
 //! Asking our own objects, the Directory and the households.
-use crate::{answer::Answer, directory, fault::Fault, front, household, runtime::read};
-use base64ct::{Base64UrlUnpadded, Encoding};
+//!
+//! An object answers only a call that is signed with the secret `OBJECT_KEY`. The signature is about the kind
+//! of object, its ID, the time and the call's exact bytes, so it is good for that call to that object, for a
+//! minute. `cloud/operator/signed.js` makes the same one for the operator and the tests.
+use crate::{
+    answer::Answer,
+    directory,
+    fault::{Fault, must},
+    front, household,
+    runtime::{now_ms, read},
+    settings,
+};
+use base64ct::{Base64, Base64UrlUnpadded, Encoding};
 use futures_util::future::{Either, select};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::{Serialize, de::DeserializeOwned};
+use sha2::Sha256;
 use std::{panic::Location, pin::pin, time::Duration};
 use worker::{
     Delay, Env, Headers, Method, ObjectNamespace, Request, RequestInit, Response, ResponseBuilder,
-    Stub,
+    State, Stub,
 };
+
+/// The two kinds of objects, by the names of their bindings.
+pub const DIRECTORY: &str = "DIRECTORY";
+pub const HOUSEHOLD: &str = "HOUSEHOLD";
 
 /// The most one of these calls may carry: a body of the contract's largest size, as text in JSON.
 const LARGEST: usize = 8 << 20;
 /// Has the call when somebody opens a WebSocket: such a request has no body.
 const CALL: &str = "X-Call";
+/// When a call was signed, in milliseconds since 1970, and the signature, with a dot between them.
+const SIGNED: &str = "X-Signed";
+/// How far that may be from the object's own time, either way.
+const WINDOW_MS: u64 = 60_000;
 /// What a household's object answers when another one has the family now.
 const GONE: u16 = 410;
 /// How long a household waits for another object where its jobs must go on.
 const PATIENCE: Duration = Duration::from_secs(10);
 
 pub async fn directory<T: DeserializeOwned>(env: &Env, call: &directory::Call) -> Result<T, Fault> {
-    ask(named(env, "DIRECTORY", "directory")?, call).await
+    ask(env, DIRECTORY, "directory", call).await
 }
 
 /// Without an answer in time it is an error. A household that waited on would neither do its jobs nor tell anybody
@@ -37,7 +58,7 @@ pub async fn household<T: DeserializeOwned>(
     store: &str,
     call: &household::Call,
 ) -> Result<T, Fault> {
-    ask(named(env, "HOUSEHOLD", store)?, call).await
+    ask(env, HOUSEHOLD, store, call).await
 }
 
 /// A WebSocket from a household, or its reason for not opening one.
@@ -46,12 +67,18 @@ pub async fn listen(
     store: &str,
     call: &household::Call,
 ) -> Result<Result<Response, Answer>, Fault> {
-    let call = Base64UrlUnpadded::encode_string(&serde_json::to_vec(call)?);
-    let headers = Headers::from_iter([("Upgrade", "websocket"), (CALL, call.as_str())]);
+    let (object, id) = named(env, HOUSEHOLD, store)?;
+    let call = serde_json::to_vec(call)?;
+    let signed = sign(env, HOUSEHOLD, &id, &call)?;
+    let call = Base64UrlUnpadded::encode_string(&call);
+    let headers = Headers::from_iter([
+        ("Upgrade", "websocket"),
+        (CALL, call.as_str()),
+        (SIGNED, signed.as_str()),
+    ]);
     let mut asked = RequestInit::new();
     asked.with_headers(headers);
     let asked = Request::new_with_init("https://object/", &asked)?;
-    let object = named(env, "HOUSEHOLD", store)?;
     let mut answer = object.fetch_with_request(asked).await?;
     match answer.status_code() {
         101 => Ok(Ok(answer)),
@@ -61,17 +88,28 @@ pub async fn listen(
     }
 }
 
+/// The object with this name, and its ID.
 #[expect(clippy::disallowed_methods, reason = "for those above only")]
-fn named(env: &Env, binding: &str, name: &str) -> Result<Stub, Fault> {
-    let objects: ObjectNamespace = env.durable_object(binding)?;
-    Ok(objects.get_by_name(name)?)
+fn named(env: &Env, kind: &str, name: &str) -> Result<(Stub, String), Fault> {
+    let objects: ObjectNamespace = env.durable_object(kind)?;
+    let id = objects.id_from_name(name)?;
+    Ok((id.get_stub()?, id.to_string()))
 }
 
-async fn ask<T: DeserializeOwned>(object: Stub, call: &impl Serialize) -> Result<T, Fault> {
+async fn ask<T: DeserializeOwned>(
+    env: &Env,
+    kind: &str,
+    name: &str,
+    call: &impl Serialize,
+) -> Result<T, Fault> {
+    let (object, id) = named(env, kind, name)?;
+    let call = serde_json::to_string(call)?;
+    let signed = sign(env, kind, &id, call.as_bytes())?;
     let mut asked = RequestInit::new();
     asked
         .with_method(Method::Post)
-        .with_body(Some(serde_json::to_string(call)?.into()));
+        .with_headers(Headers::from_iter([(SIGNED, signed.as_str())]))
+        .with_body(Some(call.into()));
     let asked = Request::new_with_init("https://object/", &asked)?;
     let mut answer = object.fetch_with_request(asked).await?;
     match answer.status_code() {
@@ -87,14 +125,55 @@ fn moved<T>() -> Result<T, Fault> {
     household::moved()
 }
 
-/// The other end, in the object: reads what it is asked.
-pub async fn asked<T: DeserializeOwned>(request: &mut Request) -> Result<T, Fault> {
-    if let Some(call) = request.headers().get(CALL)? {
-        let call = Base64UrlUnpadded::decode_vec(&call).unwrap_or_default();
-        return Ok(serde_json::from_slice(&call)?);
+/// Nothing is asked without a proper key.
+fn sign(env: &Env, kind: &str, id: &str, call: &[u8]) -> Result<String, Fault> {
+    let at = now_ms();
+    let signature = must(mac(env, kind, id, at, call))?.finalize().into_bytes();
+    Ok(format!("{at}.{}", Base64::encode_string(&signature)))
+}
+
+/// What is signed. Each part before the call ends with its line, and none of them can have a line break in it.
+fn mac(env: &Env, kind: &str, id: &str, at: i64, call: &[u8]) -> Option<Hmac<Sha256>> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(&settings::object_key(env)?).ok()?;
+    mac.update(format!("OPENCOZY-OBJECT-V1\n{kind}\n{id}\n{at}\n").as_bytes());
+    mac.update(call);
+    Some(mac)
+}
+
+/// The other end, in the object: reads what it is asked, if that is signed for it. Whatever is wrong with a
+/// call, the answer and the line in the log are the same.
+pub async fn asked<T: DeserializeOwned>(
+    kind: &str,
+    state: &State,
+    env: &Env,
+    request: &mut Request,
+) -> Result<T, Fault> {
+    let call = must(signed(kind, state, env, request).await)?;
+    Ok(serde_json::from_slice(&call)?)
+}
+
+/// The call's bytes, if the signature is right.
+///
+/// The time is the real one, also where a test has moved the household's clock. An object knows its own ID always,
+/// but its name only when whoever woke it used the name.
+///
+/// A file that the operator sends along (`household/import.rs`) isn't covered. It stays unread until the call has
+/// passed, and comes in the same request, from the one program that signed it. What it may do, the call says.
+async fn signed(kind: &str, state: &State, env: &Env, request: &mut Request) -> Option<Vec<u8>> {
+    let headers = request.headers();
+    let signed = headers.get(SIGNED).ok()??;
+    let (at, signature) = signed.split_once('.')?;
+    let (at, signature) = (at.parse().ok()?, Base64::decode_vec(signature).ok()?);
+    if now_ms().abs_diff(at) > WINDOW_MS {
+        return None;
     }
-    let body = read(request.stream()?, LARGEST).await?;
-    Ok(serde_json::from_slice(&body.unwrap_or_default())?)
+    let call = match headers.get(CALL).ok()? {
+        Some(call) => Base64UrlUnpadded::decode_vec(&call).ok()?,
+        None => read(request.stream().ok()?, LARGEST).await.ok()??,
+    };
+    let mac = mac(env, kind, &state.id().to_string(), at, &call)?;
+    mac.verify_slice(&signature).ok()?; // takes as long for any wrong one
+    Some(call)
 }
 
 pub fn gone() -> worker::Result<Response> {

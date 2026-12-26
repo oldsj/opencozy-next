@@ -33,7 +33,7 @@ export async function operate({ lines, say, deploy, remove, goOn = false, minute
     };
     for (const end = Date.now() + patience; ; await wait(1_000)) {
       if (await ask("/families").catch(() => undefined)) break; // a new address takes a moment
-      if (Date.now() > end) throw new Error("The operator's Worker doesn't answer.");
+      if (Date.now() > end) throw new Error("The operator's Worker doesn't answer. Is OBJECT_KEY the app's?");
     }
     say("Ready.");
     for (let line; (line = await next()) !== undefined; ) {
@@ -134,18 +134,28 @@ export async function outside(path) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (Buffer.from(process.env.OBJECT_KEY ?? "", "base64").length !== 32) {
+    console.error("OBJECT_KEY has to be the app's own: 32 bytes in base64. Nothing was deployed.");
+    process.exit(1);
+  }
   const settings = ["--config", here("wrangler.jsonc")];
   const report = join(await mkdtemp(join(tmpdir(), "opencozy-operator-")), "report");
-  const wrangler = (...args) => run(here("../node_modules/.bin/wrangler"), [...args, ...settings], { cwd: here(".."), env: { ...process.env, WRANGLER_OUTPUT_FILE_PATH: report } });
+  const { OBJECT_KEY, ...env } = process.env;
+  const wrangler = (args, input = "") => {
+    const done = run(here("../node_modules/.bin/wrangler"), [...args, ...settings], { cwd: here(".."), env: { ...env, WRANGLER_OUTPUT_FILE_PATH: report } });
+    done.child.stdin.on("error", () => {}).end(input); // if it ended before it read that, `done` says why
+    return done;
+  };
   const deploy = async (vars) => {
-    await wrangler("deploy", ...Object.entries(vars).flatMap(([name, value]) => ["--var", `${name}:${value}`]));
+    await wrangler(["deploy", ...Object.entries(vars).flatMap(([name, value]) => ["--var", `${name}:${value}`])]);
+    await wrangler(["secret", "bulk"], JSON.stringify({ OBJECT_KEY })); // not as an argument, which others on this computer can see
     const url = /https:\/\/[\w.-]+\.workers\.dev/.exec(await readFile(report, "utf8"))?.[0];
     if (!url) throw new Error("It has no address: the account needs a workers.dev subdomain.");
     return (path, options) => fetch(url + path, options);
   };
   const remove = async ({ leftOver }) => {
     try {
-      await wrangler("delete", "--force");
+      await wrangler(["delete", "--force"]);
       console.log(leftOver ? "One was left from an earlier time. It is deleted." : "Deleted.");
     } catch (error) {
       if (/code: (10007|10090)/.test(`${error.stdout}${error.stderr}`)) return; // there is none
