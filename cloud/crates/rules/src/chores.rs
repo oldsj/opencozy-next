@@ -10,7 +10,8 @@ use crate::day::{Days, add_days, occurrence_id};
 use crate::points::Points;
 use crate::{By, Now, Refusal};
 
-/// How many days back a tick still counts, for a wall screen that was offline.
+/// How many days back a tick still counts, for a wall screen that was offline. A chore with a date has no
+/// such limit: it can be done until somebody does it.
 pub const LATE_DAYS: i64 = 2;
 
 /// A chore, or a routine with its steps.
@@ -21,7 +22,8 @@ pub struct Task {
     pub points: i64,
     pub days: Days,
     /// The first day it was this child's: when it was made, or given to them. Without it, a late tick
-    /// by the child who had it before would pay the one who has it now.
+    /// by the child who had it before would pay the one who has it now. It says nothing about a chore with
+    /// a date: whoever is given a missed one may do it.
     pub since: Date,
     /// A routine's steps. A chore has none.
     pub steps: Vec<Uuid>,
@@ -131,6 +133,8 @@ impl Occurrence {
         let day = self.day_words();
         if self.day > today {
             Err(Refusal::NotYet { day })
+        } else if task.days == Days::Once(self.day) {
+            Ok(())
         } else if self.day < add_days(today, -LATE_DAYS) {
             Err(Refusal::TooLate { day })
         } else if !task.days.has(self.day) || self.day < task.since {

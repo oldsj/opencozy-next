@@ -205,10 +205,9 @@ $ cd cloud && node operator/old.mjs /somewhere/private/backup.sql "2026-03-09 20
   when the last iPad time ends: check them.
 - What waits for a parent, and time that runs, doesn't come along. It counts those first and writes nothing. It is better
   to settle them in the old app and make a new backup. `--leave-waiting` goes on without them.
-- One-time chores for the day of the move or earlier that aren't paid are among those. In the old app they stay on the
-  wall until somebody does them. Here a chore is for its one day, and nothing before the first day counts. So give them a
-  later date in the old app, or go on and do it here: `report.txt` names them. "Chores" has those of the last 14 days,
-  and an older one has to be added again.
+- One-time chores for the day of the move or earlier that aren't paid are among those. In both apps they stay on the
+  wall until somebody does them, but here nothing dated before the first day counts, so the wall doesn't show them. Give
+  them a later date in the old app, or go on and do it here: `report.txt` names them, and "Chores" has them as missed.
 - What else stays behind has a line with its count, such as who watched a TV when. None of that holds points or time.
 - The new folder gets `family.json`, `move.jsonl` and `report.txt`, which only you can read. In the report is what every
   child has, to compare with the old app, and which TV gets which number, for the house. The screen shows only counts.

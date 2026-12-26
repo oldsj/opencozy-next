@@ -792,7 +792,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Today for every child, as the wall display shows it */
+        /**
+         * Today for every child, as the wall display shows it
+         * @description A chore with a date that nobody did on it is here on every later day, before that child's other chores
+         *     and with its `date`, until somebody does it or a parent removes it. It stays while it waits for a
+         *     parent, and for the rest of the day on which one approves it.
+         */
         get: operations["getToday"];
         put?: never;
         post?: never;
@@ -817,6 +822,10 @@ export interface paths {
          *     for a day to come, `too_late` for one longer ago, `before_first_day` for one before the family
          *     moved here, and `not_on_list` for a day the chore wasn't on, or when it isn't `childId`'s any
          *     more. Without `childId` it counts for the child who has it now.
+         *
+         *     A chore with a date can be done on its date or any day after it, however late, and counts once, for
+         *     its date. Every `day` from its date up to today means that, and so does leaving `day` out. A `day`
+         *     before its date is refused.
          */
         post: operations["completeChore"];
         delete?: never;
@@ -1320,13 +1329,15 @@ export interface paths {
         };
         /**
          * The household's chores
-         * @description One with a date is removed by itself 14 days after it (history stays).
+         * @description One with a date is removed by itself 14 days after a parent approved it, however late it was done
+         *     (history stays). One that is open or waits for a parent is never removed by itself.
          */
         get: operations["listChores"];
         put?: never;
         /**
          * Add a chore for a child, on days of the week or for one date
-         * @description With `date` ("do this on Saturday") it is on that day only. `date` is today or later, at most
+         * @description With `date` ("do this on Saturday") it is asked for once: it is on the list from that day until
+         *     somebody does it or a parent removes it. `date` is today or later, at most
          *     366 days ahead: otherwise 422 `invalid_date`. `date` together with any `days` is 422
          *     `days_and_date`.
          */
@@ -1349,7 +1360,8 @@ export interface paths {
          * Edit a chore; a new child takes it from today (earned points stay)
          * @description Saves all of it: without `date` it goes back to its `days`. Moving it to another date asks for it
          *     again, and it pays once for each date. `date` follows the rules of createChore, except that the
-         *     date it already has may stay, also when it is over.
+         *     date it already has may stay, also when it is over. A missed one that is given to another child
+         *     stays on the list, for that child.
          */
         put: operations["updateChore"];
         post?: never;
@@ -2707,6 +2719,11 @@ export interface components {
         TodayItem: {
             id: components["schemas"]["Id"];
             title: string;
+            /**
+             * Format: date
+             * @description The day it is for, when that is before today, such as the date of a chore that was missed
+             */
+            date?: string;
             points?: number;
             /** @enum {string} */
             state: "open" | "pending" | "complete";
@@ -3194,8 +3211,8 @@ export interface components {
          */
         OnDate: string;
         /**
-         * @description How a chore with a date is going. `missed` is an open one after its date. It stays missed, though a
-         *     tick for that day still counts for two days (completeChore).
+         * @description How a chore with a date is going. `missed` is an open one after its date. It stays on the list and can
+         *     still be done (completeChore).
          * @enum {string}
          */
         DateState: "open" | "pending" | "complete" | "missed";

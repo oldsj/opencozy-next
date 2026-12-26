@@ -2,7 +2,9 @@ chores:
   get:
     operationId: listChores
     summary: The household's chores
-    description: One with a date is removed by itself 14 days after it (history stays).
+    description: |
+      One with a date is removed by itself 14 days after a parent approved it, however late it was done
+      (history stays). One that is open or waits for a parent is never removed by itself.
     tags: [chores]
     x-actors: [adult, phone]
     responses:
@@ -22,7 +24,8 @@ chores:
     operationId: createChore
     summary: Add a chore for a child, on days of the week or for one date
     description: |
-      With `date` ("do this on Saturday") it is on that day only. `date` is today or later, at most
+      With `date` ("do this on Saturday") it is asked for once: it is on the list from that day until
+      somebody does it or a parent removes it. `date` is today or later, at most
       366 days ahead: otherwise 422 `invalid_date`. `date` together with any `days` is 422
       `days_and_date`.
     tags: [chores]
@@ -64,7 +67,8 @@ chore:
     description: |
       Saves all of it: without `date` it goes back to its `days`. Moving it to another date asks for it
       again, and it pays once for each date. `date` follows the rules of createChore, except that the
-      date it already has may stay, also when it is over.
+      date it already has may stay, also when it is over. A missed one that is given to another child
+      stays on the list, for that child.
     tags: [chores]
     x-actors: [adult]
     x-command: true
@@ -270,8 +274,8 @@ schemas:
   DateState:
     type: string
     description: |
-      How a chore with a date is going. `missed` is an open one after its date. It stays missed, though a
-      tick for that day still counts for two days (completeChore).
+      How a chore with a date is going. `missed` is an open one after its date. It stays on the list and can
+      still be done (completeChore).
     enum: [open, pending, complete, missed]
   Days:
     type: array

@@ -188,8 +188,9 @@ impl Weekdays {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Days {
     Weekly(Weekdays),
-    /// One date: "do this on Saturday". It isn't on any other day, so a missed one stays missed. A
-    /// parent who moves it to another date asks for it again: it pays once for each date.
+    /// One date: "do this on Saturday". One that was missed can still be done, on any later day, but
+    /// always for its own date (`day_for`). A parent who moves it to another date asks for it again: it
+    /// pays once for each date.
     Once(Date),
 }
 
@@ -198,6 +199,17 @@ impl Days {
         match self {
             Self::Weekly(days) => days.has(date),
             Self::Once(day) => day == date,
+        }
+    }
+
+    /// The day that a tick counts for when it names this one: the same, but from its date on always the
+    /// date of a chore that has one. So it is the same occurrence however late it is done. A day before
+    /// the date, or one to come, stays as it is and is refused: such a tick was meant for a date from
+    /// before a parent moved the chore.
+    pub fn day_for(self, named: Date, today: Date) -> Date {
+        match self {
+            Self::Once(date) if date <= named && named <= today => date,
+            _ => named,
         }
     }
 }

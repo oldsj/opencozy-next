@@ -13,6 +13,7 @@ import {
   PointsBadge,
   Section,
   TabBar,
+  Tag,
   TaskGroup,
   TaskRow,
   TopBar,
@@ -36,6 +37,13 @@ function checkFor(item: TodayItem, tick: 'sending' | 'held' | undefined, onClick
   if (tick) return { status: tick, checked: true, label: item.title };
   if (item.state === 'open') return { status: 'open', checked: false, label: item.title, onClick };
   return { status: item.state, checked: true, label: item.title };
+}
+
+/** Which day a missed chore is from: "From Saturday", and with the date when that was over six days ago. */
+function from(date: string, householdDay: string) {
+  const recent = Date.parse(householdDay) - Date.parse(date) <= 6 * 24 * 60 * 60 * 1000; // both midnight in UTC
+  const day = new Date(date).toLocaleDateString(undefined, { timeZone: 'UTC', ...(recent ? { weekday: 'long' } : { weekday: 'short', month: 'short', day: 'numeric' }) });
+  return `From ${day}`;
 }
 
 function clock(at: Date, timeZone: string) {
@@ -111,8 +119,10 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
     if (over) void queryClient.invalidateQueries();
   }, [over, queryClient]);
 
+  // A tick for a missed chore counts for its date, whichever day it was made on since.
+  const isFor = (day: string, item: TodayItem) => day === today.data?.householdDay || (item.date !== undefined && day >= item.date);
   const tickOf = (childId: string, item: TodayItem) =>
-    device.ticks.some((t) => t.itemId === item.id && (t.childId ?? childId) === childId && t.day === today.data?.householdDay && t.refused === undefined) ? (device.held ? 'held' : 'sending') : undefined;
+    device.ticks.some((t) => t.itemId === item.id && (t.childId ?? childId) === childId && isFor(t.day, item) && t.refused === undefined) ? (device.held ? 'held' : 'sending') : undefined;
   const groupsOf = ({ id: childId, name: childName }: Pick<Child, 'id' | 'name'>, groups: TodayGroup[]) =>
     groups.map((group) => (
       <TaskGroup
@@ -129,6 +139,7 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
             key={item.id}
             title={item.title}
             points={item.points}
+            metadata={item.date && today.data ? <Tag>{from(item.date, today.data.householdDay)}</Tag> : undefined}
             status={item.state}
             check={checkFor(item, tickOf(childId, item), () => {
               if (today.data) device.tick({ day: today.data.householdDay, itemId: item.id, title: item.title, childName, childId, ...(group.kind === 'routine' ? { routineId: group.id } : {}) });

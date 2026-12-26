@@ -217,7 +217,7 @@ function ChoreForm({ chore, children, kids, nameOf, onSave }: { chore?: Chore; c
           max={addDays(today, 366)}
           value={date}
           onChange={(e) => { setDate(e.target.value); }}
-          hint={chore?.dateState === 'missed' ? 'It was missed. Pick another date to ask for it again.' : 'It shows on that day only.'}
+          hint={chore?.dateState === 'missed' ? 'It was missed, and stays on the list until it’s done. Pick another date to ask for it then.' : 'It shows from that day on, until it’s done.'}
           required
         />
       ) : (

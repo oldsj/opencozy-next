@@ -33,14 +33,24 @@ pub fn read(look: &Look, caller: &Caller, wanted: TodayRead) -> Result<Answer, F
     let starts_on = (today < look.now.first_day).then_some(look.now.first_day);
     let mut list = Vec::new();
     for task in tasks(look, None)? {
-        let on_day = on(look, &task, today)?;
-        // What was done today stays, also when its days were changed since. Before the first day nothing
-        // can be ticked, so nothing open is offered.
-        let offered = starts_on.is_none() && task.rule().days.has(today);
-        if offered || on_day.state != State::Open {
+        // Today, or the date of a chore that was missed.
+        let days = task.rule().days;
+        let day = days.day_for(today, today);
+        let on_day = on(look, &task, day)?;
+        let shown = match on_day.state {
+            // Nothing from before the first day can be ticked, so it isn't offered.
+            State::Open => day >= look.now.first_day && days.has(day),
+            // A late one stays for the day on which a parent approved it.
+            State::Done(_) if day < today => task.approved >= Some(since),
+            // What was done today stays, also when its days were changed since.
+            State::Waiting(_) | State::Done(_) => true,
+        };
+        if shown {
             list.push((task, on_day));
         }
     }
+    // Missed ones first, the oldest at the top. The others keep their order.
+    list.sort_by_key(|(_, on_day)| on_day.day);
     let mut children = Vec::new();
     for child in people::children(look, None)? {
         if child.archived || !caller.may_act_for(child.id) {
@@ -55,7 +65,9 @@ pub fn read(look: &Look, caller: &Caller, wanted: TodayRead) -> Result<Answer, F
         let mut groups: Vec<_> = of(Kind::Routine)
             .map(|(task, on)| routine(task, on))
             .collect();
-        let items: Vec<_> = of(Kind::Chore).map(|(task, on)| item(task, on)).collect();
+        let items: Vec<_> = of(Kind::Chore)
+            .map(|(task, on)| item(task, on, today))
+            .collect();
         if !items.is_empty() {
             groups.push(types::TodayGroup {
                 id: child.id,
@@ -96,8 +108,9 @@ fn count(items: impl Iterator) -> i64 {
     items.fold(0, |count, _| count + 1)
 }
 
-fn item(chore: &Task, on_day: &Occurrence) -> types::TodayItem {
+fn item(chore: &Task, on_day: &Occurrence, today: Date) -> types::TodayItem {
     types::TodayItem {
+        date: (on_day.day < today).then_some(on_day.day),
         id: chore.id,
         title: chore.title.clone(),
         points: Some(on_day.points),
@@ -108,6 +121,7 @@ fn item(chore: &Task, on_day: &Occurrence) -> types::TodayItem {
 
 fn routine(routine: &Task, on_day: &Occurrence) -> types::TodayGroup {
     let step = |step: &types::RoutineStepsItem| types::TodayItem {
+        date: None,
         id: step.id,
         title: step.title.clone(),
         points: None,
@@ -148,6 +162,7 @@ pub fn change(change: &Change, caller: &Caller, wanted: TodayChange) -> Result<A
             ok(&item(
                 &chore,
                 &tick(change, caller, &chore, None, day, child)?,
+                change.now.today(),
             ))
         }
         TodayChange::CheckRoutineStep {
@@ -180,7 +195,9 @@ fn tick(
         step,
         by: caller.by(),
     };
-    let mut on_day = on(change, task, day.unwrap_or_else(|| change.now.today()))?;
+    let today = change.now.today();
+    let day = task.rule().days.day_for(day.unwrap_or(today), today);
+    let mut on_day = on(change, task, day)?;
     if let Some(child) = shown_for {
         on_day.is_for(child)?;
     }

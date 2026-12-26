@@ -116,11 +116,12 @@ wait(noor, 'routine', 'Morning', { points: 2, definition: noorMorning.id, submit
 wait(abby, 'completion', 'Feed the cat', { points: 4, definition: feedCat.id, submittedAt: iso(Date.now() - 12 * minute) });
 
 const isToday = (at: string) => new Date(at).toDateString() === new Date().toDateString();
-const onToday = (d: { days: number[]; date?: string }) => (d.date ? d.date === localDate(new Date()) : d.days.includes(new Date().getDay()));
+const onToday = (d: { days: number[]; date?: string }) => (d.date ? d.date <= localDate(new Date()) : d.days.includes(new Date().getDay()));
 
 function choreItem(c: S['Chore']): S['TodayItem'] {
   const o = occurrences.get(c.id);
-  return { id: c.id, title: c.title, points: c.points, state: o?.state ?? 'open', ...(o?.state === 'open' && o.reason ? { rejectedReason: o.reason } : {}) };
+  const missed = c.date && c.date < localDate(new Date()) ? { date: c.date } : {};
+  return { id: c.id, title: c.title, ...missed, points: c.points, state: o?.state ?? 'open', ...(o?.state === 'open' && o.reason ? { rejectedReason: o.reason } : {}) };
 }
 function routineGroup(r: S['Routine']): S['TodayGroup'] {
   const o = occurrences.get(r.id);
@@ -137,7 +138,7 @@ function routineGroup(r: S['Routine']): S['TodayGroup'] {
 }
 function todayOf(k: Kid): S['TodayChild'] {
   const groups = routines.filter((r) => r.childId === k.id && onToday(r)).map(routineGroup);
-  const items = chores.filter((c) => c.childId === k.id && onToday(c)).map(choreItem);
+  const items = chores.filter((c) => c.childId === k.id && onToday(c)).map(choreItem).sort((a, b) => (a.date ?? '9').localeCompare(b.date ?? '9')); // missed ones first
   if (items.length) groups.push({ id: k.id, kind: 'chores', title: 'Chores', done: items.every((i) => i.state === 'complete'), pending: false, items });
   const all = groups.flatMap((g) => g.items);
   const earnedToday = ledger.filter((e) => e.childId === k.id && e.at !== undefined && isToday(e.at) && (e.kind === 'earned' || e.kind === 'reversed')).reduce((n, e) => n + e.points, 0);

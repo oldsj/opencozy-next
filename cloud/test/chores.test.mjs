@@ -141,7 +141,7 @@ test("a tick counts for its day: today and the two before", async () => {
   refused(await tick(1), 409, "too_late");
 });
 
-test("a chore for one date is on that day only, and pays again only for another date", async () => {
+test("a chore for one date pays once for it, and again only for another date", async () => {
   const { home, parent, robin, chore, history, today } = await family();
   const date = home.today(1);
   const asked = { childId: robin, title: "Rake the leaves", points: 8, date };
@@ -165,9 +165,66 @@ test("a chore for one date is on that day only, and pays again only for another 
   assert.equal((await one()).dateState, "missed");
   assert.equal((await parent.send("PUT", `/chores/${made.id}`, { ...edit, title: "Rake them", expectedVersion: 2 })).status, 200);
   assert.equal((await history()).balance, 8);
+  // Nobody did it for the new date, so it stays.
   await home.pass(14 * 86_400);
-  assert.equal(await one(), undefined);
+  assert.equal((await one()).dateState, "missed");
   assert.equal((await parent.get("/chores")).body[0].id, chore.id);
+});
+
+test("a missed chore stays until it is done, pays once for its own date, and goes 14 days after that", async () => {
+  const { home, wall, robin, wren, today, ...first } = await family();
+  let { parent } = first; // a parent signs in again after some weeks
+  const item = async () => (await parent.get("/inbox")).body.items[0];
+  const history = async (child) => (await parent.get(`/children/${child}/history`)).body;
+  const date = home.today();
+  const asked = { childId: robin, title: "Rake the leaves", points: 8, date };
+  const { id } = (await parent.post("/chores", asked)).body;
+  const tick = (body) => wall.post(`/today/chores/${id}/complete`, body);
+  const shown = async (child) => (await today(child)).groups.flatMap((group) => group.items).find((one) => one.id === id);
+  const listed = async () => (await parent.get("/chores")).body.find((one) => one.id === id)?.dateState;
+  const paid = async () => [(await history(robin)).balance, (await history(wren)).balance];
+  assert.equal((await shown(robin)).date, undefined);
+  await home.pass(20 * 86_400);
+  const open = { id, title: "Rake the leaves", date, points: 8, state: "open" };
+  assert.deepEqual([(await today()).groups[0].items[0], await listed()], [open, "missed"]);
+
+  // It goes to the other child, who gets it. What the first one ticked before that never pays the other.
+  assert.equal((await parent.send("PUT", `/chores/${id}`, { ...asked, childId: wren, days: [], expectedVersion: 1 })).status, 200);
+  assert.deepEqual([await shown(robin), await shown(wren)], [undefined, open]);
+  refused(await tick({ day: home.today(20), childId: robin }), 409, "not_on_list");
+  refused(await tick({ day: home.today(-1), childId: wren }), 409, "too_late");
+  refused(await tick({ day: home.today(21), childId: wren }), 409, "not_yet");
+  assert.equal(await item(), undefined);
+
+  // Ticked days ago on a wall that was offline, for a day after its date, and sent back.
+  assert.equal((await tick({ day: home.today(15), childId: wren })).body.date, date);
+  await parent.post(`/inbox/${(await item()).id}/reject`, { reason: "The back too." });
+  assert.deepEqual(await shown(wren), { ...open, rejectedReason: "The back too." });
+  assert.equal((await tick()).body.state, "pending");
+  refused(await tick({ day: date, childId: wren }), 409, "already_done");
+
+  // However long it waits for a parent, it stays. Approved, it stays for that day.
+  await home.pass(40 * 86_400);
+  parent = await home.as("adult");
+  assert.deepEqual([(await shown(wren)).state, await listed()], ["pending", "pending"]);
+  assert.equal((await parent.post(`/inbox/${(await item()).id}/approve`)).status, 200);
+  assert.deepEqual([(await shown(wren)).state, await paid()], ["complete", [0, 8]]);
+  for (const day of [date, home.today(59), home.today(60)]) refused(await tick({ day }), 409, "already_done");
+  await home.pass(86_400);
+  assert.deepEqual([await shown(wren), await listed()], [undefined, "complete"]);
+  refused(await tick(), 409, "already_done");
+
+  // Taken back, it is open again, and pays once more in place of that.
+  const undo = async () => parent.post(`/points/${(await history(wren)).entries[0].id}/reverse`);
+  assert.equal((await undo()).status, 200);
+  assert.deepEqual([await shown(wren), await paid()], [open, [0, 0]]);
+  assert.equal((await parent.post(`/today/chores/${id}/complete`)).body.state, "complete");
+  await home.pass(14 * 86_400);
+  assert.equal(await listed(), "complete");
+  await home.pass(86_400);
+  assert.equal(await listed(), undefined);
+  refused(await tick(), 404, "not_found");
+  assert.deepEqual(await paid(), [0, 8]);
 });
 
 test("a command counts once, whatever happens in between", async () => {
