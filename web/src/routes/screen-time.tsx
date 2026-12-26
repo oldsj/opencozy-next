@@ -103,10 +103,14 @@ function ChildScreenTime({ child }: { child: Child }) {
     );
   };
 
+  // All that was started. An iPad that is offline doesn't hear that a parent ended it.
+  const lastEnd = st?.windows.at(-1)?.endsAt;
   const status = !s ? null : s.runningSeconds > 0 ? (
     <Tag tone="positive">
       On · <Countdown seconds={s.runningSeconds} />
     </Tag>
+  ) : st?.ending ? (
+    <Tag tone="attention">Waiting for the iPad</Tag>
   ) : (
     <Tag tone="neutral">Locked</Tag>
   );
@@ -130,7 +134,7 @@ function ChildScreenTime({ child }: { child: Child }) {
           <p className="m-0 text-muted-foreground">
             {[
               `${minutesLabel(s.bankedMinutes)} banked`,
-              s.queuedSeconds > 0 ? `${minutesLabel(Math.ceil(s.queuedSeconds / 60))} queued` : null,
+              s.queuedSeconds > 0 ? `the last ${minutesLabel(Math.ceil(s.queuedSeconds / 60))} are queued` : null,
               hours ? `Allowed ${span(hours.schoolNight)} school nights, ${span(hours.weekend)} weekends` : 'Allowed any time',
               opens ? `opens at ${opens}` : null,
             ]
@@ -174,6 +178,7 @@ function ChildScreenTime({ child }: { child: Child }) {
       <EndTime
         scope={ending}
         child={child}
+        openUntil={lastEnd ? time(lastEnd) : null}
         pending={end.isPending}
         error={end.error}
         onCancel={() => { setEnding(null); }}
@@ -287,6 +292,7 @@ export function GiveTime({
 function EndTime({
   scope,
   child,
+  openUntil,
   pending,
   error,
   onCancel,
@@ -294,6 +300,8 @@ function EndTime({
 }: {
   scope: 'now' | 'queued' | null;
   child: Child;
+  /** The latest that an offline iPad stays open. */
+  openUntil: string | null;
   pending: boolean;
   error: unknown;
   onCancel: () => void;
@@ -304,7 +312,7 @@ function EndTime({
     <ConfirmDialog
       open={scope !== null}
       title={scope === 'queued' ? `Cancel ${child.name}’s queued time?` : `End ${child.name}’s iPad time now?`}
-      description={scope === 'queued' ? 'What is running now carries on.' : 'The iPad locks within a few minutes.'}
+      description={scope === 'queued' ? 'What is running now carries on.' : `The iPad locks within a few minutes.${openUntil ? ` If it is offline, it can stay open until ${openUntil}.` : ''}`}
       confirmLabel={scope === 'queued' ? 'Cancel queued time' : 'End now'}
       tone="danger"
       pending={pending}

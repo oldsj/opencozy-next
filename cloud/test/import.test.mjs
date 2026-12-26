@@ -34,6 +34,7 @@ const NOT_MOVED = {
   nonce: "signatures that were used",
   pairing: "a device that is being paired",
   push_address: "a phone registers again",
+  push_held: "what a parent without a phone is still to hear",
   push_mute: "a parent mutes it again",
   push_proof: "what shows Apple that it is us",
   screen_day: "how much time it was on each day there. The balance has moved",

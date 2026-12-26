@@ -47,6 +47,7 @@ const LEFT_OUT = {
   "occurrence.finish": "an ID",
   pairing: "a device that is being paired, over in minutes",
   push_address: "where Apple finds a phone",
+  push_held: "what a parent without a phone is still to hear",
   push_proof: "what shows Apple that it is us",
   "redemption.reward": "an ID",
   step: "the versions of the tables",
