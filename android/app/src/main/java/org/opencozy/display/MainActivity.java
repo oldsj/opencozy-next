@@ -137,7 +137,8 @@ public final class MainActivity extends Activity {
             addressError.setVisibility(View.VISIBLE);
             return;
         }
-        prefs().edit().putString(KEY_SERVER, server.origin()).apply();
+        // From here on, what the WebView keeps is this server's: never erase that at a later start.
+        prefs().edit().putString(KEY_SERVER, server.origin()).remove(KEY_ERASE).apply();
         load();
     }
 
