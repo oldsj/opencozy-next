@@ -5,15 +5,15 @@ The app's `AGENTS.md` adds its own, and wins where it says otherwise. This file 
 
 ## Always
 
-- **Small first.** No new package, service or setting unless the feature needs it. `.npmrc` refuses install scripts and
-  packages less than a week old.
+- **Small first.** No new package, service or setting unless the feature needs it.
+- **Sign-in, notifications, AI features, exporting data and TestFlight are built once for all apps.** Before building one, read
+  "What every app shares" in the template's own README, and take what is there.
 - **Logs hold no names, no addresses and nothing anybody wrote**, not even inside an error message.
-- **Other apps share its Cloudflare account.** Bind only to this app's own storage, and give it a hostname of its own.
+- **Bind only to this app's own storage,** and give it a hostname of its own.
   It also has an Access application of its own, whose audience the Worker checks.
 - **Data about children, health or money** that leaves the person's device needs a sign-in, and is encrypted before it is
-  saved, as is every backup of it. The key is only in the app's Worker secrets, and the owner keeps a copy.
-- **Only the owner releases, on their own computer.** Never put a Cloudflare key for this app on GitHub, on another machine
-  or in a cluster, and don't run `wrangler login` or `wrangler deploy`.
+  saved, as is every backup of it. The key never goes in the repository.
+- **Only the owner releases.** Don't run `wrangler login` or `wrangler deploy`, and never put a key in the repository.
 - **Ask the owner** before the first release, anything that costs money, and anything that can lose data.
 
 ## Tests

@@ -1,9 +1,10 @@
 # Written by Copier; do not edit. `copier update` reads it.
-_commit: "v1.3.0"
+_commit: "v1.8.0"
 _src_path: "https://github.com/oldsj/template-app"
 account: "home"
 adopted: true
 description: "A family dashboard: chores, points, screen time and a wall display"
+iphone: false
 keeps: "ci npmrc license release"
 no_app_stores: false
 owner: "oldsj"
