@@ -222,7 +222,8 @@ backups within 30 days.
 
 **Three rules keep a stolen account out of the house.** The security review checks them before any real data goes in:
 
-- OpenCozy has a domain of its own, so its pages are never on the same site as anything in the house.
+- OpenCozy has a domain of its own, so its pages are never on the same site as anything in the house. Nothing else goes on that
+  domain, and no key that is kept in the house can edit it.
 - The wall screen runs pages from the cloud, so its app talks only to OpenCozy, on a network that can't reach other
   devices.
 - An assistant that reads OpenCozy never also controls the home. Text from the cloud could steer it.
@@ -276,7 +277,8 @@ home isn't chosen yet, and nothing has been tried.
 - **All at once, not in slices.** With points in one system and time in the other, there would be two totals and two
   inboxes.
 - **A new address,** on OpenCozy's own domain. Adults sign in there with Google, and iPads and the wall pair again. All of
-  that can be done and tried in advance, while the old app keeps running.
+  that can be done and tried in advance, while the old app keeps running. The address is final before the first of them: each
+  sign-in and each paired device belongs to it, so a later change would mean doing all of it again.
 - **One switch.** The new server says "not started" until its data is in. Apps and devices that know both servers use the
   old one until it says "started", and go back if it says "not started" again. An error never makes them change sides.
   - That answer comes from something so small that it works when the rest is broken. A parent can also change sides by hand.
@@ -322,7 +324,7 @@ Each step is one or a few pull requests and ends with something to check. **S, M
 | 8 | Backup, restore, export, import, the first-day rule, "changed since the switch" | M | A made-up old household matches to the second. A wrong total is refused. A chore paid before the move can't be paid again |
 | 9 | The rest of what the earlier app does (section 6): one-off chores, meals and recipes, calendars, learning points, dashboard views, home tiles | L | A made-up family has all of it on the wall. A stand-in for the house sends tiles and calendar events, and its keys can do nothing else |
 | | **Ask: first deploy of the app** | | |
-| 10 | A made-up family on spare devices for a few days, with one practice switch and one way back, the second with the new server broken | M | No points or time lost or doubled |
+| 10 | At the final address: a made-up family on spare devices for a few days, with one practice switch and one way back, the second with the new server broken | M | No points or time lost or doubled |
 | | **Ask: first real data.** A fresh reviewer reads sign-in, access, import and backups first | | |
 | 11 | A practice import, compared and then wiped | S | Real totals match |
 | | **Ask: changes at home, then the switch** | | |
