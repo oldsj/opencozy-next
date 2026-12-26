@@ -78,6 +78,14 @@ test("only a token from Access, for this app, made just now, gets in, and only o
   assert.equal(asked.times, 1, "all of these together ask Access for its keys once");
 });
 
+test("a token counts once, and one that has become too old in the meantime doesn't count at all", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const enter = (until, token = randomBytes(32).toString("hex")) => world.object("DIRECTORY", "directory", { Enter: { token, until, address: "nobody's" } });
+  const token = randomBytes(32).toString("hex");
+  assert.deepEqual([await enter(now + 60, token), await enter(now + 60, token)], ["Nowhere", "Used"]);
+  assert.equal(await enter(now - 2), "Used");
+});
+
 test("a sign-in leads to a page of this app and nowhere else", async () => {
   const lead = async (next) => {
     const answer = await world.signIn(token(OLIVE), { path: `/signin?next=${encodeURIComponent(next)}` });
