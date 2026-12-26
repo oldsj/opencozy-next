@@ -143,7 +143,8 @@ test("a copy is erased for good, and a family's home never is", async () => {
   const held = async (store) => (await operator(store, "Holds")).body;
 
   const { rest, changed, ...rests } = await held(copy);
-  assert.deepEqual(rests, { household: home.household, name: "Alder House", children: 2, home: old });
+  const stays = { object: old, changed: (await held(old)).changed, backup: null };
+  assert.deepEqual(rests, { household: home.household, name: "Alder House", children: 2, backup: file, home: stays });
   assert.ok(Math.abs(Date.now() - new Date(changed)) < 60_000, changed);
 
   // The home: awake, and also when it rests because a move stopped halfway.
@@ -199,7 +200,7 @@ test("a copy is erased for good, and a family's home never is", async () => {
   await directory({ Run: `UPDATE household SET store = '${crypto.randomUUID()}' WHERE id = '${other.household}'` });
   for (const wrong of [old, spare, other.store]) {
     await directory({ Run: `UPDATE household SET store = '${wrong}' WHERE id = '${home.household}'` });
-    assert.deepEqual([(await held(next)).rest, (await held(next)).home], [null, wrong], "looking changes nothing");
+    assert.deepEqual([(await held(next)).rest, (await held(next)).home], [null, { object: wrong }], "looking changes nothing");
     await world.object("HOUSEHOLD", next, { Local: { Rows: "UPDATE backup SET resting = 1, rest = 'lost' RETURNING 'true' AS json" } });
     assert.equal((await erase(next)).code, "home_unconfirmed", wrong);
     await world.object("HOUSEHOLD", next, { Local: { Rows: "UPDATE backup SET resting = 0, rest = NULL RETURNING 'true' AS json" } });

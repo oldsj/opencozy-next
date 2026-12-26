@@ -294,12 +294,12 @@ next one failed, crashed or never began.
 
 An object that a family has left, or that was only filled for practice, keeps everything until it is erased:
 
-1. `<object> "Holds"` shows the family's name, how many children there are, when somebody last did something in it, and
-   which object the Directory names as the home. It changes nothing. If the time is later than the backup that the home
-   was filled from, this is the only one that has what came between. An import doesn't show in the time.
-2. Below it is the line that erases it: `<object> {"Erase": {"object": "<object>", "rest": "…"}}`. `rest` is another one
-   each time that an object goes to rest, so a line from before is refused. All that is stored there goes, its alarm too,
-   and nothing here can bring it back. The answer is `{"empty":true}`, also the second time.
+1. `<object> "Holds"` shows the family's name, how many children there are, when somebody last did something in it and
+   from which backup it was filled, and the last two of the home, which would stay. It changes nothing. `CAREFUL` says that
+   this one may have something that the home hasn't. An import doesn't show in the time.
+2. Below it is the line that erases it, if the home answers: `<object> {"Erase": {"object": "<object>", "rest": "…"}}`.
+   `rest` is another one each time that an object goes to rest, so a line from before is refused. All that is stored
+   there goes, its alarm too, and nothing here can bring it back. The answer is `{"empty":true}`, also the second time.
 
 - It goes only while it rests, the Directory names another object as the family's home, and that one says itself that it
   has the family and is awake. If one of them doesn't answer, nothing goes: this may be all there is.

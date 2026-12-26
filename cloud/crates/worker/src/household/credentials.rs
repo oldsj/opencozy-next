@@ -406,8 +406,8 @@ fn door_change(change: &Change, door: &str, open: bool, until: Option<i64>) -> R
     change.later(jobs::Kind::SendDoors, "", change.now.at + SEND_AGAIN_S)
 }
 
-/// Tells the Directory about every door it hasn't heard of. Two of these can run at once: the
-/// Directory knows by the numbers what it has.
+/// Tells the Directory about every door it hasn't heard of. Two of these can run at once, and one can arrive after
+/// it was given up and sent again: the Directory knows by the numbers what it has.
 pub async fn send_doors(household: &Household) -> Result<(), Fault> {
     let doors: Vec<Door> = household.store.rows(
         "SELECT json_object('number', number, 'key', door, 'open', json(iif(open, 'true', 'false')), 'until', until) AS json
@@ -422,7 +422,8 @@ pub async fn send_doors(household: &Household) -> Result<(), Fault> {
         store: must(household.state.id().name())?,
         doors,
     };
-    if let directory::Reply::Moved = objects::directory(&household.env, &call).await? {
+    let answer = objects::in_time(objects::directory(&household.env, &call)).await?;
+    if let directory::Reply::Moved = answer {
         return restore::stop(household).await;
     }
     household.store.run(

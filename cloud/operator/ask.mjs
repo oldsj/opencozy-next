@@ -72,15 +72,33 @@ async function question(line, { ask, next, say }) {
   const { status, json } = await ask(path, body);
   say(`${status}${json ? ` ${json}` : ""}`);
   if (call === "Holds" && status === 200) {
-    const { rest } = JSON.parse(json);
-    say(rest ? `To erase all of that for good: ${object} ${JSON.stringify({ Erase: { object, rest } })}` : "It isn't resting, so it can't be erased.");
+    const held = JSON.parse(json);
+    if (!held.rest) say("It isn't resting, so it can't be erased.");
+    else if (!held.home?.changed) say("No other object says that it is this family's home, so this one can't be erased now.");
+    else {
+      const why = newer(held);
+      if (why) say(`CAREFUL: ${why}`);
+      say(`To erase all of that for good: ${object} ${JSON.stringify({ Erase: { object, rest: held.rest } })}`);
+    }
   }
   return status < 300;
 }
 
+const date = (time) => new Date(time).toLocaleString("en-US", { dateStyle: "full", timeStyle: "long" });
+const madeAt = (backup) => backup.split("/")[1];
+
+/** Says so if a copy may have something that the family's home, which would stay, hasn't. */
+function newer({ changed, backup, home }) {
+  if (changed > home.changed) return `this one is newer. It last changed on ${date(changed)}, and the home that would stay on ${date(home.changed)}.`;
+  // One that was filled later than the home came from it.
+  const before = (backup ?? "") < (home.backup ?? "");
+  if (before && changed > madeAt(home.backup)) return `this one last changed on ${date(changed)}, and the home that would stay was filled from the backup of ${date(madeAt(home.backup))}. What came between may be only here.`;
+  return undefined;
+}
+
 /** What nobody can simply undo, or what lets somebody in, is shown once more, with the family that it is about. */
 async function careful(call, who) {
-  const when = (backup) => new Date(backup.split("/")[1]).toLocaleString("en-US", { dateStyle: "full", timeStyle: "long" });
+  const when = (backup) => date(madeAt(backup));
   if (call.Restore) return { family: call.Restore.split("/")[0], says: `This brings back family ${call.Restore.split("/")[0]} as it was on ${when(call.Restore)}.` };
   if (!call.TakeOver && !call.Import && !call.AddParent && call.Started !== false) return undefined;
   const { status, json } = await who();
