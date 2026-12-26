@@ -2,12 +2,17 @@ package org.opencozy.display;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.net.http.SslError;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
+import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -25,6 +30,8 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
 
+import java.io.File;
+
 /**
  * The wall display: a full-screen WebView on the household's OpenCozy server, at /display. The page
  * pairs itself with a code the first time and keeps its session in the WebView's cookies; this app
@@ -34,11 +41,19 @@ import android.widget.TextView;
 public final class MainActivity extends Activity {
     private static final String PREFS = "display";
     private static final String KEY_SERVER = "server";
+    private static final String KEY_ERASE = "erase";
     /** Nobody stands at a wall display to tap "Try again": it tries by itself this often. */
     private static final long RETRY_MS = 30_000;
+    /** The corner to hold, and how long its question waits for an answer. */
+    private static final int CORNER_DP = 96;
+    private static final long QUESTION_MS = 60_000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable retry = this::load;
+    private final Runnable holdDone = this::holdDone;
+    private final Runnable closeQuestion = this::closeQuestion;
+    private CornerHold hold;
+    private AlertDialog question;
     private WebView web;
     private View setup;
     private View problem;
@@ -51,7 +66,9 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        eraseOldServer(); // before the layout: it makes the WebView
         setContentView(R.layout.activity_main);
+        hold = new CornerHold(CORNER_DP * getResources().getDisplayMetrics().density);
         web = findViewById(R.id.web);
         setup = findViewById(R.id.setup);
         problem = findViewById(R.id.problem);
@@ -124,15 +141,96 @@ public final class MainActivity extends Activity {
         load();
     }
 
-    /** A different server: its session and storage go too. */
+    /**
+     * A different server: its session, storage and saved page go too. WebStorage leaves service
+     * workers and their caches, and the WebView keeps its files open while the app runs. So the app
+     * ends here; Android starts it again (stateNotNeeded in the manifest) and it erases them first.
+     */
+    @SuppressLint("ApplySharedPref") // written before the process ends
     private void forgetServer() {
-        prefs().edit().remove(KEY_SERVER).apply();
-        server = null;
-        web.loadUrl("about:blank");
+        prefs().edit().remove(KEY_SERVER).putBoolean(KEY_ERASE, true).commit();
         CookieManager.getInstance().removeAllCookies(null);
         CookieManager.getInstance().flush();
         WebStorage.getInstance().deleteAllData();
-        showSetup();
+        Process.killProcess(Process.myPid());
+    }
+
+    /** After forgetServer(): everything the WebView kept. Only before this process has a WebView. */
+    private void eraseOldServer() {
+        if (!prefs().getBoolean(KEY_ERASE, false)) {
+            return;
+        }
+        boolean data = delete(new File(getDataDir(), "app_webview"));
+        boolean cache = delete(getCacheDir());
+        if (data && cache) {
+            prefs().edit().remove(KEY_ERASE).apply();
+        }
+    }
+
+    private static boolean delete(File file) {
+        File[] inside = file.listFiles();
+        if (inside != null) {
+            for (File f : inside) {
+                delete(f);
+            }
+        }
+        return file.delete() || !file.exists();
+    }
+
+    /** Watches for the corner hold (CornerHold). The page gets every touch as before. */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                cancelHold();
+                if (server != null && hold.down(event.getX(), event.getY(), event.getEventTime())) {
+                    handler.postDelayed(holdDone, CornerHold.HOLD_MS);
+                }
+                break;
+            case MotionEvent.ACTION_MOVE:
+                hold.move(event.getX(), event.getY());
+                break;
+            default: // lifted, a second finger, or taken over by the system
+                cancelHold();
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    private void cancelHold() {
+        hold.cancel();
+        handler.removeCallbacks(holdDone);
+    }
+
+    private void holdDone() {
+        long now = SystemClock.uptimeMillis();
+        if (!hold.complete(now) || server == null || question != null) {
+            return;
+        }
+        // The question takes over: lifting the finger must not press anything on the page.
+        MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+        super.dispatchTouchEvent(cancel);
+        cancel.recycle();
+        askToChangeServer();
+    }
+
+    private void askToChangeServer() {
+        question = new AlertDialog.Builder(this)
+                .setTitle(R.string.change_title)
+                .setMessage(getString(R.string.change_body, server.origin()))
+                .setPositiveButton(R.string.cancel, null)
+                .setNegativeButton(R.string.change_server, (dialog, which) -> forgetServer())
+                .setOnDismissListener(dialog -> {
+                    question = null;
+                    handler.removeCallbacks(closeQuestion);
+                })
+                .show();
+        handler.postDelayed(closeQuestion, QUESTION_MS);
+    }
+
+    private void closeQuestion() {
+        if (question != null) {
+            question.dismiss();
+        }
     }
 
     /** Always a fresh GET of the display page, never a replay of whatever failed. */
@@ -217,6 +315,12 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    public void onConfigurationChanged(Configuration changed) {
+        super.onConfigurationChanged(changed);
+        cancelHold(); // the screen was turned
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         web.onResume();
@@ -224,6 +328,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        cancelHold();
         web.onPause();
         CookieManager.getInstance().flush();
         super.onPause();
@@ -232,6 +337,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacks(retry);
+        cancelHold();
+        closeQuestion();
         CookieManager.getInstance().flush();
         web.destroy();
         super.onDestroy();

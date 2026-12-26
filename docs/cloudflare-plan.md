@@ -295,6 +295,7 @@ home isn't chosen yet, and nothing has been tried.
   late or not. Otherwise a chore could be paid once on each side.
 - **The way back:** the old app stays ready for a while. A "changed since the switch" page lists points, iPad and TV time
   per child, and what was already done that day, so it can be entered by hand and nothing is paid twice.
+  A wall display is pointed at the old server by hand: "Change server" in `android/README.md`.
 
 **Repository:** this one, in a new `cloud/` folder. The web app, design system and native apps are already here. The
 Go code stays as reference until the switch, then goes in one pull request. The earlier app's repository is archived

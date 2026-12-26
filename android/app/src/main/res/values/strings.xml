@@ -12,4 +12,7 @@
     <string name="problem_tls">The secure connection failed. Check the network and this device’s date and time.</string>
     <string name="try_again">Try again</string>
     <string name="change_server">Change server</string>
+    <string name="change_title">Change server?</string>
+    <string name="change_body">This screen shows %1$s. If you change the server, this screen is signed out here and has to be paired again. Ticks it hasn’t sent yet are lost.</string>
+    <string name="cancel">Cancel</string>
 </resources>
