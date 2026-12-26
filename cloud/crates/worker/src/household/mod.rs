@@ -9,6 +9,7 @@ mod commands;
 mod credentials;
 pub mod devices;
 pub mod displays;
+mod erase;
 mod export;
 mod google;
 mod house;
@@ -59,6 +60,7 @@ pub use restore::moved;
 use rules::{Moment, Now};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
+use uuid::Uuid;
 use work::{Change, Effects, Look};
 use worker::{
     DurableObject, Env, Error, Request, Response, Result as WorkerResult, State, Storage,
@@ -187,6 +189,8 @@ pub enum Call {
     Operator(operator::Call),
     /// Another object of this family takes this one's place: `Answer`. The operator can't ask it.
     Rest,
+    /// Another object would erase its copy of this family: whether this one has it, and is awake.
+    Has(Uuid),
     #[cfg(feature = "local")]
     Local(local::Call),
 }
@@ -218,7 +222,7 @@ pub struct Household {
 
 impl DurableObject for Household {
     fn new(state: State, env: Env) -> Self {
-        let store = Store::open(&state, AREAS);
+        let store = Store::open_filled(&state, AREAS);
         live::answer_pings(&state);
         Self {
             state,
@@ -237,12 +241,17 @@ impl DurableObject for Household {
             Call::Operator(call) => {
                 objects::answer(Ok(operator::answer(self, call, &mut request).await))
             }
+            #[cfg(feature = "local")]
+            Call::Local(call) => objects::answer(self.local(call).await),
+            // Nobody is here, or not any more. The Worker looks again where the family is.
+            _ if self.store.is_empty() => objects::gone(),
             Call::Rest => {
                 objects::answer(Ok(restore::rest(self).await.unwrap_or_else(Answer::from)))
             }
-            #[cfg(feature = "local")]
-            Call::Local(call) => objects::answer(self.local(call).await),
             _ if matches!(restore::resting(&self.store), Ok(true)) => objects::gone(),
+            Call::Has(family) => {
+                objects::answer(people::id(&self.store).map(|here| here == family))
+            }
             Call::Ask(asked) => objects::answer(Ok(self.ask(asked).await)),
             Call::Listen(asked) => match self.listen(&asked).await {
                 Ok(socket) => Ok(socket),
@@ -280,6 +289,9 @@ impl DurableObject for Household {
     }
 
     async fn alarm(&self) -> WorkerResult<Response> {
+        if self.store.is_empty() {
+            return Response::empty(); // it was erased while its jobs ran
+        }
         // After an error the runtime calls again by itself. Otherwise the next job would wait for somebody
         // to change something.
         let done = jobs::run_due(self).await;

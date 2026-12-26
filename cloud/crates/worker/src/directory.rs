@@ -31,6 +31,14 @@ const AREAS: &[Area] = &[
         until INTEGER -- seconds since 1970; without one, until it is closed
     ) STRICT;
     CREATE TABLE used (token TEXT PRIMARY KEY, until INTEGER NOT NULL) STRICT;
+    ", "
+    -- Objects whose data was erased. No family may be in one again, however late a call for that arrives: it
+    -- would lead everybody to nothing.
+    CREATE TABLE erased (store TEXT PRIMARY KEY) STRICT;
+    CREATE TRIGGER erased_is_not_made BEFORE INSERT ON household
+        WHEN EXISTS (SELECT 1 FROM erased WHERE store = NEW.store) BEGIN SELECT RAISE(ABORT, 'erased'); END;
+    CREATE TRIGGER erased_is_not_moved_to BEFORE UPDATE OF store ON household
+        WHEN EXISTS (SELECT 1 FROM erased WHERE store = NEW.store) BEGIN SELECT RAISE(ABORT, 'erased'); END;
     "],
     ),
     (
@@ -101,6 +109,21 @@ pub enum Call {
     Started { household: Uuid, started: bool },
     /// Every household, for the operator.
     Homes,
+    /// This object is about to erase its copy of this household: `Done`, and from now on no family can be in it.
+    /// Unless it is any family's home, or this one's isn't `home` any more: `Taken`.
+    Erase {
+        household: Uuid,
+        store: String,
+        home: String,
+    },
+    /// Whether that was ever `Done` for this object: `Taken`, otherwise `Nowhere`.
+    Erased(String),
+    /// Whether it leaves everybody without an answer.
+    #[cfg(feature = "local")]
+    Quiet(bool),
+    /// One statement, to make it wrong.
+    #[cfg(feature = "local")]
+    Run(String),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -152,12 +175,18 @@ pub struct Leads {
 #[durable_object]
 pub struct Directory {
     store: Store,
+    #[cfg(feature = "local")]
+    quiet: std::cell::Cell<bool>,
 }
 
 impl DurableObject for Directory {
     fn new(state: State, _: Env) -> Self {
         let store = Store::open(&state, AREAS);
-        Self { store }
+        Self {
+            store,
+            #[cfg(feature = "local")]
+            quiet: std::cell::Cell::default(),
+        }
     }
 
     async fn fetch(&self, mut request: Request) -> WorkerResult<Response> {
@@ -169,6 +198,10 @@ impl DurableObject for Directory {
 impl Directory {
     fn answer(&self, call: Call) -> Result<Reply, Fault> {
         let now = now_ms() / 1000;
+        #[cfg(feature = "local")]
+        if self.quiet.get() && !matches!(call, Call::Quiet(_)) {
+            return Err(Fault::Broken);
+        }
         match call {
             Call::Find(door) => self.find(&door, now),
             Call::Enter {
@@ -299,6 +332,35 @@ impl Directory {
                  FROM household ORDER BY rowid",
                 json!({}),
             )?)),
+            Call::Erase {
+                household,
+                store,
+                home,
+            } => {
+                // In one statement, so that nothing comes between the check and the note.
+                let noted: Option<String> = self.store.one(
+                    "INSERT INTO erased (store) SELECT ?1->>'store'
+                     WHERE EXISTS (SELECT 1 FROM household WHERE id = ?1->>'household' AND store = ?1->>'home')
+                        AND NOT EXISTS (SELECT 1 FROM household WHERE store = ?1->>'store')
+                     ON CONFLICT DO UPDATE SET store = excluded.store RETURNING json_quote(store) AS json",
+                    json!({"household": household, "store": store, "home": home}),
+                )?;
+                Ok(noted.map_or(Reply::Taken, |_| Reply::Done))
+            }
+            Call::Erased(store) => {
+                let erased: Option<bool> = self.store.one(
+                    "SELECT 'true' AS json FROM erased WHERE store = ?1->>'store'",
+                    json!({"store": store}),
+                )?;
+                Ok(erased.map_or(Reply::Nowhere, |_| Reply::Taken))
+            }
+            #[cfg(feature = "local")]
+            Call::Quiet(quiet) => {
+                self.quiet.set(quiet);
+                Ok(Reply::Done)
+            }
+            #[cfg(feature = "local")]
+            Call::Run(sql) => self.store.run(&sql, json!({})).map(|()| Reply::Done),
         }
     }
 

@@ -71,6 +71,10 @@ async function question(line, { ask, next, say }) {
   const path = file === undefined ? `/ask/${object}` : `/import/${object}/${trying ? "try" : "keep"}`;
   const { status, json } = await ask(path, body);
   say(`${status}${json ? ` ${json}` : ""}`);
+  if (call === "Holds" && status === 200) {
+    const { rest } = JSON.parse(json);
+    say(rest ? `To erase all of that for good: ${object} ${JSON.stringify({ Erase: { object, rest } })}` : "It isn't resting, so it can't be erased.");
+  }
   return status < 300;
 }
 

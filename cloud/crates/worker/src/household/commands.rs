@@ -16,7 +16,7 @@ use rules::Now;
 use serde::Deserialize;
 use serde_json::json;
 
-const KEEP_S: i64 = 7 * 24 * 60 * 60;
+pub const KEEP_S: i64 = 7 * 24 * 60 * 60;
 /// The house sends these all day, each with a new key, and nothing it sent an hour ago comes again.
 const SOON_OLD: &[&str] = &["reportHomeTiles", "replaceHouseEvents"];
 const KEEP_SOON_OLD_S: i64 = 60 * 60;

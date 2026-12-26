@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use std::panic::Location;
+use std::{cell::Cell, panic::Location};
 use worker::{State, Storage};
 
 /// A part of the code with tables of its own: its name, and the steps that made them what they are.
@@ -15,18 +15,54 @@ pub type Area = (&'static str, &'static [&'static str]);
 pub struct Store {
     storage: Storage,
     ready: bool,
+    /// Without any tables: never filled, or erased.
+    empty: Cell<bool>,
+    /// Since this copy of the code runs. Whatever has waited that long finds out here.
+    erased: Cell<bool>,
 }
 
 impl Store {
     /// Brings the tables up to date. If that fails, every use of the store is refused.
     pub fn open(state: &State, areas: &[Area]) -> Self {
-        let storage = state.storage();
-        let mut store = Self {
-            storage,
-            ready: true,
-        };
+        let mut store = Self::new(state);
         store.ready = store.migrate(areas).is_ok();
         store
+    }
+
+    /// The same, but an empty one stays empty until somebody calls `migrate`. Cloudflare forgets an object
+    /// without anything stored, and asking it something mustn't bring it back.
+    pub fn open_filled(state: &State, areas: &[Area]) -> Self {
+        let mut store = Self::new(state);
+        let there: Result<Option<bool>, Fault> = store.one(
+            "SELECT 'true' AS json FROM sqlite_schema WHERE name = 'step'",
+            json!({}),
+        );
+        match there {
+            Ok(None) => store.empty.set(true),
+            there => store.ready = there.and_then(|_| store.migrate(areas)).is_ok(),
+        }
+        store
+    }
+
+    fn new(state: &State) -> Self {
+        Self {
+            storage: state.storage(),
+            ready: true,
+            empty: Cell::new(false),
+            erased: Cell::new(false),
+        }
+    }
+
+    pub const fn is_empty(&self) -> bool {
+        self.empty.get()
+    }
+
+    /// Deletes everything that is stored here, all of it or nothing. Whatever still runs finds no tables.
+    pub async fn erase(&self) -> Result<(), Fault> {
+        self.erased.set(true);
+        self.storage.delete_all().await?;
+        self.empty.set(true);
+        Ok(())
     }
 
     /// Runs one statement. The values go in as one JSON object, and SQL reads them by name:
@@ -92,8 +128,11 @@ impl Store {
         }
     }
 
-    /// Runs the steps that this database hasn't had, all of them or none.
+    /// Runs the steps that this database hasn't had, all of them or none. Never in one that was erased.
     pub fn migrate(&self, areas: &[Area]) -> Result<(), Fault> {
+        if self.erased.get() {
+            return was_erased();
+        }
         self.together(|| {
             self.run(
                 "CREATE TABLE IF NOT EXISTS step (area TEXT NOT NULL, number INTEGER NOT NULL, PRIMARY KEY (area, number)) STRICT",
@@ -113,6 +152,12 @@ impl Store {
                 }
             }
             Ok(())
-        })
+        })?;
+        self.empty.set(false);
+        Ok(())
     }
+}
+
+pub fn was_erased<T>() -> Result<T, Fault> {
+    refuse(409, "erased", "This object was erased. Take a new one.")
 }

@@ -9,6 +9,7 @@ use super::{
     jobs::Kind,
     people,
     push::{self, What},
+    restore,
 };
 use crate::{
     fault::{Fault, must},
@@ -42,6 +43,9 @@ pub const STEPS: &[&str] = &["
     ALTER TABLE backup DROP COLUMN failing;
     ALTER TABLE backup ADD COLUMN worked INTEGER NOT NULL DEFAULT 0;
     UPDATE backup SET worked = unixepoch();
+", "
+    -- New each time that it starts to rest: whoever erases it has to have seen what it held in this one.
+    ALTER TABLE backup ADD COLUMN rest TEXT;
 "];
 
 /// What seals a backup, and nothing else.
@@ -78,8 +82,12 @@ pub fn bucket(env: &Env) -> worker::Result<Bucket> {
     env.bucket("BACKUPS")
 }
 
-/// Tonight's, and when the next one is due.
+/// Tonight's, and when the next one is due. An old copy must not become the newest backup, so it waits until
+/// the Directory says that the family is here.
 pub async fn nightly(household: &Household) -> Result<(), Fault> {
+    if !restore::at_home(household).await? {
+        return restore::moved();
+    }
     write(household).await?;
     household.change(&household.now()?, |change| {
         change.later(Kind::Backup, "", next(change.now)?)

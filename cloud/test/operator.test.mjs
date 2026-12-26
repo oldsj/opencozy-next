@@ -92,8 +92,19 @@ test("the operator makes a family, starts it, and moves it to another object", a
     await ask(`${second} {"Started": false}`);
     assert.deepEqual(await ask(household), ["204"]);
     assert.equal(JSON.parse(await ask("families"))[0].started, false);
+
+    // The one from before is a copy now. Its name is shown, and what would erase it.
+    const [held, how] = await ask(`${object} "Holds"`);
+    assert.match(held, /"name":"Maple House"/);
+    const [, erase] = /: (\S+ \{"Erase":.+)$/.exec(how);
+    assert.deepEqual([await ask(erase), await ask(erase)], [['200 {"empty":true}'], ['200 {"empty":true}']]);
+    assert.match((await ask(`${second} "Holds"`))[1], /can't be erased/);
+    assert.equal(JSON.parse(await ask("families"))[0].object, second);
   });
   assert.equal(error, undefined);
+  const names = said.filter((line) => /^200 .*"changed":/.test(line));
+  assert.equal(names.length, 2);
+  said.splice(0, said.length, ...said.filter((line) => !names.includes(line)));
   for (const person of ["Olive", "Robin", "Maple"]) assert.ok(!said.join("\n").toLowerCase().includes(person.toLowerCase()), person);
 });
 

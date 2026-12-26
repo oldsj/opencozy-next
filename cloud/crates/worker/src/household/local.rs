@@ -88,6 +88,7 @@ impl Household {
                 adults: parents,
                 children,
             } => {
+                self.store.migrate(super::AREAS)?;
                 let id = uuid::Builder::from_random_bytes(crate::runtime::random()?).into_uuid();
                 let make = directory::Call::Make {
                     household: id,

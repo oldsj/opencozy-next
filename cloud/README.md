@@ -144,6 +144,7 @@ The account also needs a workers.dev subdomain.
 | `<object> {"AddParent": …}` | One more parent, with a `name` and an `email` |
 | `<object> "Who"` | Which family is in it, and from which backup |
 | `<object> "BackUp"`, `new {"Restore": …}`, `<object> {"TakeOver": …}`, `<object> "OpenDoors"` | [Backups](#backups) |
+| `<object> "Holds"`, `<object> {"Erase": …}` | [Erasing a copy](#erasing-a-copy) |
 
 - `@` and a path instead of the question reads it from a file. Real names belong there, and the file outside of every Git
   repository; the script refuses it otherwise.
@@ -174,6 +175,9 @@ had there, and all of it is kept or nothing (`household/import.rs`).
 It answers how many lines of each kind it took, and `match`: every child has the points, the iPad seconds and the TV
 seconds of the file's last line. If not, it says `no match` and for how many children. A line that it refuses it calls
 by its number. It never says what is in it.
+
+**To practice,** stop after step 4 and compare what every child has with `report.txt`. Then the copy is wiped: `Restore`
+the backup of step 3 into a new object, `TakeOver` there, and [erase](#erasing-a-copy) the one with the import.
 
 The next day is then the household's first. Nothing dated earlier can be ticked, approved or paid here, late or not,
 because it may have been paid there. A parent can still take back what was. What a learning app sends has no date, only
@@ -265,15 +269,17 @@ next one failed, crashed or never began.
 3. `<object> {"TakeOver": {"lost": false, "parents": []}}`, at the new one. The old object stops, and then the Directory
    sends everybody to the new one. If it fails, ask again; if it refuses, the family stays where it is. With `lost` it goes on
    although the old one doesn't answer.
+4. When all is well at the new one, [erase](#erasing-a-copy) the old one. After a practice of only steps 1 and 2, erase
+   the new one.
 
 - An object that has stopped closes its sockets and refuses everything (503 `moved`), and the Worker asks the Directory
   again. The operator's `BackUp`, `OpenDoors` and `Started` are refused there too: they would tell of the old copy. It
-  keeps its data, and `TakeOver` at that one is the way back, also when step 3 stopped halfway.
+  keeps its data until it is erased, and `TakeOver` at that one is the way back, also when step 3 stopped halfway.
 - Before an object does its jobs, it asks the Directory whether the family is still there, and stops if not. So one that
-  was lost and wakes up later doesn't back up its old copy, or send anything. If the Directory doesn't answer, the object
-  goes on, or an outage there would stop everybody's jobs. It stops as well when it tells the Directory about a door, which
-  believes only the object that has the family. For up to a minute the Worker may still send somebody there, and what they
-  change is lost.
+  was lost and wakes up later doesn't back up its old copy, or send anything. It stops as well when it tells the
+  Directory about a door, which believes only the object that has the family. When the Directory doesn't answer within
+  ten seconds, the other jobs go on, but the nightly backup waits and is tried again: an old copy would be the newest
+  backup. For up to a minute the Worker may still send somebody there, and what they change is lost.
 - Codes that open something once don't come back. If your area has any, add a line in `still_open`.
 - Whoever was removed since the backup stays out: a parent, a phone, a wall, a child's device, a key. Whoever came since
   has to sign in or pair again. A parent whose address was changed since is out too, unless their ID is in `parents`. It
@@ -283,6 +289,29 @@ next one failed, crashed or never began.
 - The bucket gets a rule, once, so that nobody can delete a backup in its first 14 days:
   `wrangler r2 bucket lock add opencozy-backups two-weeks "" --retention-days 14`.
 - `SEAL_KEY` isn't in the backups. Without it they are worth nothing, so it has to be kept somewhere else too.
+
+### Erasing a copy
+
+An object that a family has left, or that was only filled for practice, keeps everything until it is erased:
+
+1. `<object> "Holds"` shows the family's name, how many children there are, when somebody last did something in it, and
+   which object the Directory names as the home. It changes nothing. If the time is later than the backup that the home
+   was filled from, this is the only one that has what came between. An import doesn't show in the time.
+2. Below it is the line that erases it: `<object> {"Erase": {"object": "<object>", "rest": "…"}}`. `rest` is another one
+   each time that an object goes to rest, so a line from before is refused. All that is stored there goes, its alarm too,
+   and nothing here can bring it back. The answer is `{"empty":true}`, also the second time.
+
+- It goes only while it rests, the Directory names another object as the family's home, and that one says itself that it
+  has the family and is awake. If one of them doesn't answer, nothing goes: this may be all there is.
+- One that was given up as lost isn't resting yet when it comes back. It stops by itself with its next job, at the latest
+  that night.
+- Once you have asked for `Erase`, count on no way back to that object, also if it answered with an error. Asking again
+  finishes it.
+- The Directory remembers the ID, so no family can ever be in that object again, also if a `TakeOver` was on its way. Asked
+  for anything later, it has no family, and stores nothing. A `Restore` always goes into a new one.
+- **The backups in R2 are something else, and stay.** The family's home throws each away 30 days after it was made, and
+  nobody can delete one in its first 14. Cloudflare can also take a database back up to 30 days, and doesn't say whether
+  that ends when it is erased.
 
 ### When the Directory is lost or wrong
 
@@ -297,7 +326,8 @@ Nobody finds their family without it, and it isn't in the backups. All it knows 
 - **Rewinding it:** Cloudflare can take an object's database back to any moment of the last 30 days, but only from its own
   code (`getBookmarkForTime`, `onNextSessionRestoreBookmark`), and we have none for that. Because of the two above we don't
   need it. If it is ever done: the doors opened since are missing, and a family that moved since is sent to the object it
-  left. So ask for `"OpenDoors"` at each object, and then for `TakeOver` at those that had moved.
+  left. So ask for `"OpenDoors"` at each object, and then for `TakeOver` at those that had moved, with `lost` if the one
+  they left was erased.
 
 ## Google calendars
 
