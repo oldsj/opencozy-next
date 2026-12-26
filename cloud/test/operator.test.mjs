@@ -51,6 +51,7 @@ async function session(questions, { way = through, ...more } = {}) {
     }
   }
   const deploy = async (vars) => {
+    assert.ok(vars.UNTIL <= Date.now() + 30 * 60_000, "open for longer than half an hour");
     world = await start({ ...here, beside: [worker({ ...vars, ...settings })] });
     return { url, send: way(world, door) };
   };
@@ -229,13 +230,14 @@ test("a refusal ends it, and what can't be undone wants the family's ID", async 
 
 test("it answers one person, with a token made for it alone, and only while its time runs", async () => {
   const now = Math.floor(Date.now() / 1000);
+  const made = (minutes) => ({ iat: now - minutes * 60, nbf: now - minutes * 60, exp: now + 2_592_000 });
   const right = { UNTIL: Date.now() + 60_000, ...settings };
   const shut = [{ ...right, UNTIL: Date.now() - 1 }, ...Object.keys(right).flatMap((name) => [{ ...right, [name]: "" }, { ...right, [name]: undefined }])];
   const world = await start({ ...here, beside: [right, ...shut].map((one, n) => worker(JSON.parse(JSON.stringify(one)), `door-${n}`)) });
   const asks = async (token, { door = 0, path = "/families", headers = { "X-Operator": "ask" } } = {}) =>
     (await past(world, `door-${door}`)(path, { headers: { ...headers, ...(token !== undefined && { "Cf-Access-Jwt-Assertion": token }) } })).status;
 
-  assert.deepEqual([await asks(kit()), await asks(kit({ email: "Kit@Example.test" }))], [200, 200]);
+  for (const good of [kit(), kit({ email: "Kit@Example.test" }), kit({ claims: made(29) })]) assert.equal(await asks(good), 200);
   for (const n of shut.keys()) assert.equal(await asks(kit(), { door: n + 1 }), 401, JSON.stringify(shut[n]));
 
   const [head, body] = kit({ header: { alg: "none" } }).split(".");
@@ -255,7 +257,7 @@ test("it answers one person, with a token made for it alone, and only while its 
     "it says that it isn't signed": kit({ header: { alg: "none" } }),
     "changed after it was signed": [kit().split(".")[0], kit({ claims: { exp: now + 60 } }).split(".")[1], kit().split(".")[2]].join("."),
     "over": kit({ claims: { iat: now - 120, nbf: now - 120, exp: now - 60 } }),
-    "good for a month, from an hour ago": kit({ claims: { iat: now - 3600, nbf: now - 3600, exp: now + 2_592_000 } }),
+    "good for a month, but 31 minutes old": kit({ claims: made(31) }),
     "without an end": kit({ claims: { exp: undefined } }),
     "without a beginning": kit({ claims: { iat: undefined } }),
   };
@@ -281,10 +283,9 @@ test("it says why nobody gets in, and what is over", async () => {
   assert.match(said.at(-1), /^The new object is /);
 });
 
-test("it doesn't start without its settings, or with the app's application at Access", () => {
-  const good = { OBJECT_KEY: here.secrets.OBJECT_KEY, ACCESS_AUDIENCE: access.audience, ...settings };
+test("it doesn't start without its settings", () => {
+  const good = { OBJECT_KEY: here.secrets.OBJECT_KEY, ...settings };
   assert.equal(wrong(good), undefined);
   for (const name of Object.keys(good)) assert.match(wrong({ ...good, [name]: undefined }), new RegExp(name));
-  assert.match(wrong({ ...good, OPERATOR_AUDIENCE: access.audience }), /application of its own/);
   assert.match(wrong({ ...good, ACCESS_TEAM: "example.test/" }), /ACCESS_TEAM/);
 });

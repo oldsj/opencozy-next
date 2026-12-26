@@ -22,8 +22,8 @@ export async function isOperator(request, { ACCESS_TEAM, OPERATOR_AUDIENCE, OPER
       algorithms: ["RS256"],
       issuer,
       audience: OPERATOR_AUDIENCE,
-      requiredClaims: ["exp", "iat"],
-      maxTokenAge: MINUTES * 60, // also when Access's session is set to a month
+      requiredClaims: ["exp"],
+      maxTokenAge: MINUTES * 60, // also when Access's session is set to a month. It demands `iat`
       clockTolerance: 5, // our clocks may differ a little
     });
     return [payload.aud].flat().length === 1 && plain(payload.email) === plain(OPERATOR_EMAIL);

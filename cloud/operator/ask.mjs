@@ -4,7 +4,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, realpath } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { createInterface } from "node:readline";
@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { issuerOf, MINUTES } from "./access.js";
 
+const SIGN_IN_MINUTES = 5;
 const run = promisify(execFile);
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -80,13 +81,10 @@ async function guarded(ask, { url, team, patience }) {
 }
 
 /** What is wrong with the settings, if anything is. */
-export function wrong({ OBJECT_KEY = "", ACCESS_TEAM = "", ACCESS_AUDIENCE = "", OPERATOR_AUDIENCE = "", OPERATOR_EMAIL = "" }) {
+export function wrong({ OBJECT_KEY = "", ACCESS_TEAM = "", OPERATOR_AUDIENCE = "", OPERATOR_EMAIL = "" }) {
   if (Buffer.from(OBJECT_KEY, "base64").length !== 32) return "OBJECT_KEY has to be the app's own: 32 bytes in base64.";
   if (!/^[a-z\d-]+$/.test(ACCESS_TEAM)) return "ACCESS_TEAM has to be the team's name at Access, as the app has it.";
-  const tags = [ACCESS_AUDIENCE, OPERATOR_AUDIENCE];
-  if (!tags.every((tag) => /^\S+$/.test(tag))) return "ACCESS_AUDIENCE has to be the audience tag of the app's application at Access, and OPERATOR_AUDIENCE that of the operator's.";
-  // Otherwise who signs in to the app could come in here with that.
-  if (tags[0] === tags[1]) return "OPERATOR_AUDIENCE is the app's. The operator needs an application of its own at Access.";
+  if (!/^\S+$/.test(OPERATOR_AUDIENCE)) return "OPERATOR_AUDIENCE has to be the audience tag of the operator's own application at Access.";
   if (!/^[!-~]+@[!-~]+$/.test(OPERATOR_EMAIL)) return "OPERATOR_EMAIL has to be the address with which the operator signs in at Access.";
   return undefined;
 }
@@ -176,19 +174,22 @@ export async function outside(path) {
   return place;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+/** `folder` is this run's own, for wrangler's report and for all that cloudflared keeps, Access's tokens too. */
+async function main(folder) {
   const { OBJECT_KEY, OPERATOR_EMAIL, CLOUDFLARE_API_TOKEN, ...env } = process.env;
   const { ACCESS_TEAM, OPERATOR_AUDIENCE } = env;
   const stop = new AbortController();
-  const cloudflared = (...args) => run("cloudflared", args, { env, signal: stop.signal });
+  // cloudflared keeps its files in HOME. The browser that it opens gets the user's own back, or it may not find
+  // the key to its cookies.
+  const opener = process.platform === "darwin" ? "open" : "xdg-open";
+  await writeFile(join(folder, opener), `#!/bin/sh\nexec /usr/bin/env HOME="$OWN_HOME" PATH="$OWN_PATH" ${opener} "$@"\n`, { mode: 0o700 });
+  const moved = { ...env, HOME: folder, PATH: `${folder}:${env.PATH}`, OWN_HOME: env.HOME, OWN_PATH: env.PATH };
+  const cloudflared = (...args) => run("cloudflared", args, { env: moved, signal: stop.signal, timeout: SIGN_IN_MINUTES * 60_000, killSignal: "SIGKILL" });
   const missing = () => cloudflared("--version").then(() => undefined, () => "Install cloudflared, Cloudflare's program for signing in (on a Mac: brew install cloudflared).");
   const problem = wrong(process.env) ?? (await missing());
-  if (problem) {
-    console.error(`${problem} Nothing was deployed.`);
-    process.exit(1);
-  }
+  if (problem) throw new Error(`${problem} Nothing was deployed.`);
   const settings = ["--config", here("wrangler.jsonc")];
-  const report = join(await mkdtemp(join(tmpdir(), "opencozy-operator-")), "report");
+  const report = join(folder, "report");
   const wrangler = (args, input = "") => {
     const done = run(here("../node_modules/.bin/wrangler"), [...args, ...settings], { cwd: here(".."), env: { ...env, CLOUDFLARE_API_TOKEN, WRANGLER_OUTPUT_FILE_PATH: report } });
     done.child.stdin.on("error", () => {}).end(input); // if it ended before it read that, `done` says why
@@ -204,11 +205,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const send = (path, { headers, ...options }) => fetch(url + path, { ...options, headers: { "User-Agent": "opencozy-operator", ...headers } });
     return { url, send };
   };
-  /** cloudflared opens a browser if it has to, keeps the token (README.md says where) and hands it over. */
+  /** cloudflared opens a browser, waits for the token and hands it over. */
   const signIn = async (url) => {
     const login = cloudflared("access", "login", url);
     login.child.stderr.pipe(process.stderr); // the address to open, if no browser did
-    const { stdout } = await login.then(() => cloudflared("access", "token", `--app=${url}`)).catch(() => ({}));
+    const { stdout, killed } = await login.then(() => cloudflared("access", "token", `--app=${url}`)).catch(({ killed }) => ({ killed }));
+    if (killed) throw new Error(`Nobody signed in at Access within ${SIGN_IN_MINUTES} minutes. Start again when you can.`);
     if (!stdout) throw new Error("Nobody signed in at Access.");
     return stdout.trim();
   };
@@ -231,8 +233,20 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     stop.abort();
   };
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, end);
-  await operate({ lines, say: console.log, team: ACCESS_TEAM, deploy, signIn, remove, goOn: process.stdin.isTTY }).catch((error) => {
+  // The same when nobody reads any more what it says. Without this Node would end at once.
+  for (const stream of [process.stdout, process.stderr]) stream.on("error", end);
+  const done = operate({ lines, say: console.log, team: ACCESS_TEAM, deploy, signIn, remove, goOn: process.stdin.isTTY });
+  await done.finally(() => input.close()); // or it waits for somebody to type more
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const folder = await mkdtemp(join(tmpdir(), "opencozy-operator-"));
+  try {
+    await main(folder);
+  } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
-  });
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 }
