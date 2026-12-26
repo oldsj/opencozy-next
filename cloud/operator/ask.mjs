@@ -215,8 +215,10 @@ async function main(folder) {
     return stdout.trim();
   };
   const remove = async ({ leftOver }) => {
+    const gone = () => wrangler(["delete", "--force"]);
     try {
-      await wrangler(["delete", "--force"]);
+      // A second Ctrl-C ends the first try too.
+      await gone().catch((error) => (leftOver ? Promise.reject(error) : gone()));
       console.log(leftOver ? "One was left from an earlier time. It is deleted." : "Deleted.");
     } catch (error) {
       if (/code: (10007|10090)/.test(`${error.stdout}${error.stderr}`)) return; // there is none

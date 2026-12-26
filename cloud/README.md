@@ -172,11 +172,11 @@ that releases the app. What the second Worker needs of the rest it gets as secre
 1. Install `cloudflared`, Cloudflare's program for signing in from the command line: `brew install cloudflared` on a Mac.
 2. The account needs a workers.dev subdomain. The Worker's address is `opencozy-operator.<subdomain>.workers.dev`.
 3. **The second check** (Face ID, a fingerprint or a security key): turn it on at Access, and enroll the operator's in the App
-   Launcher, at `<team>.cloudflareaccess.com`, if there is none yet. Do this before the rest, because for the first one the
-   Google sign-in is enough.
-4. At Access, make a self-hosted application of its own for exactly that hostname, with no path. It stays there, also while
-   there is no Worker. Don't use the "Access" tab of the Worker itself: that rule is for one Worker, and each run makes a
-   new one.
+   Launcher, at `<team>.cloudflareaccess.com`, if there is none yet. The App Launcher is off at first: turn it on for exact
+   addresses only. Do this before the rest, because for the first one the Google sign-in is enough.
+4. At Access, make a self-hosted application of its own for exactly that hostname, with no path. Don't add the hostname to
+   the app's application instead: then a sign-in to the app would count here too. It stays there, also while there is no
+   Worker. Don't use the "Access" tab of the Worker itself: that rule is for one Worker, and each run makes a new one.
 5. Its only policy allows one address, the operator's. No bypass, no public path and no service token. It asks for the
    second check, as the app does.
 6. **Session duration: 30 minutes.** That is as long as the Worker answers, and it refuses a token that is older. The
@@ -186,7 +186,8 @@ that releases the app. What the second Worker needs of the rest it gets as secre
    waits for. Leave the binding cookie off too: it is for browsers only.
 8. Its audience tag is `OPERATOR_AUDIENCE`.
 
-`cloudflared` gets a folder of its own for each run, which goes at the end with the tokens in it.
+`cloudflared` gets a folder of its own for each run, which goes at the end with the tokens in it. If the computer stops in the
+middle of a run, delete `opencozy-operator-*` in the temporary folder (`$TMPDIR` on a Mac).
 
 If it says that Access doesn't stand in front of the Worker, or that the Worker doesn't let you in, one of these isn't
 right. All of this comes from Cloudflare's documentation and from `cloudflared` itself, and hasn't been tried on a real
