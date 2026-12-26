@@ -35,7 +35,10 @@ export async function house(home, { ask = (router) => router.get("/tv/allowances
       const { body } = await router.post("/tv/attempts", { attempts: [{ key, lastSeenAt: (await asks()).serverTime }] });
       return body.results[0].state;
     },
-    /** A TV is turned on (`playing`) or `off`, or does something else that a media player does. */
-    power: async (key, state) => (await hub.post("/tv/power", { key, state })).body,
+    /** A TV is turned on (`playing`) or `off`, or does something else that a media player does. `ago`: since how many seconds. */
+    power: async (key, state, ago) => {
+      const lastChanged = ago === undefined ? undefined : new Date(Date.parse((await asks()).serverTime) - ago * 1000).toISOString();
+      return (await hub.post("/tv/power", { key, state, lastChanged })).body;
+    },
   };
 }

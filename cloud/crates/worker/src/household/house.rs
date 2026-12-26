@@ -42,6 +42,10 @@ const QUIET_S: i64 = 30 * 60;
 /// How long "idle" or "paused" still means that a TV is on. A streaming box can stay like that with a
 /// dark screen.
 const IDLE_S: i64 = 15 * 60;
+/// How long an "off" from before a session doesn't end it: it may have been on its way while somebody turned
+/// the TV on. The house repeats a TV's state every five minutes, so if it still says so later, the TV was
+/// never on, and a child shouldn't pay for more.
+const LATE_OFF_S: i64 = 10 * 60;
 
 /// Which TVs may be online, and for how long. Reading, but it notes that the house asked: that keeps a
 /// child's session going.
@@ -138,9 +142,21 @@ pub fn watch(change: &Change) -> Result<(), Fault> {
 pub fn power(change: &Change, report: &TvPowerReport) -> Result<Answer, Fault> {
     let mut state = State::load(change, None)?;
     let unknown = || refused(404, "unknown_tv", "No TV has this key.");
-    let id = by_key(&state, &report.key).ok_or_else(unknown)?.0.id;
-    let since = report.last_changed.map(|at| Moment(at.as_second()));
-    if let Some(power) = meaning(&report.state, since, change.now.at) {
+    let (row, tv) = by_key(&state, &report.key).ok_or_else(unknown)?;
+    let id = row.id;
+    // If the house's clock is ahead, what it says later would look old.
+    let since = report
+        .last_changed
+        .map(|at| Moment(at.as_second()).min(change.now.at));
+    if let Some(power) = meaning(&report.state, since, change.now.at)
+        && !since.is_some_and(|since| is_late(row, tv, power, since, change.now.at))
+    {
+        if let Some(since) = since {
+            change.run(
+                "UPDATE tv SET reported = ?1->>'since' WHERE id = ?1->>'id' AND reported IS NOT ?1->>'since'",
+                json!({"id": id, "since": since.0}),
+            )?;
+        }
         let question = change.new_id()?;
         state.tvs.report_power(id, power, question, change.now)?;
         state.save(change, TvPromptSource::HomeAssistant)?;
@@ -152,6 +168,16 @@ pub fn power(change: &Change, report: &TvPowerReport) -> Result<Answer, Fault> {
         online: online(tv, change),
         asking: tv.question.is_some(),
     })
+}
+
+/// Whether a report is about a time that is over: the house has said something newer, or it is an "off" from
+/// before a session that has just started.
+fn is_late(row: &Row, tv: &Tv, power: Power, since: Moment, now: Moment) -> bool {
+    row.reported.is_some_and(|newest| since.0 < newest)
+        || power == Power::Off
+            && tv.session.as_ref().is_some_and(|session| {
+                since < session.started && now - session.started < LATE_OFF_S
+            })
 }
 
 /// What a media player's state says about the TV. Nothing for `unavailable` and words nobody knows.

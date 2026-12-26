@@ -104,10 +104,14 @@ function clockChange() {
 
 test("time goes to the family's own days, once, whether the household thins every night or after a long sleep", async () => {
   const { midnight, length } = clockChange();
-  const now = Math.floor(Date.now() / 1000);
+  // Each night takes the one home a minute or more further than the other. From noon, no midnight comes between them.
+  const [hour, minute] = new Date().toLocaleTimeString("en-GB", { timeZone: "America/New_York" }).split(":").map(Number);
+  const untilNoon = ((36 - hour) * HOUR - minute * 60) % DAY;
+  const now = Math.floor(Date.now() / 1000) + untilNoon;
   const [nightly, once] = await Promise.all([0, 1].map((n) => world.family({ name: "Maple House", adults: [["Olive", `night${n}@example.test`]], children: ["Robin"] })));
   const kept = {};
   for (const home of [nightly, once]) {
+    await home.pass(untilNoon);
     const [robin] = home.children;
     const parent = await home.as("adult");
     const { id: tv } = await parent.made("/tvs", { name: "Den TV" });

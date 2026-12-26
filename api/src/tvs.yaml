@@ -711,8 +711,9 @@ power:
       Send the state of Home Assistant's media_player and, when known, its last_changed. Turning on with nobody
       watching asks "Who's watching?"; off ends its session and withdraws its prompt; an open TV
       stays open either way. idle or paused unchanged for 15 minutes is unknown, not off.
-      unavailable and unknown change nothing. Repeating a state changes nothing, so retries are
-      safe; send a new UUID as the Idempotency-Key each time.
+      unavailable and unknown change nothing. With last_changed, a report that is older than the newest
+      one changes nothing, and neither does an off from before a session in that session's first ten
+      minutes. Repeating a state changes nothing, so retries are safe; send a new UUID as the Idempotency-Key each time.
     tags: [tvs]
     x-actors: [service]
     x-scopes: ['tv:report']

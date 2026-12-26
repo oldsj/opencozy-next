@@ -58,6 +58,7 @@ const LEFT_OUT = {
   "tv.power": "whether it is on now",
   "tv.power_at": "since when",
   "tv.quiet_from": "when to ask again who is watching",
+  "tv.reported": "how new the house's last word on that is",
   "tv.tried": "when it last tried to go online",
   "tv.tries_from": "since when it has tried",
   "tv_opening.session": "an ID",

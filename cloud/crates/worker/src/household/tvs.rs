@@ -116,6 +116,9 @@ pub const STEPS: &[&str] = &["
 ", "
     -- Whether the parents have heard that it is silent.
     ALTER TABLE house ADD COLUMN told INTEGER NOT NULL DEFAULT 0 CHECK (told IN (0, 1));
+", "
+    -- The newest `lastChanged` that the house has reported.
+    ALTER TABLE tv ADD COLUMN reported INTEGER;
 "];
 
 /// A TV as it is stored.
@@ -127,6 +130,7 @@ pub struct Row {
     room: Option<String>,
     power: TvPower,
     pub power_at: Option<i64>,
+    pub reported: Option<i64>,
     open_hours: Option<types::OpenHours>,
     open_until: Option<i64>,
     pub tries_from: Option<i64>,
@@ -251,7 +255,7 @@ impl State {
         }
         let rows: Vec<Row> = look.rows(
             "SELECT json_object('id', tv.id, 'number', number, 'name', name, 'room', room, 'power', power,
-                'power_at', power_at, 'open_hours', json(open_hours), 'open_until', open_until,
+                'power_at', power_at, 'reported', reported, 'open_hours', json(open_hours), 'open_until', open_until,
                 'tries_from', tries_from, 'tried', tried, 'quiet_from', quiet_from, 'version', version,
                 'question', json(iif(question.id IS NULL, NULL, json_object('id', question.id, 'source', source,
                     'created', question.created, 'asked', asked))),

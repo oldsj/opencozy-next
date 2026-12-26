@@ -187,6 +187,24 @@ test("time given or taken back while a TV runs counts what was watched first", a
   about((await home.rows("SELECT CAST(sum(seconds - used) AS TEXT) AS json FROM credit WHERE closed = 0"))[0], HOUR - 600);
 });
 
+test("an off that arrives late doesn't end a new session, and a real one does", async () => {
+  const { robin, den, playroom, at, pass, watch, history } = await family();
+  // The house's clock is an hour ahead for once. What it says later still counts.
+  await at.power("tv-1", "playing", -HOUR);
+  await watch(den, robin);
+  await pass(900);
+  const late = await at.power("tv-1", "off", 1200);
+  assert.deepEqual([late.power, late.online], ["on", true], "it was turned on since");
+  assert.equal((await at.power("tv-1", "off", 0)).online, false);
+  assert.equal((await history()).sessions[0].endReason, "tv_off");
+
+  // Nothing is known of this TV. If it is still off after a while, nobody is watching.
+  assert.equal((await watch(playroom, robin)).status, 200);
+  assert.equal((await at.power("tv-2", "off", 600)).online, true);
+  await pass(660);
+  assert.equal((await at.power("tv-2", "off", 1260)).online, false);
+});
+
 test("a TV that keeps trying asks the parents, and leaves them alone after a no", async () => {
   const { home, den, at, question, answer } = await family();
   const phone = await aPhone(home);
