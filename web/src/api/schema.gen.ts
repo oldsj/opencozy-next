@@ -2671,7 +2671,7 @@ export interface components {
             lastUsedAt: string | null;
             /** @description The phone gets pushes */
             pushRegistered: boolean;
-            /** @description This is the phone making the request */
+            /** @description This is the phone making the request, itself or in its app's web view */
             current: boolean;
         };
         PhoneSignedIn: {
@@ -2735,6 +2735,11 @@ export interface components {
             householdDay: string;
             /** Format: date-time */
             serverTime: string;
+            /**
+             * Format: date
+             * @description The family's first day here. Only there before it, while nothing can be ticked and nothing open is listed.
+             */
+            startsOn?: string;
             children: components["schemas"]["TodayChild"][];
         };
         /** @description Until it is 30 days old it has `at`, and from then on only the `day`. */

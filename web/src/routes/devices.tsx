@@ -24,6 +24,7 @@ import {
 
 import { $api, errorMessage, useAttempts, type Child, type Device, type DevicePairingOffer } from '../api/client';
 import { useFamilyTime } from '../offline/clock';
+import { Phones } from './phones';
 import { useReauth } from './reauth';
 
 const platformLabels: Record<Device['platform'], string> = { ios: 'iOS', android: 'Android' };
@@ -123,7 +124,7 @@ export function DevicesPage() {
     <>
       <PageHeader
         title="Devices"
-        description="The children’s iPads and phones. Each shows only its own child’s day."
+        description="The children’s iPads and phones, each with only its own child’s day, and the parents’ phones."
         actions={
           <ButtonPrimary onClick={() => { reauth.first(() => { setPaired(null); setPairing({ child: null, offer: null, deadline: null, known: [] }); }); }} disabled={live.length === 0}>
             Pair a device
@@ -168,6 +169,7 @@ export function DevicesPage() {
           </List>
         )}
       </Section>
+      <Phones />
       {devices.data && <LockMessage current={devices.data.lockMessage ?? null} fallback={devices.data.defaultLockMessage} />}
 
       <Sheet

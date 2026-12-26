@@ -145,7 +145,7 @@ function AccountFooter({ me }: { me: Me }) {
       </Button>
       {others.error && <Notice tone="error">{errorMessage(others.error)}</Notice>}
       {others.isSuccess ? (
-        <Notice tone="success">Your other browsers are signed out. Phones stay signed in.</Notice>
+        <Notice tone="success">Your other browsers are signed out. Phones stay signed in: sign those out under Devices.</Notice>
       ) : (
         <Button variant="quiet" disabled={others.isPending} onClick={signOutOthers}>
           {others.isPending ? 'Signing out…' : 'Sign out everywhere else'}

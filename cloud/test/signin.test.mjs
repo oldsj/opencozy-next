@@ -1,10 +1,10 @@
 // Signing in, in the browser and in the iPhone app: who gets in, and who must not.
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { after, test } from "node:test";
 import { operations } from "../local/contract.mjs";
 import { address } from "../local/things/displays.mjs";
-import { SITE, caller, challenge, each, here, start, token } from "../local/world.mjs";
+import { SITE, caller, challenge, each, here, point, start, token } from "../local/world.mjs";
 
 const world = await start();
 after(() => world.close());
@@ -178,7 +178,7 @@ test("a removed parent is out everywhere, at once", async () => {
   assert.equal((await (await maple.as("adult")).get("/today")).status, 200, "the others stay");
 });
 
-test("while a household hasn't moved here, a parent can sign in and nothing else", async () => {
+test("while a household hasn't moved here, a parent can sign in, and its days stay closed", async () => {
   const later = await world.family({ name: "Later House", adults: [["Fern", "fern@example.test"]], children: ["Lark"], started: false });
   const fern = session(await world.signIn(token("fern@example.test")));
   assert.equal((await fern.get("/auth/me")).status, 200);
@@ -189,6 +189,46 @@ test("while a household hasn't moved here, a parent can sign in and nothing else
   for (const answer of [await fern.get("/today"), await fern.post("/children", { name: "Finch" }), await (await later.as("phone")).get("/inbox")]) {
     assert.deepEqual([answer.status, answer.body.error.code], [409, "not_started"]);
   }
+});
+
+test("before a household has started, a parent can pair an iPad and a wall, and change nothing else", async () => {
+  const home = await world.family({ name: "Soon House", adults: [["Fern", "soon@example.test"]], children: ["Lark"], started: false });
+  const [lark] = home.children;
+  const fern = session(await world.signIn(token("soon@example.test")));
+  // What the two pages load: Devices, then Displays.
+  const read = async (path) => {
+    const answer = await fern.get(path);
+    assert.equal(answer.status, 200, `${path}: ${answer.text}`);
+    return answer.body;
+  };
+  assert.deepEqual((await read("/children")).items.map(({ id }) => id), [lark]);
+  assert.deepEqual((await read("/devices")).devices, []);
+  assert.deepEqual(await read("/displays"), []);
+  await read("/views");
+
+  const offer = await fern.made("/devices/pairings", { childId: lark });
+  const key = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const publicKey = Buffer.from(point(key.publicKey), "base64url").toString("base64");
+  const proof = sign("sha256", Buffer.from(["OPENCOZY-PAIR-V1", offer.code, publicKey].join("\n")), { key: key.privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url");
+  const headers = { "CF-Connecting-IP": address() };
+  const paired = await world.send("POST", "/api/device/pair", { headers, body: { code: offer.code, publicKey, proof, platform: "ios", name: "Lark's iPad" } });
+  assert.equal(paired.status, 201, paired.text);
+  assert.deepEqual((await read("/devices")).devices.map(({ id }) => id), [paired.body.device.id]);
+
+  const screen = await world.send("POST", "/api/display/pairings", { headers });
+  const wall = await fern.made("/displays", { code: screen.body.code, name: "Kitchen", scopes: ["today"] });
+  const Cookie = screen.headers.get("Set-Cookie").split(";")[0];
+  assert.equal((await world.send("POST", "/api/display/pairings/claim", { headers: { ...headers, Cookie } })).status, 200);
+  assert.deepEqual((await read("/displays")).map(({ id }) => id), [wall.id]);
+
+  const changes = [
+    ["POST", "/children", { name: "Finch" }],
+    ["POST", "/views", { name: "Kitchen", cards: [{ kind: "today", size: "full" }] }],
+    ["POST", "/chores", { childId: lark, title: "Feed the cat", points: 5 }],
+    ["PATCH", `/devices/${paired.body.device.id}`, { name: "Other" }],
+    ["DELETE", `/displays/${wall.id}`],
+  ];
+  for (const [method, path, body] of changes) assert.equal((await fern.send(method, path, body)).body?.error?.code, "not_started", `${method} ${path}`);
 });
 
 test("one network can't try to sign in without end", async () => {
@@ -259,8 +299,11 @@ test("a phone's web view has a session that is the phone's own: no younger, no l
   for (const end of [(one) => one.send("DELETE", "/phone/session"), (one) => parent.send("DELETE", `/phones/${one.id}`)]) {
     const other = await home.as("phone");
     const web = await open(other);
+    for (const one of [other, web]) {
+      assert.deepEqual((await one.get("/phones")).body.items.filter(({ current }) => current).map(({ id }) => id), [other.id]);
+    }
     assert.equal((await end(other)).status, 204);
-    assert.equal(await status(web), 401);
+    assert.deepEqual([(await other.get("/phone/session")).status, await status(web)], [401, 401]);
   }
   // An ID that isn't a phone's or a wall's ends nothing.
   const wall = await home.as("display", { scopes: ["today"] });

@@ -6929,7 +6929,7 @@ components:
           description: The phone gets pushes
           type: boolean
         current:
-          description: This is the phone making the request
+          description: This is the phone making the request, itself or in its app's web view
           type: boolean
     PhoneSignedIn:
       type: object
@@ -7076,6 +7076,10 @@ components:
         serverTime:
           type: string
           format: date-time
+        startsOn:
+          type: string
+          format: date
+          description: The family's first day here. Only there before it, while nothing can be ticked and nothing open is listed.
         children:
           type: array
           items:
