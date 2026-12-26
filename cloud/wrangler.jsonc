@@ -15,7 +15,8 @@
     "not_found_handling": "none",
     "run_worker_first": ["/api/*", "/signin", "/.well-known/*"]
   },
-  // Off until sign-in is set up. Then add the app's address as a custom domain.
+  // Both stay off: the app has one address, on its own domain. Once sign-in is set up, add it under "routes" as a
+  // custom domain, and the same name as HOST below. Sign-ins and paired devices belong to it, so choose it for good.
   "workers_dev": false,
   "preview_urls": false,
   // One household per object, and one directory that knows which is whose. "exports" replaces the older
