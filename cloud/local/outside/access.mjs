@@ -23,3 +23,6 @@ export function token(email, { claims = {}, header = {}, key = privateKey } = {}
   const signed = `${part({ alg: "RS256", kid: "one", ...header })}.${part({ ...good, ...claims })}`;
   return `${signed}.${sign("sha256", signed, key).toString("base64url")}`;
 }
+
+/** What Access answers for a page behind it to whoever shows no token that it takes. */
+export const loginPage = () => Response.redirect(`${address}/cdn-cgi/access/login/operator.example.test`);
