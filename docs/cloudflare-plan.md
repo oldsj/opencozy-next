@@ -131,7 +131,7 @@ cloud/
 
 | Who | How |
 |---|---|
-| Adults | Google, through Cloudflare Access, then an OpenCozy session: 30 days on the web, 90 on a phone. Details below |
+| Adults | Google, through Cloudflare Access, then an OpenCozy session: 30 days on the web, 90 on a phone. [To change](#access-every-time). Details below |
 | Children's iPads | A key in the iPad's secure chip, bound to one child, signs every request. It can never act as an adult |
 | Wall screen | Shows a code that an adult enters. It can do only the listed family actions: no approvals, no opening a TV, no settings. Parents are told if it turns up on another network and can remove it with one tap |
 | The house | One key per caller, each with one permission, replaceable on its own |
@@ -159,7 +159,12 @@ cloud/
   `workers.dev` or preview address. The operator's Worker, which is there only while it is used, has one. It sits fully behind
   an Access application of its own, for the operator alone ([The operator](../cloud/README.md#the-operator)).
 
-**Why not in front of everything?** Its sessions last [a month at most](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/),
+<a id="access-every-time"></a>**Decided December 26: Access is to check every request of a parent,** and the OpenCozy session goes. OpenCozy then
+remembers only one thing, for ten minutes: that a parent just confirmed with Google and the second check. Sensitive changes need
+that, and Access's own token doesn't show it. First a test on a real account, for the browser and for the iPhone app. Until it has
+passed, the code does what this section says. If only the iPhone app's part fails, the owner decides about that part again.
+
+**Why it wasn't in front of everything at first:** its sessions last [a month at most](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/),
 calls from a page fail when one runs out, and an Access or Google outage would lock out parents who are already signed in.
 Devices would need a way around it for most of the API anyway.
 
