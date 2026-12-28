@@ -25,7 +25,7 @@ const REMEMBER_MS: i64 = 60 * 1000;
 const REMEMBER_AT_MOST: usize = 1000;
 
 /// What works while a household hasn't moved in, or went back: signing in, pairing with what its
-/// two pages show, and what to take back.
+/// two pages show, keys for the house, which has to be ready before the family moves, and what to take back.
 const BEFORE_THE_START: &[Operation] = &[
     Operation::GetMe,
     Operation::GetSinceSwitch,
@@ -44,6 +44,9 @@ const BEFORE_THE_START: &[Operation] = &[
     Operation::ListDevices,
     Operation::ListDisplays,
     Operation::ListViews,
+    Operation::ListCredentials,
+    Operation::CreateCredential,
+    Operation::RevokeCredential,
 ];
 
 thread_local! {

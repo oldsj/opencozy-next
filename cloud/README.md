@@ -223,7 +223,8 @@ had there, and all of it is kept or nothing (`household/import.rs`).
 
 1. Make the family, its children with their old IDs: from `family.json`, out of an earlier backup. Something nearly always
    waits in that one, so the tool needs `--leave-waiting` there. That is fine, because only this file of it is used.
-   Parents sign in, and walls and devices are paired. Nothing else works yet, because it hasn't started.
+   Parents sign in, walls and devices are paired, and the house gets its keys. Until it has started, those keys hear only
+   `not_started`, which shows that they are good. Nothing else works yet.
 2. In the app from before, parents answer what waits for them, and give each one-time chore that isn't done yet a date
    after this day. Stop it when no time runs. Then make a backup of it, and [the files](#the-backup-from-before) from
    that, and go on the same day. Never start it again while this one says "started".

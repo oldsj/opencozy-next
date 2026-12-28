@@ -290,7 +290,7 @@ home isn't chosen yet, and nothing has been tried.
 - **One switch.** The new server says "not started" until its data is in. Apps and devices that know both servers use the
   old one until it says "started", and go back if it says "not started" again. An error never makes them change sides.
   - That answer comes from something so small that it works when the rest is broken. A parent can also change sides by hand.
-  - While "not started", the server accepts only sign-in, pairing and the import: no ticks, approvals or spending.
+  - While "not started", the server accepts only sign-in, pairing, keys for the house and the import: no ticks, approvals or spending.
   - Only one server is ever live. The old app never starts again while the new one could still say "started".
 - **The iPad app is updated in place,** because Apple allows one parental-controls app at a time. The update keeps the old
   pairing beside the new one, and parents' phones keep both sign-ins.

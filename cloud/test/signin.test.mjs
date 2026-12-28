@@ -213,7 +213,7 @@ test("while a household hasn't moved here, a parent can sign in, and its days st
   }
 });
 
-test("before a household has started, a parent can pair an iPad and a wall, and change nothing else", async () => {
+test("before a household has started, a parent can pair an iPad and a wall and make a key for the house, and change nothing else", async () => {
   const home = await world.family({ name: "Soon House", adults: [["Fern", "soon@example.test"]], children: ["Lark"], started: false });
   const [lark] = home.children;
   const fern = session(await world.signIn(token("soon@example.test")));
@@ -242,6 +242,15 @@ test("before a household has started, a parent can pair an iPad and a wall, and 
   const Cookie = screen.headers.get("Set-Cookie").split(";")[0];
   assert.equal((await world.send("POST", "/api/display/pairings/claim", { headers: { ...headers, Cookie } })).status, 200);
   assert.deepEqual((await read("/displays")).map(({ id }) => id), [wall.id]);
+
+  // The house is set up before the evening of the move: its key hears `not_started`, and a wrong one 401.
+  const { credential, secret } = await fern.made("/credentials", { kind: "service", name: "TV gate", scopes: ["tv:gate"], allChildren: true });
+  const gate = async (key) => (await world.send("GET", "/api/tv/allowances", { headers: { Authorization: `Bearer ${key}` } })).body.error.code;
+  assert.equal(await gate(secret), "not_started");
+  assert.deepEqual((await read("/credentials")).items.map(({ id }) => id), [credential.id]);
+  const lost = await fern.made("/credentials", { kind: "service", name: "Lost", scopes: ["tv:report"], allChildren: true });
+  assert.equal((await fern.send("DELETE", `/credentials/${lost.credential.id}`)).status, 204);
+  assert.notEqual(await gate(lost.secret), "not_started");
 
   const changes = [
     ["POST", "/children", { name: "Finch" }],

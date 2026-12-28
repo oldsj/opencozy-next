@@ -162,7 +162,7 @@ paths:
       operationId: getStarted
       summary: Whether this household has moved to this server
       description: |
-        Any credential of the household will do. A signed request isn't needed: `X-OpenCozy-Device` with the device's ID is enough, because the answer is one bit and holds nothing private. While it is false, this server takes only sign-in, pairing and the import, and everything else answers 409 `not_started`. A client that knows both servers uses the old one until it hears true, and goes back when it hears false. Any other answer, or none, changes nothing.
+        Any credential of the household will do. A signed request isn't needed: `X-OpenCozy-Device` with the device's ID is enough, because the answer is one bit and holds nothing private. While it is false, this server takes only sign-in, pairing, keys for the house and the import, and everything else answers 409 `not_started`. A client that knows both servers uses the old one until it hears true, and goes back when it hears false. Any other answer, or none, changes nothing.
       tags:
         - household
       x-actors:
