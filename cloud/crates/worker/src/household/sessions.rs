@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 const DAY_S: i64 = 24 * 60 * 60;
 pub const WEB_S: i64 = 30 * DAY_S;
-const PHONE_S: i64 = 90 * DAY_S;
+pub const PHONE_S: i64 = 90 * DAY_S;
 /// The app swaps its code at once.
 const CODE_S: i64 = 2 * 60;
 

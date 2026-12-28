@@ -26,6 +26,7 @@ const LEFT_OUT = {
   "device.silent": "whether parents were told that it is silent",
   door_change: "what the Directory hasn't heard yet",
   brought: "what each child had at the move: their points and time from before are listed",
+  ending: "when an app or a phone's sign-in ends, and whether parents were told",
   "entry.number": "the order of the list",
   "entry.source": "an ID",
   "entry.undoes": "an ID",

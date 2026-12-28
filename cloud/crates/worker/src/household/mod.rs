@@ -9,6 +9,7 @@ mod commands;
 mod credentials;
 pub mod devices;
 pub mod displays;
+mod ending;
 mod erase;
 mod export;
 mod google;
@@ -79,6 +80,7 @@ const AREAS: &[Area] = &[
     ("credentials", credentials::STEPS),
     ("devices", devices::STEPS),
     ("displays", displays::STEPS),
+    ("ending", ending::STEPS),
     ("google", google::STEPS),
     ("jobs", jobs::STEPS),
     ("learning", learning::STEPS),

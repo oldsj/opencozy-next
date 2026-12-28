@@ -68,7 +68,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUser
             await kid.refresh()
             return [.banner, .sound, .list]
         }
-        guard roles.role == .parent, let push = ApprovalPush(userInfo: notification.request.content.userInfo) else { return [] }
+        guard roles.role == .parent else { return [] }
+        let info = notification.request.content.userInfo
+        // News that isn't about the inbox, such as that this phone's sign-in ends soon.
+        if (info["opencozy"] as? [String: Any])?["type"] as? String == "notice" { return [.banner, .sound, .list] }
+        guard let push = ApprovalPush(userInfo: info) else { return [] }
         await parent.handleResolvedPush(push)
         await parent.refresh()
         return push.event == .resolved ? [.badge] : [.banner, .sound, .badge, .list]

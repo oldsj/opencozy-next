@@ -626,7 +626,7 @@ final class ParentModel {
         guard let api, let pushToken, pushToken != registeredPushToken else { return }
         let asked = credential
         do {
-            try await api.registerPushToken(PushTokenRequest(token: pushToken, environment: .current))
+            try await api.registerPushToken(PushTokenRequest(token: pushToken, environment: .current, appEndsAt: AppEnd.current))
             if asked == credential { registeredPushToken = pushToken }
         } catch {
             // Not fatal: the inbox still works by pull to refresh. Retried at next launch.

@@ -152,6 +152,7 @@ export function DevicesPage() {
                   d.child ? `${d.child.name}’s` : 'Not assigned to a child',
                   `paired ${date(d.pairedAt)}${d.madeBy ? ` by ${d.madeBy.name}` : ''}`,
                   d.lastSeenAt ? `seen ${time(d.lastSeenAt)}` : 'not seen yet',
+                  ...(d.appEndsAt ? [`app ends ${date(d.appEndsAt)}, install it again`] : []),
                 ].join(' · ')}
                 action={{ label: `Rename ${d.name}`, current: renaming?.id === d.id || reassigning?.id === d.id, onClick: choose(() => { update.reset(); setNewName(d.name); setRenaming(d); }) }}
               />

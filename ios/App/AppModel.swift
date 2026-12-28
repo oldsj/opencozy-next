@@ -297,7 +297,7 @@ final class AppModel {
     private func registerPushTokenIfNeeded() async {
         guard let api, let pushToken, pushToken != registeredPushToken else { return }
         do {
-            try await api.registerPushToken(PushTokenRequest(token: pushToken, environment: .current))
+            try await api.registerPushToken(PushTokenRequest(token: pushToken, environment: .current, appEndsAt: AppEnd.current))
             registeredPushToken = pushToken
         } catch {
             // Pushes are a convenience; the next sync tries again.

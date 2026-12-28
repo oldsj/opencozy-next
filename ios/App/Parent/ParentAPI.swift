@@ -139,12 +139,13 @@ enum PushEnvironment: String, Encodable, Sendable {
 /// Reads the property list inside a CMS-signed `embedded.mobileprovision` without
 /// verifying the signature (the system already did, at install).
 enum ProvisioningProfile {
-    static func entitlements(in data: Data) -> [String: Any]? {
+    static func entitlements(in data: Data) -> [String: Any]? { plist(in: data)?["Entitlements"] as? [String: Any] }
+
+    static func plist(in data: Data) -> [String: Any]? {
         guard let start = data.range(of: Data("<?xml".utf8)),
               let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex) else { return nil }
         let plist = data.subdata(in: start.lowerBound..<end.upperBound)
-        let root = try? PropertyListSerialization.propertyList(from: plist, format: nil) as? [String: Any]
-        return root?["Entitlements"] as? [String: Any]
+        return try? PropertyListSerialization.propertyList(from: plist, format: nil) as? [String: Any]
     }
 }
 
@@ -152,6 +153,10 @@ enum ProvisioningProfile {
 struct PushTokenRequest: Encodable, Equatable, Sendable {
     var token: String
     var environment: PushEnvironment
+    /// When this install stops opening (`AppEnd`). Only the new server knows it, see `forOldServer`.
+    var appEndsAt: String?
+
+    var forOldServer: PushTokenRequest { PushTokenRequest(token: token, environment: environment) }
 }
 
 struct PushTokenResponse: Decodable {}

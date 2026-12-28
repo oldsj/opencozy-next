@@ -68,7 +68,8 @@ example. The shared files get one line each, in alphabetical order.
 7. **Notifications.** `push::parents(change, What::…)` tells the parents, `push::device(change, id)` wakes a child's
    device. Both only write a job. An `Asked` is sent only while its item is in the inbox. When one leaves it other than
    by a parent's answer, say `Answered`. News that is told only once and that a parent must not miss is an alarm (`is_alarm`):
-   it waits for the end of a mute and for a parent's first phone, and `still_true` says when it has no use any more. `local/outside/apple.mjs` stands in for Apple in tests and keeps what was sent.
+   it waits for the end of a mute and for a parent's first phone, and `still_true` says when it has no use any more. What ends by itself, a phone's sign-in or an
+   installed app, is told a week before and on the last day (`ending.rs`), in spite of a mute that lasts longer. `local/outside/apple.mjs` stands in for Apple in tests and keeps what was sent.
 8. **Export.** A parent can download everything: a list in `export.rs` with your columns, or a line in
    `test/export.test.mjs` with the reason why one stays out.
 9. **Import.** If families had the same in the app from before, it comes along: [What an area adds](#what-an-area-adds).

@@ -186,6 +186,12 @@ A parent's phone does the same with its two sessions:
 
 When the old server is retired, `OldServer.swift` and everything named `old` can go.
 
+### When the app ends
+
+An installed app stops opening one day: one from Xcode when its provisioning profile ends, after a year at most, and one from TestFlight 90 days after its upload. The app sends that date when it registers for notifications (`App/API/AppEnd.swift`), only to the new server. It takes the earliest `ExpirationDate` of its own profile and its extensions'. TestFlight builds have none, so for them it counts 90 days from the build, whose time a build phase writes into `BuildDate.txt`.
+
+Parents get a notification a week before and on the last day, and see the date in **Manage → Devices** from 30 days before. Installing it again and opening it once ends the warnings. A parent's phone hears the same about its own app.
+
 ## Setting up a parent's device
 
 1. **Install** the app and choose **A parent's device**.
@@ -194,6 +200,7 @@ When the old server is retired, `OldServer.swift` and everything named `old` can
    - The app makes up a text and opens `/signin?for=app&challenge=<its SHA-256>`. The sheet ends at `opencozy://signin?code=…`, and `POST /api/phone/sessions` swaps the code and the text for this phone's `ocp_` session. The token is in the Keychain only and lasts 90 days. It goes to that server only: the app's requests follow no redirects.
    - Google signs nobody in inside a web view, so the web view never opens `/signin`. The app gets it a session of its own (`POST /api/phone/web-session`) and puts the `__Host-session` cookie in its store. The page's JavaScript sees neither the cookie nor the token.
    - When the page goes to `/signin?next=…`, for a sensitive change, the app stops that, shows the sheet, and opens `next` with the new session. The phone's session before is signed out. When the page goes to `/login`, because the web session ended, the app makes a new one, at most three in two minutes.
+   - A week before the 90 days are over, and again on the last day, the phone gets a notification. **Sign in again**, under the bell, starts a new session at any time.
    - **Sign out** is under the bell, or in the web app; either ends both. An adult can also sign the phone out in the web app, under **Devices**. The next request then gets OpenCozy's own 401, and the app asks to sign in.
    - The session is named after the phone. Without Apple's user-assigned-device-name entitlement, iOS only says "iPhone", so the app suggests the model and the date instead, for example "iPhone (iPhone17,3), 7 Nov 2026".
 

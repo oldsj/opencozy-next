@@ -405,6 +405,10 @@ schemas:
       lastSeenAt:
         type: string
         format: date-time
+      appEndsAt:
+        description: When the app on it stops opening, if that is less than 30 days away or over
+        type: string
+        format: date-time
   Devices:
     type: object
     additionalProperties: false

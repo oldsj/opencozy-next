@@ -41,6 +41,8 @@ const LINKS: i64 = 10;
 pub const PAGE_S: i64 = DAY_S;
 /// A device asks every few minutes while it is on and online. After this long, parents hear that it doesn't.
 const SILENT_S: i64 = 3 * DAY_S;
+/// From then on parents see when the app on a device ends.
+const APP_ENDS_SOON_S: i64 = 30 * DAY_S;
 const DAY_S: i64 = 24 * 60 * 60;
 /// What a locked device shows until a parent writes something else.
 const LOCKED: &str = "Earn time on the chore board, then spend your points in OpenCozy.";
@@ -460,14 +462,16 @@ fn devices(look: &Look, only: Option<Uuid>) -> Result<Vec<Device>, Fault> {
             json_patch('{}', json_object('id', device.id, 'name', credential.name, 'platform', platform,
                 'madeBy', json((SELECT json_object('id', adult.id, 'name', adult.name) FROM adult WHERE adult.id = maker)),
                 'pairedAt', strftime('%FT%TZ', credential.created, 'unixepoch'),
-                'lastSeenAt', strftime('%FT%TZ', used, 'unixepoch'))),
+                'lastSeenAt', strftime('%FT%TZ', used, 'unixepoch'),
+                'appEndsAt', (SELECT strftime('%FT%TZ', at, 'unixepoch') FROM ending
+                    WHERE ending.credential = device.id AND at < ?1->>'soon'))),
             '$.child', json(iif(child.id IS NULL, 'null',
                 json_object('id', child.id, 'name', child.name, 'color', color)))) AS json
          FROM device JOIN credential ON credential.id = device.id
             LEFT JOIN child ON child.id = children ->> '$[0]' AND archived IS NULL
          WHERE device.id = coalesce(?1->>'only', device.id)
          ORDER BY credential.created DESC, credential.rowid DESC",
-        json!({"only": only}),
+        json!({"only": only, "soon": (look.now.at + APP_ENDS_SOON_S).0}),
     )
 }
 

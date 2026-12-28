@@ -442,7 +442,7 @@ on('delete', '/views/{viewId}', ({ path }) => {
 });
 on('get', '/devices', () =>
   ok({
-    devices: live().map((k) => ({ id: `ipad-${k.id}`, name: `${k.name}’s iPad`, platform: 'ios', child: face(k), pairedAt: iso(Date.now() - 20 * day), lastSeenAt: iso(Date.now() - 2 * minute) })),
+    devices: live().map((k, i) => ({ id: `ipad-${k.id}`, name: `${k.name}’s iPad`, platform: 'ios', child: face(k), pairedAt: iso(Date.now() - 20 * day), lastSeenAt: iso(Date.now() - 2 * minute), ...(i === 0 && { appEndsAt: iso(Date.now() + 12 * day) }) })),
     lockMessage: null,
     defaultLockMessage: lockMessage,
   }),

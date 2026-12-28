@@ -317,7 +317,7 @@ test("a phone's web view has a session that is the phone's own: no younger, no l
   assert.deepEqual([await status(first), await status(second)], [401, 200], "one at a time");
 
   // In the last days of the phone it is shorter.
-  await home.pass(30 * 86_400 - 3600);
+  await home.pass(90 * 86_400 - 3600);
   assert.equal(await status(phone), 403, "a phone asks elsewhere, but is still signed in");
   const last = await open(phone);
   assert.ok(last.seconds > 0 && last.seconds < 3600, String(last.seconds));
