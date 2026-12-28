@@ -96,6 +96,23 @@ export function Chores() {
 
 const noop = () => undefined;
 
+/** At regular width the open editor sits beside the list, with Menu for all other pages. */
+export function SplitChores() {
+  return (
+    <ManageShell
+      className="oc-workspace oc-workspace--rail"
+      nav={<ManageNav groups={manageGroups('/manage/chores')} pinned={['/manage/inbox', '/manage/chores']} shortcut="/manage/inbox" />}
+    >
+      <div className="oc-split">
+        <Section title="Chores"><List><ListRow title="Feed the cat" meta="4 points" /></List></Section>
+        <Sheet placement="detail" open title="Edit Feed the cat" onClose={noop} footer={<Button variant="primary">Save</Button>}>
+          <Input label="Chore" defaultValue="Feed the cat" />
+        </Sheet>
+      </div>
+    </ManageShell>
+  );
+}
+
 function InboxRow({ item, saving = false }: { item: InboxItem; saving?: boolean }) {
   const meta = [item.child.name, item.points === undefined ? null : pointsLabel(item.points), kindLabels[item.kind], item.submittedAt]
     .filter(Boolean)

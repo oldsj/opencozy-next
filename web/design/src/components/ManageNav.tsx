@@ -31,6 +31,10 @@ export interface ManageNavProps extends HTMLAttributes<HTMLElement> {
   label?: string;
   /** Phone: the href of the item kept on the bar beside Menu, with its badge (the inbox). */
   shortcut?: string;
+  /** Show these destinations alongside Menu when the shell has room for two panes. */
+  pinned?: readonly string[] | undefined;
+  /** Tools sharing the compact navigation bar. */
+  tools?: ReactNode;
   /** Phone: the label of the button that opens every section. */
   menuLabel?: string;
 }
@@ -58,8 +62,10 @@ export function ManageNav({
   groups,
   label = 'Adult management',
   menuLabel = 'Menu',
+  pinned,
   renderLink = plainLink,
   shortcut,
+  tools,
   ...props
 }: ManageNavProps) {
   const [open, setOpen] = useState(false);
@@ -122,14 +128,29 @@ export function ManageNav({
         {foot}
       </div>
       <div className="oc-manage-nav__bar">
+        {pinned && (
+          <ul className="oc-manage-nav__pinned">
+            {items.filter((item) => pinned.includes(item.href)).map(({ badge, current: active, href, icon: Icon, label: name }) => (
+              <li key={href}>
+                {renderLink({
+                  href,
+                  className: cx('oc-manage-nav__item', active && 'oc-manage-nav__item--current'),
+                  'aria-current': active ? 'page' : undefined,
+                  children: <><Icon size={22} aria-hidden="true" />{name}<Badge count={badge} /></>,
+                })}
+              </li>
+            ))}
+          </ul>
+        )}
         <p className="oc-manage-nav__current">
           {CurrentIcon && <CurrentIcon aria-hidden="true" size={22} />}
           {current?.label}
         </p>
         {quick &&
-          !quick.current &&
+          (!quick.current || pinned) &&
           renderLink({
             href: quick.href,
+            'aria-current': quick.current ? 'page' : undefined,
             className: 'oc-manage-nav__shortcut',
             children: (
               <>
@@ -149,6 +170,7 @@ export function ManageNav({
           <Menu aria-hidden="true" size={22} />
           {menuLabel}
         </button>
+        {tools}
       </div>
       <Sheet
         open={open}

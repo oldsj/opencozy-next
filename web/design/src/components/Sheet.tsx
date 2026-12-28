@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 
 import { cx } from '../cx';
 
-export type SheetPlacement = 'adaptive' | 'right' | 'bottom';
+export type SheetPlacement = 'adaptive' | 'right' | 'bottom' | 'detail';
 
 export interface SheetProps extends Omit<DialogHTMLAttributes<HTMLDialogElement>, 'open' | 'onClose' | 'title'> {
   open: boolean;
@@ -13,12 +13,12 @@ export interface SheetProps extends Omit<DialogHTMLAttributes<HTMLDialogElement>
   description?: ReactNode;
   /** Actions: the primary one last. */
   footer?: ReactNode;
-  /** `adaptive` is a bottom sheet on narrow screens and a side sheet on wide ones. */
+  /** `detail` docks in a regular-width workspace. Otherwise it opens as a bottom sheet. */
   placement?: SheetPlacement;
   closeLabel?: string;
 }
 
-/** A modal sheet on the native <dialog>: focus is trapped and restored by the browser. */
+/** A native dialog. A docked detail leaves the list interactive, a modal traps focus. */
 export function Sheet({ children, className, closeLabel = 'Close', description, footer, onClose, open, placement = 'adaptive', title, ...props }: SheetProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = `oc-sheet-${useId().replaceAll(':', '')}`;
@@ -27,12 +27,35 @@ export function Sheet({ children, className, closeLabel = 'Close', description, 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
+    if (placement !== 'detail') {
+      if (!dialog.open) dialog.showModal();
+      return;
+    }
+    const place = () => {
+      const dock = getComputedStyle(dialog).getPropertyValue('--oc-docked').trim() === '1';
+      if (dialog.open && dialog.matches(':modal') === !dock) return;
+      // A native dialog can only change modality while closed. Keep the same form,
+      // including its caret, focus and scroll container, through both transitions.
+      const focus = document.activeElement;
+      const body = dialog.querySelector('.oc-sheet__body');
+      const offset = body?.scrollTop ?? 0;
+      if (dialog.open) dialog.close();
+      if (dock) dialog.show();
+      else dialog.showModal();
+      if (focus instanceof HTMLElement && dialog.contains(focus)) focus.focus({ preventScroll: true });
+      if (body) body.scrollTop = offset;
+    };
+    place();
+    const workspace = dialog.closest('.oc-manage-shell');
+    if (!workspace) return;
+    const observer = new ResizeObserver(place);
+    observer.observe(workspace);
+    observer.observe(dialog); // A larger root font can change the layout at the same window width.
+    return () => { observer.disconnect(); };
+  }, [open, placement]);
 
   function handleBackdropClick(event: MouseEvent<HTMLDialogElement>) {
-    if (event.target === event.currentTarget) onClose();
+    if (event.target === event.currentTarget && (placement !== 'detail' || event.currentTarget.matches(':modal'))) onClose();
   }
 
   if (!open) return null;
@@ -41,7 +64,7 @@ export function Sheet({ children, className, closeLabel = 'Close', description, 
     <dialog
       {...props}
       ref={dialogRef}
-      className={cx('oc-sheet', `oc-sheet--${placement}`, className)}
+      className={cx('oc-sheet', `oc-sheet--${placement}`, placement === 'detail' && 'oc-sheet--bottom', className)}
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       onCancel={(event) => {
@@ -49,6 +72,10 @@ export function Sheet({ children, className, closeLabel = 'Close', description, 
         onClose();
       }}
       onClick={handleBackdropClick}
+      onKeyDown={(event) => {
+        props.onKeyDown?.(event);
+        if (event.key === 'Escape' && !event.defaultPrevented && placement === 'detail' && !event.currentTarget.matches(':modal')) onClose();
+      }}
     >
       <div className="oc-sheet__surface">
         <header className="oc-sheet__header">
