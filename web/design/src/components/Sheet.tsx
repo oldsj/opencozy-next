@@ -1,7 +1,9 @@
-import { useEffect, useId, useRef, type DialogHTMLAttributes, type MouseEvent, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useId, useRef, type DialogHTMLAttributes, type MouseEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 import { cx } from '../cx';
+import { DetailHost } from './Panes';
 
 export type SheetPlacement = 'adaptive' | 'right' | 'bottom' | 'detail';
 
@@ -19,12 +21,30 @@ export interface SheetProps extends Omit<DialogHTMLAttributes<HTMLDialogElement>
 }
 
 /** A native dialog. A docked detail leaves the list interactive, a modal traps focus. */
-export function Sheet({ children, className, closeLabel = 'Close', description, footer, onClose, open, placement = 'adaptive', title, ...props }: SheetProps) {
+export function Sheet(props: SheetProps) {
+  const host = useContext(DetailHost);
+  if (!props.open) return null;
+  const dialog = <SheetDialog {...props} />;
+  if (props.placement !== 'detail' || host === undefined) return dialog;
+  return host && createPortal(dialog, host);
+}
+
+function SheetDialog({ children, className, closeLabel = 'Close', description, footer, onClose, open, placement = 'adaptive', title, ...props }: SheetProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = `oc-sheet-${useId().replaceAll(':', '')}`;
   const descriptionId = description ? `${titleId}-description` : undefined;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const trigger = document.activeElement;
+    const dialog = dialogRef.current;
+    return () => {
+      const restore = dialog?.contains(document.activeElement);
+      if (dialog?.open) dialog.close();
+      if (restore && trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, []);
+
+  useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (placement !== 'detail') {
@@ -39,10 +59,12 @@ export function Sheet({ children, className, closeLabel = 'Close', description, 
       const focus = document.activeElement;
       const body = dialog.querySelector('.oc-sheet__body');
       const offset = body?.scrollTop ?? 0;
-      if (dialog.open) dialog.close();
+      const switching = dialog.open;
+      if (switching) dialog.close();
       if (dock) dialog.show();
       else dialog.showModal();
       if (focus instanceof HTMLElement && dialog.contains(focus)) focus.focus({ preventScroll: true });
+      else if (switching && dock && focus instanceof HTMLElement) focus.focus({ preventScroll: true });
       if (body) body.scrollTop = offset;
     };
     place();
@@ -57,8 +79,6 @@ export function Sheet({ children, className, closeLabel = 'Close', description, 
   function handleBackdropClick(event: MouseEvent<HTMLDialogElement>) {
     if (event.target === event.currentTarget && (placement !== 'detail' || event.currentTarget.matches(':modal'))) onClose();
   }
-
-  if (!open) return null;
 
   return (
     <dialog

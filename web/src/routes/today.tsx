@@ -14,7 +14,7 @@ import {
   Section,
   TabBar,
   Tag,
-  TaskGroup,
+  TaskGroup, TwoColumns,
   TaskRow,
   TopBar,
 } from '@app/design';
@@ -127,7 +127,6 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
     groups.map((group) => (
       <TaskGroup
         key={group.id}
-        data-kind={kid ? group.kind : undefined}
         title={group.title}
         icon={group.kind === 'routine' ? Sunrise : ClipboardCheck}
         status={group.pending ? undefined : group.status}
@@ -151,6 +150,8 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
       </TaskGroup>
     ));
   const mine = kid ? today.data?.children.find((c) => c.child.id === kid.id) : undefined;
+  const routines = mine?.groups.filter((g) => g.kind === 'routine') ?? [];
+  const chores = mine?.groups.filter((g) => g.kind === 'chores') ?? [];
   const updated = today.dataUpdatedAt ? clock(new Date(today.dataUpdatedAt), household.timeZone).time : undefined;
   return (
     <AppFrame
@@ -185,15 +186,18 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
           ) : over ? (
             <NoListYet />
           ) : mine && mine.groups.length > 0 ? (
-            <Section title="Your list" className="kid-list">{groupsOf(kid, mine.groups)}</Section>
+            <Section title="Your list">
+              {routines.length && chores.length ? (
+                <TwoColumns secondary={groupsOf(kid, chores)}>{groupsOf(kid, routines)}</TwoColumns>
+              ) : groupsOf(kid, mine.groups)}
+            </Section>
           ) : (
             <EmptyState
               variant="surface"
               {...(today.data?.startsOn ? emptyList(today.data) : { title: 'Nothing on your list today', description: 'When a routine or chore is ready, it will show up here.' })}
             />
           )}
-          <KidTv childId={kid.id} />
-          <KidScreenTime kid={kid} />
+          <TwoColumns secondary={<KidScreenTime kid={kid} />}><KidTv childId={kid.id} /></TwoColumns>
         </>
       ) : (
         <WallView session={session.isLoading ? undefined : (session.data ?? null)} at={at} kids={today.data?.children.map((c) => c.child)}>

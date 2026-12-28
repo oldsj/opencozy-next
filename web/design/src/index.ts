@@ -25,6 +25,7 @@ export { Field } from './components/Field';
 export type { FieldProps } from './components/Field';
 export { Input, Textarea } from './components/Input';
 export type { InputProps, TextareaProps } from './components/Input';
+export { ListDetail, TwoColumns } from './components/Panes';
 export { List, ListRow } from './components/List';
 export type { ListProps, ListRowProps } from './components/List';
 export { ManageNav, ManageShell } from './components/ManageNav';

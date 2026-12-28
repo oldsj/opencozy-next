@@ -33,8 +33,6 @@ export interface ManageNavProps extends HTMLAttributes<HTMLElement> {
   shortcut?: string;
   /** Show these destinations alongside Menu when the shell has room for two panes. */
   pinned?: readonly string[] | undefined;
-  /** Tools sharing the compact navigation bar. */
-  tools?: ReactNode;
   /** Phone: the label of the button that opens every section. */
   menuLabel?: string;
 }
@@ -65,7 +63,6 @@ export function ManageNav({
   pinned,
   renderLink = plainLink,
   shortcut,
-  tools,
   ...props
 }: ManageNavProps) {
   const [open, setOpen] = useState(false);
@@ -147,7 +144,7 @@ export function ManageNav({
           {current?.label}
         </p>
         {quick &&
-          (!quick.current || pinned) &&
+          !quick.current &&
           renderLink({
             href: quick.href,
             'aria-current': quick.current ? 'page' : undefined,
@@ -170,7 +167,6 @@ export function ManageNav({
           <Menu aria-hidden="true" size={22} />
           {menuLabel}
         </button>
-        {tools}
       </div>
       <Sheet
         open={open}
@@ -200,7 +196,7 @@ export interface ManageShellProps extends HTMLAttributes<HTMLDivElement> {
 /** The adult pages' frame: a skip link, the ManageNav rail beside the page on a wide screen, its bar above it on a phone. */
 export function ManageShell({ children, className, mainId = 'main-content', nav, ...props }: ManageShellProps) {
   return (
-    <div {...props} className={cx('oc-manage-shell', className)}>
+    <div {...props} className={cx('oc-manage-shell oc-workspace', className)}>
       <a className="oc-app-frame__skip-link" href={`#${mainId}`}>
         Skip to content
       </a>

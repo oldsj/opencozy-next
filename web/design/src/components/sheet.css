@@ -147,7 +147,20 @@
 .oc-sheet--detail .oc-sheet__body { min-height: min(9rem, 45dvh); }
 .oc-sheet--detail .oc-segmented { flex-wrap: wrap; }
 .oc-sheet--detail .oc-segmented__option { min-width: var(--target-min); min-height: var(--target-min); flex: 1 1 auto; }
-.oc-sheet--detail .oc-segmented--days .oc-segmented__option { width: var(--target-min); }
+.oc-sheet--detail .oc-sheet__body { container: editor / inline-size; }
+.oc-sheet--detail .oc-segmented--days { display: grid; grid-template-columns: repeat(7, minmax(var(--target-min), 1fr)); }
+.oc-sheet--detail .oc-segmented--days .oc-segmented__option { width: 100%; }
+@container editor (width < 21rem) {
+  .oc-segmented.oc-segmented--days { grid-template-columns: repeat(4, minmax(var(--target-min), 1fr)); }
+}
+@container editor (width < 12rem) {
+  .oc-segmented.oc-segmented--days { grid-template-columns: repeat(auto-fit, minmax(var(--target-min), 1fr)); }
+}
+@container oc-workspace (width < 20rem) {
+  .oc-sheet--detail .oc-sheet__surface { display: block; }
+  .oc-sheet--detail .oc-sheet__body { overflow: visible; }
+  .oc-sheet--detail .oc-sheet__footer .oc-button { flex: 1; padding-inline: var(--space-xs); }
+}
 @container oc-workspace (min-width: 40rem) {
   .oc-sheet--detail {
     --oc-docked: 1;
