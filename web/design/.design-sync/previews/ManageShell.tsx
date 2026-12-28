@@ -1,4 +1,5 @@
 // @dsCard group="Layout"
+import { Bell, Ellipsis } from 'lucide-react';
 import { pointsLabel, Button, ButtonLink, CheckCircle, ConfirmDialog, DayPicker, Countdown, QrCode, qrModulesFromRows, ChoiceGroup, Input, Notice, SegmentedControl, Tag, List, ListDetail, ListRow, ManageNav, ManageShell, PageHeader, ProfileAvatar, Section, Sheet, Textarea } from '../../src';
 import {
   calendarErrorText,
@@ -90,7 +91,17 @@ const noop = () => undefined;
 export function SplitChores() {
   return (
     <ManageShell
-      nav={<ManageNav groups={manageGroups('/manage/chores')} pinned={['/manage/inbox', '/manage/chores']} shortcut="/manage/inbox" />}
+      nav={
+        <ManageNav
+          groups={manageGroups('/manage/chores')}
+          pinned={['/manage/inbox', '/manage/chores']}
+          shortcut="/manage/inbox"
+          railTools={<>
+            <Button variant="quiet" aria-label="Notifications"><Bell aria-hidden="true" /></Button>
+            <Button variant="quiet" aria-label="More"><Ellipsis aria-hidden="true" /></Button>
+          </>}
+        />
+      }
     >
       <ListDetail prompt="Choose a chore to edit">
         <Section title="Chores"><List><ListRow title="Feed the cat" meta="4 points" /></List></Section>

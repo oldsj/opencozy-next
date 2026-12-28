@@ -59,6 +59,10 @@
   container: child-day / inline-size;
   overflow-wrap: anywhere;
 }
+.oc-app-frame--person :is(.oc-top-bar, .oc-app-frame__content, .oc-tab-bar) {
+  padding-left: max(var(--space-lg), env(safe-area-inset-left));
+  padding-right: max(var(--space-lg), env(safe-area-inset-right));
+}
 .oc-app-frame--person .oc-top-bar {
   padding-top: max(var(--space-md), env(safe-area-inset-top));
 }
@@ -73,9 +77,11 @@
 .oc-app-frame--person .oc-tag { white-space: normal; }
 .oc-app-frame--person .oc-tab-bar__item { min-width: var(--target-kid); flex: 1; flex-wrap: wrap; padding-inline: var(--space-xs); }
 @container child-day (width < 20rem) {
-  .oc-app-frame--person .oc-tab-bar { padding: var(--space-xs) var(--space-xs) max(var(--space-xs), env(safe-area-inset-bottom)); }
+  .oc-app-frame--person .oc-tab-bar {
+    padding: var(--space-xs) max(var(--space-xs), env(safe-area-inset-right)) max(var(--space-xs), env(safe-area-inset-bottom)) max(var(--space-xs), env(safe-area-inset-left));
+  }
   .oc-app-frame--person .oc-tab-bar__item { flex-direction: column; }
-  .oc-app-frame--person .oc-app-frame__content { padding-inline: var(--space-sm); }
+  .oc-app-frame--person .oc-app-frame__content { padding-inline: max(var(--space-sm), env(safe-area-inset-left)) max(var(--space-sm), env(safe-area-inset-right)); }
   .oc-app-frame--person .oc-task-row--check { flex-direction: column; align-items: stretch; }
   .oc-app-frame--person .oc-task-row--check .oc-task-row__content { flex-basis: auto; }
   .oc-app-frame--person .oc-check-circle { align-self: flex-end; }

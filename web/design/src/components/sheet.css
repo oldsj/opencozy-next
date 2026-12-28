@@ -184,3 +184,14 @@
     box-shadow: var(--soft-shadow);
   }
 }
+
+/* Native bars may be on either side, including while Menu is open. */
+:is(.oc-workspace, .oc-app-frame--person) .oc-sheet:modal,
+.oc-workspace ~ .oc-confirm-dialog:modal {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+:is(.oc-workspace, .oc-app-frame--person) .oc-sheet:modal .oc-sheet__surface,
+.oc-workspace ~ .oc-confirm-dialog:modal .oc-sheet__surface {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.oc-workspace .oc-sheet--detail:modal .oc-sheet__footer { padding-bottom: var(--space-sm); }
