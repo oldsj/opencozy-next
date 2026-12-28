@@ -14,10 +14,22 @@ struct KidHomeView: View {
     @State private var session: WebSession?
 
     var body: some View {
-        content
-            .safeAreaInset(edge: .top, spacing: 0) { bar }
-            // A new pairing (possibly another server or child) starts over.
-            .task(id: model.pairingRevision) { await start() }
+        KidStack(openParent: openParent) {
+            VStack(spacing: 0) {
+                if let problem = model.accessProblem {
+                    Label(problem, systemImage: "lock.trianglebadge.exclamationmark.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding()
+                }
+                content
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden()
+        }
+        // A new pairing (possibly another server or child) starts over.
+        .task(id: model.pairingRevision) { await start() }
     }
 
     @ViewBuilder
@@ -33,31 +45,12 @@ struct KidHomeView: View {
             ContentUnavailableView {
                 Label("Can't open OpenCozy", systemImage: "exclamationmark.triangle")
             } description: {
-                Text(model.accessProblem ?? message)
+                if model.accessProblem == nil { Text(message) }
             } actions: {
                 Button("Try again") { Task { await session?.signIn(userInitiated: true) } }
                     .buttonStyle(.borderedProminent)
             }
         }
-    }
-
-    private var bar: some View {
-        HStack(spacing: 12) {
-            if let problem = model.accessProblem {
-                Label(problem, systemImage: "lock.trianglebadge.exclamationmark.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .lineLimit(2)
-            }
-            Spacer(minLength: 0)
-            Button("Parent", systemImage: "lock.shield", action: openParent)
-                .labelStyle(.iconOnly)
-                .font(.title3)
-                .frame(minWidth: 44, minHeight: 44)
-                .accessibilityLabel("Parent settings")
-        }
-        .padding(.horizontal, 12)
-        .background(.bar)
     }
 
     private func start() async {
@@ -70,9 +63,7 @@ struct KidHomeView: View {
         // Weak captures: the shell owns these closures.
         shell.onSignedOut = { [weak session] _ in Task { await session?.signIn() } }
         shell.onMessage = { message in
-            switch message {
-            case .screenTimeChanged: Task { await model.refresh() }
-            }
+            if case .screenTimeChanged = message { Task { await model.refresh() } }
         }
         shell.onPageLoaded = { Task { await model.refresh() } }
         shell.onRefresh = { [weak shell, weak session] in

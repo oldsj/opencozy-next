@@ -8,6 +8,7 @@ export function OnChores() {
     <ManageNav
       groups={manageGroups('/manage/chores')}
       shortcut="/manage/inbox"
+      pinned={['/manage/inbox', '/manage/children', '/manage/chores', '/manage/calendar']}
       back={{ href: '/today', label: 'Back to family' }}
       footer={<Button variant="quiet">Sign out</Button>}
     />

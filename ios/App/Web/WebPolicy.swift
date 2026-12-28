@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 /// Where the web view may go. Pure, so it's tested without WebKit.
@@ -78,19 +79,42 @@ enum WebPolicy {
     }
 }
 
-/// Messages the page may send to the app through
-/// `window.webkit.messageHandlers.opencozy.postMessage(…)`. Deliberately narrow
-/// (contract "Native bridge"): anything else is ignored.
+struct PageNavigation: Equatable {
+    let count: Int
+    let rail: Bool
+}
+
+/// The only messages accepted from the main frame of this app's origin.
+/// Opening a native control never chooses an action inside it.
 enum ShellMessage: Equatable {
-    /// A screen-time redemption happened in the page: re-sync shields now.
     case screenTimeChanged
+    case navigation(PageNavigation?)
+    case openNotifications
+    case openMore
 
     static let handlerName = "opencozy"
 
-    init?(body: Any) {
-        guard let dict = body as? [String: Any], let type = dict["type"] as? String else { return nil }
+    init?(body: Any, source: URL?, isMainFrame: Bool, origin: URL) {
+        guard isMainFrame, let source, WebPolicy.isSameOrigin(source, origin),
+              let dict = body as? [String: Any], let type = dict["type"] as? String else { return nil }
         switch type {
         case "screenTimeChanged": self = .screenTimeChanged
+        case "openNotifications": self = .openNotifications
+        case "openMore": self = .openMore
+        case "navigation":
+            // WebKit bridges both booleans and numbers to NSNumber. Swift casts
+            // alone also accept 1 as true and false as 0.
+            guard let value = dict["count"] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
+                  let count = value as? Int, (0...9999).contains(count),
+                  let rail = dict["rail"] as? NSNumber, CFGetTypeID(rail) == CFBooleanGetTypeID() else { return nil }
+            if let active = dict["active"] {
+                guard let flag = active as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else { return nil }
+                if !flag.boolValue {
+                    self = .navigation(nil)
+                    return
+                }
+            }
+            self = .navigation(PageNavigation(count: count, rail: rail.boolValue))
         default: return nil
         }
     }

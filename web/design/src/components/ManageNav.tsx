@@ -1,4 +1,4 @@
-import { useState, type ComponentType, type HTMLAttributes, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ComponentType, type HTMLAttributes, type ReactNode } from 'react';
 import { ArrowLeft, ChevronDown, Menu, type LucideProps } from 'lucide-react';
 
 import { cx } from '../cx';
@@ -33,6 +33,12 @@ export interface ManageNavProps extends HTMLAttributes<HTMLElement> {
   shortcut?: string;
   /** Show these destinations alongside Menu when the shell has room for two panes. */
   pinned?: readonly string[] | undefined;
+  /** An embedding app may take over the bar while keeping the same Menu sheet. */
+  externalToolbar?: boolean;
+  menu?: { open: boolean; setOpen: (open: boolean) => void };
+  railTools?: ReactNode;
+  /** Whether the shell has room for a rail, even while the host draws the bar. */
+  onRailChange?: (rail: boolean) => void;
   /** Phone: the label of the button that opens every section. */
   menuLabel?: string;
 }
@@ -56,16 +62,31 @@ function Badge({ count }: { count?: number | undefined }) {
 export function ManageNav({
   back,
   className,
+  externalToolbar,
   footer,
   groups,
   label = 'Adult management',
+  menu,
   menuLabel = 'Menu',
+  onRailChange,
   pinned,
+  railTools,
   renderLink = plainLink,
   shortcut,
   ...props
 }: ManageNavProps) {
-  const [open, setOpen] = useState(false);
+  const [localOpen, setLocalOpen] = useState(false);
+  const { open, setOpen } = menu ?? { open: localOpen, setOpen: setLocalOpen };
+  const nav = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const element = nav.current;
+    if (!element?.parentElement || !onRailChange || typeof ResizeObserver === 'undefined') return;
+    const measure = () => { onRailChange(getComputedStyle(element).getPropertyValue('--oc-shows-rail').trim() === '1'); };
+    const observer = new ResizeObserver(measure);
+    observer.observe(element.parentElement);
+    observer.observe(element);
+    return () => { observer.disconnect(); };
+  }, [onRailChange]);
   const items = groups.flatMap((g) => g.items);
   const current = items.find((i) => i.current);
   const quick = items.find((i) => i.href === shortcut);
@@ -110,10 +131,16 @@ export function ManageNav({
       ))}
     </>
   );
+  const menuButton = (
+    <button type="button" className="oc-manage-nav__menu" onClick={() => { setOpen(true); }}>
+      <Menu aria-hidden="true" size={22} />
+      {menuLabel}
+    </button>
+  );
   const foot = footer && <div className="oc-manage-nav__footer">{footer}</div>;
 
   return (
-    <nav {...props} className={cx('oc-manage-nav', className)} aria-label={label}>
+    <nav {...props} ref={nav} className={cx('oc-manage-nav', externalToolbar && 'oc-manage-nav--external', className)} aria-label={label}>
       <div className="oc-manage-nav__rail">
         <div className="oc-manage-nav__links">
           {links()}
@@ -123,6 +150,7 @@ export function ManageNav({
           </p>
         </div>
         {foot}
+        {railTools && <div className="oc-manage-nav__tools">{menuButton}{railTools}</div>}
       </div>
       <div className="oc-manage-nav__bar">
         {pinned && (
@@ -156,16 +184,8 @@ export function ManageNav({
               </>
             ),
           })}
-        <button
-          type="button"
-          className="oc-manage-nav__menu"
-          onClick={() => {
-            setOpen(true);
-          }}
-        >
-          <Menu aria-hidden="true" size={22} />
-          {menuLabel}
-        </button>
+        {menuButton}
+        {railTools && <div className="oc-manage-nav__tools">{railTools}</div>}
       </div>
       <Sheet
         open={open}

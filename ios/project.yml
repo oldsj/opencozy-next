@@ -48,6 +48,8 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         OpenCozyAppGroup: $(OPENCOZY_APP_GROUP)
         NSCameraUsageDescription: OpenCozy uses the camera to scan the pairing code shown in OpenCozy on another screen.
         # Parent mode: silent pushes refresh the inbox and badge.

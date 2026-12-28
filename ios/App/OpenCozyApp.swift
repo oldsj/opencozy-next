@@ -125,8 +125,13 @@ struct KidStack<Content: View>: View {
             content
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Parent", systemImage: "lock.shield") { openParent() }
-                            .disabled(parentDisabled)
+                        Button(action: openParent) {
+                            Image(systemName: "lock.shield")
+                                .frame(minWidth: 64, minHeight: 64)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Parent settings")
+                        .disabled(parentDisabled)
                     }
                 }
         }

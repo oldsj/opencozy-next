@@ -10,8 +10,7 @@ import WebKit
 /// - Navigation stays on the origin (`WebPolicy`); other links open in Safari.
 /// - A load that can't reach the server shows the offline state instead of a
 ///   blank page; pull to refresh retries.
-/// - The page may post `{type: "screenTimeChanged"}` to `opencozy` (main frame,
-///   canonical origin only); nothing else crosses the bridge.
+/// - Only ShellMessage values from this origin's main frame reach the app.
 @MainActor
 @Observable
 final class WebShell: NSObject {
@@ -26,6 +25,30 @@ final class WebShell: NSObject {
     let origin: URL
     let side: ServerSide
     private(set) var state: State = .idle
+
+    /// Belongs to one document. A page without a bridge keeps the native fallback.
+    private(set) var navigation: PageNavigation?
+    /// Counts the pages that went away. The next one has to be told who draws the bar, even if it reports the same
+    /// before the screen was updated.
+    private(set) var pagesGone = 0
+
+    private func forgetPage() {
+        navigation = nil
+        pagesGone += 1
+    }
+
+    enum Command: String {
+        case toolbar, rail, openInbox, openMenu
+    }
+
+    func send(_ command: Command) {
+        guard let webView = webViewStorage, let url = webView.url,
+              WebPolicy.isSameOrigin(url, origin), navigation != nil, state == .ready else { return }
+        webView.callAsyncJavaScript(
+            "window.dispatchEvent(new CustomEvent('opencozy', {detail: command}))",
+            arguments: ["command": command.rawValue], in: nil, in: .page
+        )
+    }
 
     /// A bridge message from the page.
     @ObservationIgnored var onMessage: (ShellMessage) -> Void = { _ in }
@@ -88,7 +111,7 @@ final class WebShell: NSObject {
         configuration.applicationNameForUserAgent = "OpenCozy-iOS"
         configuration.allowsInlineMediaPlayback = true
         configuration.userContentController.add(MessageProxy(self), contentWorld: .page, name: ShellMessage.handlerName)
-        let webView = WKWebView(frame: .zero, configuration: configuration)
+        let webView = ShellWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -110,6 +133,8 @@ final class WebShell: NSObject {
             }
         }
         let refresh = UIRefreshControl()
+        refresh.layer.zPosition = 1
+        refresh.tintColor = .systemBlue
         refresh.addAction(UIAction { [weak self] _ in self?.refresh() }, for: .valueChanged)
         webView.scrollView.refreshControl = refresh
         return webView
@@ -132,17 +157,17 @@ final class WebShell: NSObject {
     }
 
     fileprivate func receive(_ message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, isOwnOrigin(message.frameInfo.securityOrigin),
-              let parsed = ShellMessage(body: message.body) else { return }
-        onMessage(parsed)
-    }
-
-    private func isOwnOrigin(_ securityOrigin: WKSecurityOrigin) -> Bool {
+        let securityOrigin = message.frameInfo.securityOrigin
         var components = URLComponents()
         components.scheme = securityOrigin.protocol
         components.host = securityOrigin.host
         if securityOrigin.port != 0 { components.port = securityOrigin.port }
-        return components.url.map { WebPolicy.isSameOrigin($0, origin) } ?? false
+        guard let parsed = ShellMessage(body: message.body, source: components.url,
+                                        isMainFrame: message.frameInfo.isMainFrame, origin: origin) else { return }
+        if case .navigation(let page) = parsed {
+            if let page { navigation = page } else { forgetPage() }
+        }
+        onMessage(parsed)
     }
 
     /// Cancellations (ours, or a newer navigation replacing this one) aren't failures.
@@ -190,6 +215,10 @@ extension WebShell: WKNavigationDelegate {
         return .allow
     }
 
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        forgetPage()
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         state = .ready
         endRefreshing()
@@ -211,10 +240,12 @@ extension WebShell: WKNavigationDelegate {
             if state == .loading { state = .idle }
             return
         }
+        forgetPage()
         state = .unreachable
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        forgetPage()
         reload()
     }
 }
@@ -288,7 +319,7 @@ struct WebShellView: View {
     var body: some View {
         ZStack {
             WebViewHost(webView: shell.webView)
-                .ignoresSafeArea(edges: .bottom)
+                .ignoresSafeArea() // the keyboard too: WebKit scrolls to the field, and a shorter page would cut it off
                 .opacity(shell.state == .ready ? 1 : 0)
             switch shell.state {
             case .idle, .loading:
@@ -315,6 +346,15 @@ struct UnreachableView: View {
         } actions: {
             Button("Try again", action: retry).buttonStyle(.borderedProminent)
         }
+    }
+}
+
+/// UIKit pins the refresh control to the scroll view's top. Move the spinner
+/// below the system bar without adding an inset to the page itself.
+private final class ShellWebView: WKWebView {
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        scrollView.refreshControl?.layer.sublayerTransform = CATransform3DMakeTranslation(0, safeAreaInsets.top, 0)
     }
 }
 

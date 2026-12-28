@@ -90,7 +90,7 @@ function PageLayout(): ReactNode {
   if (me) return <AdultShell me={me} />;
   if (me === null && !onSignIn) return null;
   return (
-    <main className="mx-auto max-w-2xl px-4 py-10">
+    <main className="oc-reading-page mx-auto max-w-2xl">
       <Outlet />
     </main>
   );

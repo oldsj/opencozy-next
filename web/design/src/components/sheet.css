@@ -142,7 +142,7 @@
 .oc-sheet--detail .oc-sheet__description { font-size: var(--font-size-meta); }
 .oc-sheet--detail .oc-sheet__footer {
   justify-content: flex-end;
-  padding-block: var(--space-sm) max(var(--space-sm), env(safe-area-inset-bottom));
+  padding-block: var(--space-sm);
 }
 .oc-sheet--detail .oc-sheet__body { min-height: min(9rem, 45dvh); }
 .oc-sheet--detail .oc-segmented { flex-wrap: wrap; }
@@ -166,6 +166,12 @@
   .oc-sheet--detail .oc-sheet__body { overflow: visible; }
   .oc-sheet--detail .oc-sheet__footer .oc-button { flex: 1; padding-inline: var(--space-xs); }
 }
+/* In a short window the keyboard can leave less than a field between
+   a fixed header and footer. Scroll them with the rest of the form. */
+@media (max-height: 30rem) {
+  .oc-sheet--detail .oc-sheet__surface { display: block; }
+  .oc-sheet--detail .oc-sheet__body { overflow: visible; }
+}
 @container oc-workspace (min-width: 40rem) {
   .oc-sheet--detail {
     --oc-docked: 1;
@@ -183,4 +189,14 @@
     border-radius: var(--panel-radius);
     box-shadow: var(--soft-shadow);
   }
+}
+
+/* Native bars may be on either side, including while Menu is open. */
+:is(.oc-workspace, .oc-app-frame--person) .oc-sheet:modal,
+.oc-workspace ~ .oc-confirm-dialog:modal {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+:is(.oc-workspace, .oc-app-frame--person) .oc-sheet:modal .oc-sheet__surface,
+.oc-workspace ~ .oc-confirm-dialog:modal .oc-sheet__surface {
+  padding-bottom: env(safe-area-inset-bottom);
 }

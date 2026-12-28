@@ -6,7 +6,7 @@
   justify-content: space-between;
   gap: var(--space-xl);
   margin-inline: auto;
-  padding: var(--space-lg) 1.25rem 0;
+  padding: max(var(--space-lg), env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right)) 0 max(1.25rem, env(safe-area-inset-left));
 }
 
 .oc-top-bar__ambient {

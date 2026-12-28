@@ -30,7 +30,12 @@ import { Button, PageHeader, Section } from '@app/design';
 ## Parent pages
 
 `ManageShell` uses its own width. Below 40rem it shows the top bar. From 40rem it shows
-`ManageNav`’s pinned links and Menu. From 64rem it shows all groups. Inside it use
+`ManageNav`’s pinned links and Menu. From 64rem it shows all groups. Inside the iPhone app, `onRailChange` reports the same
+container decision even when the native toolbar is visible. Only set `externalToolbar`
+after the app accepts the controls. Pass `menu` to open the same sheet from either bar
+and `railTools` for the app's buttons at the foot of the rail.
+
+Inside the shell use
 
 - `ListDetail` with a short `prompt` and `ListRow action` for one named target per editable row.
 - `TwoColumns secondary={…}` for two groups. The children come first on a phone.

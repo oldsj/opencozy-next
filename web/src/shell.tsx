@@ -1,8 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
+import { Link, Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
+import { useEffect, useState } from 'react';
 import {
+  Bell,
   CalendarDays,
   ClipboardCheck,
+  Ellipsis,
   Gift,
   Hourglass,
   House,
@@ -25,6 +28,7 @@ import {
 import { Button, ManageNav, ManageShell, Notice, type ManageNavGroup, type ManageNavItem } from '@app/design';
 
 import { $api, errorMessage, meQuery, useAttempts, type Me } from './api/client';
+import { listenForNavigation, reportNavigation, showNativeControl, type NavigationOwner } from './api/native';
 import { EditProvider, useDiscard } from './edits';
 import { FamilyZone } from './offline/clock';
 import { TV_REFRESH_MS } from './routes/tv';
@@ -102,12 +106,50 @@ export function AdultShell({ me }: { me: Me }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const waiting = useWaiting();
   const navGroups = manageGroups(path, waiting);
+  const router = useRouter();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [rail, setRail] = useState<boolean>();
+  const [owner, setOwner] = useState<NavigationOwner>();
+
+  useEffect(() => listenForNavigation((command) => {
+    switch (command) {
+      case 'toolbar':
+      case 'rail':
+        setOwner(command);
+        break;
+      case 'openInbox':
+        setMenuOpen(false);
+        void router.navigate({ to: '/inbox' });
+        break;
+      case 'openMenu':
+        setMenuOpen(true);
+        break;
+    }
+  }), [router]);
+  useEffect(() => {
+    if (rail !== undefined) reportNavigation(waiting ?? 0, rail);
+  }, [waiting, rail]);
+
+  const tools = owner === 'rail' && (
+    <>
+      <Button variant="quiet" aria-label="Notifications" onClick={() => { showNativeControl('openNotifications'); }}>
+        <Bell aria-hidden="true" size={22} />
+      </Button>
+      <Button variant="quiet" aria-label="More" onClick={() => { showNativeControl('openMore'); }}>
+        <Ellipsis aria-hidden="true" size={22} />
+      </Button>
+    </>
+  );
   return (
     <EditProvider>
       <ManageShell
         nav={
           <ManageNav
             groups={navGroups}
+            onRailChange={setRail}
+            menu={{ open: menuOpen, setOpen: setMenuOpen }}
+            externalToolbar={owner === 'toolbar'}
+            railTools={tools}
             pinned={['/', '/inbox', '/children', '/chores', '/calendar']}
             shortcut="/inbox"
             renderLink={({ href, target, ...props }) => <Link to={href} {...props} {...(target ? { target } : {})} />}
