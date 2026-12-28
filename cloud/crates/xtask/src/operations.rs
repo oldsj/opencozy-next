@@ -22,6 +22,9 @@ const KINDS: [&str; 7] = [
 const BODY: u64 = 64 << 10;
 const LARGEST_BODY: u64 = 1 << 20;
 
+/// Answers that aren't JSON have no type of ours: the handler writes them.
+const NOT_JSON: [&str; 2] = ["application/octet-stream", "text/plain"];
+
 struct Operation {
     id: String,
     tag: String,
@@ -200,7 +203,13 @@ fn answers(
     let mut secret = None;
     for (status, answer) in map(operation.get("responses").ok_or("responses is missing")?)? {
         let answer = map(contract.follow(answer)?)?;
-        if !status.starts_with('2') || !answer.contains_key("content") {
+        let Some(content) = answer.get("content").filter(|_| status.starts_with('2')) else {
+            continue;
+        };
+        if map(content)?
+            .keys()
+            .all(|kind| NOT_JSON.contains(&kind.as_str()))
+        {
             continue;
         }
         let schema = json_schema(answer)?;

@@ -88,6 +88,8 @@ tags:
     description: Home tiles - values the house sends, such as a temperature, only to show
   - name: views
     description: Dashboard views - which cards a wall display shows, in what order
+  - name: backup
+    description: What the house fetches each night, for a copy outside the server
   - name: mcp
     description: The assistant's Model Context Protocol endpoint
 
@@ -271,6 +273,10 @@ paths:
     $ref: tiles.yaml#/houseTiles
   /house/calendar:
     $ref: calendar.yaml#/houseEvents
+  /house/backup:
+    $ref: backup.yaml#/backup
+  /house/totals:
+    $ref: backup.yaml#/totals
   /learning/rules:
     $ref: learning.yaml#/rules
   /learning/rules/{ruleId}:

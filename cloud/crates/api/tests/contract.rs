@@ -238,7 +238,7 @@ fn a_query_has_limits_too() {
 /// and nothing else.
 #[test]
 fn a_house_key_can_do_nothing_else() {
-    let keys: [(&str, &[Operation]); 5] = [
+    let keys: [(&str, &[Operation]); 6] = [
         (
             "tv:gate",
             &[Operation::TvAllowances, Operation::ReportTvAttempts],
@@ -250,6 +250,10 @@ fn a_house_key_can_do_nothing_else() {
         ),
         ("home:report", &[Operation::ReportHomeTiles]),
         ("calendar:report", &[Operation::ReplaceHouseEvents]),
+        (
+            "backup:copy",
+            &[Operation::GetHouseBackup, Operation::GetHouseTotals],
+        ),
     ];
     for (scope, own) in keys {
         for operation in Operation::ALL {
