@@ -18,12 +18,13 @@ import {
   ProfileAvatar,
   Section,
   SegmentedControl,
-  Sheet,
+  TwoColumns,
   Tag,
   Textarea,
 } from '@app/design';
 
 import { $api, errorMessage, useAttempts, type Child } from '../api/client';
+import { EditSheet, useOpenEditor, useDraft } from '../edits';
 import { RouterButtonLink } from '../link';
 import type { components } from '../api/schema.gen';
 import { clockLabel, useFamilyTime } from '../offline/clock';
@@ -53,19 +54,19 @@ export function ScreenTimePage() {
   const children = $api.useQuery('get', '/children');
   const kids = children.data?.items ?? [];
   return (
-    <>
+    <TwoColumns secondary={<BlockedWebsites />}>
       <PageHeader title="Screen time" description="iPad time each child can use, and when. Time bought with points is canceled under Chosen rewards." />
       {children.isError && <Notice tone="error">{errorMessage(children.error)}</Notice>}
       {kids.map((c) => (
         <ChildScreenTime key={c.id} child={c} />
       ))}
       {children.isSuccess && kids.length === 0 && <EmptyState variant="surface" icon={Users} title="No children yet" description="Add a child to give them iPad time." action={<RouterButtonLink to="/children" variant="primary">Add a child</RouterButtonLink>} />}
-      <BlockedWebsites />
-    </>
+    </TwoColumns>
   );
 }
 
 function ChildScreenTime({ child }: { child: Child }) {
+  const choose = useOpenEditor();
   const time = useFamilyTime();
   const queryClient = useQueryClient();
   const path = { params: { path: { childId: child.id } } };
@@ -148,20 +149,20 @@ function ChildScreenTime({ child }: { child: Child }) {
             </Notice>
           )}
           <div className="flex flex-wrap gap-3">
-            <ButtonPrimary onClick={() => { grant.reset(); setGiving(true); }}>Give time…</ButtonPrimary>
+            <ButtonPrimary onClick={choose(() => { grant.reset(); setGiving(true); })}>Give time…</ButtonPrimary>
             {s.runningSeconds > 0 && (
               <Button variant="danger" onClick={() => { end.reset(); setEnding('now'); }}>End now…</Button>
             )}
             {s.queuedSeconds > 0 && (
               <Button onClick={() => { end.reset(); setEnding('queued'); }}>Cancel queued…</Button>
             )}
-            <Button variant="quiet" onClick={() => { setEditingHours(true); }}>Allowed hours…</Button>
+            <Button variant="quiet" onClick={choose(() => { setEditingHours(true); })}>Allowed hours…</Button>
           </div>
           <BankedTime name={child.name} credits={st.credits} inUse="Time already started isn’t touched." forfeit={forfeit} onTakeBack={takeBack} />
         </div>
       )}
 
-      <GiveTime
+      {giving && <GiveTime
         open={giving}
         name={child.name}
         pending={grant.isPending}
@@ -174,7 +175,7 @@ function ChildScreenTime({ child }: { child: Child }) {
             { onSettled: attempts.settleIfAnswered(attempt), onSuccess: () => { setGiving(false); } },
           );
         }}
-      />
+      />}
       <EndTime
         scope={ending}
         child={child}
@@ -266,14 +267,14 @@ export function GiveTime({
   const [minutes, setMinutes] = useState<(typeof giveMinutes)[number]>('30');
   const [startNow, setStartNow] = useState(false);
   return (
-    <Sheet
+    <EditSheet
+      draft={{ minutes, startNow }}
       open={open}
       onClose={onClose}
       title={`Give ${name} ${tv ? 'TV' : 'iPad'} time`}
       description={tv ? 'It’s added to their TV time. If they’re watching now, they can watch longer.' : 'It goes into the bank for them to start, or starts now.'}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
           <ButtonPrimary disabled={pending} onClick={() => { onGive(Number(minutes), startNow); }}>
             Give {minutesLabel(Number(minutes))}
           </ButtonPrimary>
@@ -285,7 +286,7 @@ export function GiveTime({
         <SegmentedControl label="How long" value={minutes} onChange={setMinutes} options={giveMinutes.map((m) => ({ value: m, label: minutesLabel(Number(m)) }))} />
         {!tv && <Checkbox label="Start now" hint="Unlocks the iPad right away, even outside allowed hours." checked={startNow} onChange={(e) => { setStartNow(e.target.checked); }} />}
       </div>
-    </Sheet>
+    </EditSheet>
   );
 }
 
@@ -347,14 +348,14 @@ function AllowedHoursSheet({ child, hours, onClose, onSaved }: { child: Child; h
     save.mutate({ params: { ...attempts.params(attempt), path: { childId: child.id } }, body }, { onSettled: attempts.settleIfAnswered(attempt) });
   };
   return (
-    <Sheet
+    <EditSheet
+      draft={{ limited, h }}
       open
       onClose={onClose}
       title={`When ${child.name} can use iPad time`}
       description="School nights are Sunday to Thursday. Time running at the end of the hours stops, and the rest stays banked."
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
           <ButtonPrimary type="submit" form="allowed-hours" disabled={save.isPending}>Save</ButtonPrimary>
         </>
       }
@@ -375,7 +376,7 @@ function AllowedHoursSheet({ child, hours, onClose, onSaved }: { child: Child; h
           </>
         )}
       </form>
-    </Sheet>
+    </EditSheet>
   );
 }
 
@@ -419,6 +420,7 @@ function WebFilterForm({
   const attempts = useAttempts();
   const [portals, setPortals] = useState(filter.gamePortals.join('\n'));
   const [games, setGames] = useState(filter.games.join('\n'));
+  useDraft({ portals, games });
   const names = new Set(domainsFromText(`${portals}\n${games}`).map((name) => name.toLowerCase().replace(/\.$/, '')));
   const over = names.size - IPAD_BLOCKS;
   const submit = (e: SyntheticEvent) => {

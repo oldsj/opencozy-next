@@ -2,15 +2,17 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Users } from 'lucide-react';
 import { useState, type ReactNode, type SyntheticEvent } from 'react';
 
-import { Button, ButtonPrimary, ConfirmDialog, EmptyState, Input, List, ListRow, Notice, PageHeader, ProfileAvatar, Section, Sheet } from '@app/design';
+import { Button, ButtonPrimary, ConfirmDialog, EmptyState, Input, List, ListRow, Notice, PageHeader, ProfileAvatar, Section, ListDetail } from '@app/design';
 
 import { $api, errorMessage, useAttempts, type Child } from '../api/client';
+import { EditSheet, useOpenEditor, useDraft } from '../edits';
 import { RouterButtonLink } from '../link';
 import { EditError } from './edit-error';
 
 // Manage: the children. Each has their points; archiving takes a child off every screen and
 // keeps their points and history.
 export function ChildrenPage() {
+  const choose = useOpenEditor();
   const queryClient = useQueryClient();
   const children = $api.useQuery('get', '/children', { params: { query: { includeArchived: true } } });
   const refresh = () => queryClient.invalidateQueries();
@@ -44,11 +46,11 @@ export function ChildrenPage() {
       { onSettled: attempts.settleIfAnswered(attempt), onSuccess: done },
     );
   };
-  const openAdd = () => { add.reset(); setAdding(true); };
+  const openAdd = () => { add.reset(); setName(''); setAdding(true); };
 
   return (
-    <>
-      <PageHeader title="Children" description="Who the family board is for. Each child has their own color, list and points." actions={<ButtonPrimary onClick={openAdd}>Add a child</ButtonPrimary>} />
+    <ListDetail prompt="Choose a child to manage">
+      <PageHeader title="Children" description="Who the family board is for. Each child has their own color, list and points." actions={<ButtonPrimary onClick={choose(openAdd)}>Add a child</ButtonPrimary>} />
       {children.isError && <Notice tone="error">{errorMessage(children.error)}</Notice>}
       {update.error && !renaming && !archiving && <Notice tone="error">{errorMessage(update.error)}</Notice>}
       {children.isSuccess && (
@@ -58,22 +60,9 @@ export function ChildrenPage() {
               {live.map((c) => (
                 <ListRow
                   key={c.id}
-                  stackOnNarrow
                   leading={<ProfileAvatar name={c.name} color={c.color} size="small" aria-hidden="true" />}
                   title={c.name}
-                  trailing={
-                    <>
-                      <RouterButtonLink to="/children/$childId/points" params={{ childId: c.id }} variant="quiet" aria-label={`${c.name}’s points`}>
-                        Points
-                      </RouterButtonLink>
-                      <Button variant="quiet" aria-label={`Rename ${c.name}`} onClick={() => { update.reset(); setRenaming(c); }}>
-                        Rename
-                      </Button>
-                      <Button variant="quiet" aria-label={`Archive ${c.name}`} onClick={() => { update.reset(); setArchiving(c); }}>
-                        Archive…
-                      </Button>
-                    </>
-                  }
+                  action={{ label: `Rename ${c.name}`, current: renaming?.id === c.id, onClick: choose(() => { update.reset(); setRenaming(c); }) }}
                 />
               ))}
             </List>
@@ -83,7 +72,7 @@ export function ChildrenPage() {
               icon={Users}
               title="No children yet"
               description="Add a child to give them chores, routines and rewards."
-              action={<ButtonPrimary onClick={openAdd}>Add a child</ButtonPrimary>}
+              action={<ButtonPrimary onClick={choose(openAdd)}>Add a child</ButtonPrimary>}
             />
           )}
         </Section>
@@ -108,35 +97,29 @@ export function ChildrenPage() {
         </Section>
       )}
 
-      <Sheet
+      <EditSheet
+        draft={name}
         open={adding}
         onClose={() => { setAdding(false); }}
         title="Add a child"
         description="They get a color of their own; their list starts empty."
-        footer={
-          <>
-            <Button onClick={() => { setAdding(false); }}>Cancel</Button>
-            <ButtonPrimary type="submit" form="child-add" disabled={add.isPending}>Add child</ButtonPrimary>
-          </>
-        }
+        footer={<ButtonPrimary type="submit" form="child-add" disabled={add.isPending}>Add child</ButtonPrimary>}
       >
         <form id="child-add" onSubmit={submitAdd} className="grid gap-5" aria-label="Add a child">
           {add.error && <Notice tone="error">{errorMessage(add.error)}</Notice>}
           <Input label="Child's name" value={name} onChange={(e) => { setName(e.target.value); }} maxLength={40} required />
         </form>
-      </Sheet>
+      </EditSheet>
 
-      <Sheet
+      <EditSheet
+        key={renaming?.id}
         open={renaming !== null}
+        destructive={renaming && <Button variant="danger" onClick={() => { update.reset(); setArchiving(renaming); }}>Archive…</Button>}
         onClose={() => { setRenaming(null); }}
         title={renaming ? `Rename ${renaming.name}` : ''}
-        footer={
-          <>
-            <Button onClick={() => { setRenaming(null); }}>Cancel</Button>
-            <ButtonPrimary type="submit" form="child-rename" disabled={update.isPending}>Save</ButtonPrimary>
-          </>
-        }
+        footer={<ButtonPrimary type="submit" form="child-rename" disabled={update.isPending}>Save</ButtonPrimary>}
       >
+        {renaming && <RouterButtonLink className="mb-4" to="/children/$childId/points" params={{ childId: renaming.id }}>{renaming.name}’s points</RouterButtonLink>}
         {renaming && (
           <RenameForm
             key={`${renaming.id}:${String(renaming.version)}`}
@@ -146,7 +129,7 @@ export function ChildrenPage() {
             <EditError error={update.error} />
           </RenameForm>
         )}
-      </Sheet>
+      </EditSheet>
 
       <ConfirmDialog
         open={archiving !== null}
@@ -162,15 +145,16 @@ export function ChildrenPage() {
         error={update.error ? errorMessage(update.error) : undefined}
         onCancel={() => { setArchiving(null); update.reset(); }}
         onConfirm={() => {
-          if (archiving) patch(archiving, { name: archiving.name, archived: true }, () => { setArchiving(null); });
+          if (archiving) patch(archiving, { name: archiving.name, archived: true }, () => { setArchiving(null); setRenaming(null); });
         }}
       />
-    </>
+    </ListDetail>
   );
 }
 
 function RenameForm({ child, children, onSave }: { child: Child; children: ReactNode; onSave: (name: string) => void }) {
   const [name, setName] = useState(child.name);
+  useDraft({ name });
   return (
     <form
       id="child-rename"
