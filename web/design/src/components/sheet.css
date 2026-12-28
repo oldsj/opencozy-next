@@ -142,7 +142,7 @@
 .oc-sheet--detail .oc-sheet__description { font-size: var(--font-size-meta); }
 .oc-sheet--detail .oc-sheet__footer {
   justify-content: flex-end;
-  padding-block: var(--space-sm) max(var(--space-sm), env(safe-area-inset-bottom));
+  padding-block: var(--space-sm);
 }
 .oc-sheet--detail .oc-sheet__body { min-height: min(9rem, 45dvh); }
 .oc-sheet--detail .oc-segmented { flex-wrap: wrap; }
@@ -194,4 +194,3 @@
 .oc-workspace ~ .oc-confirm-dialog:modal .oc-sheet__surface {
   padding-bottom: env(safe-area-inset-bottom);
 }
-.oc-workspace .oc-sheet--detail:modal .oc-sheet__footer { padding-bottom: var(--space-sm); }

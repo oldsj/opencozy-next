@@ -28,6 +28,14 @@ final class WebShell: NSObject {
 
     /// Belongs to one document. A page without a bridge keeps the native fallback.
     private(set) var navigation: PageNavigation?
+    /// Counts the pages that went away. The next one has to be told who draws the bar, even if it reports the same
+    /// before the screen was updated.
+    private(set) var pagesGone = 0
+
+    private func forgetPage() {
+        navigation = nil
+        pagesGone += 1
+    }
 
     enum Command: String {
         case toolbar, rail, openInbox, openMenu
@@ -154,7 +162,9 @@ final class WebShell: NSObject {
         if securityOrigin.port != 0 { components.port = securityOrigin.port }
         guard let parsed = ShellMessage(body: message.body, source: components.url,
                                         isMainFrame: message.frameInfo.isMainFrame, origin: origin) else { return }
-        if case .navigation(let page) = parsed { navigation = page }
+        if case .navigation(let page) = parsed {
+            if let page { navigation = page } else { forgetPage() }
+        }
         onMessage(parsed)
     }
 
@@ -204,7 +214,7 @@ extension WebShell: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        self.navigation = nil
+        forgetPage()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -228,12 +238,12 @@ extension WebShell: WKNavigationDelegate {
             if state == .loading { state = .idle }
             return
         }
-        navigation = nil
+        forgetPage()
         state = .unreachable
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        navigation = nil
+        forgetPage()
         reload()
     }
 }
@@ -307,7 +317,7 @@ struct WebShellView: View {
     var body: some View {
         ZStack {
             WebViewHost(webView: shell.webView)
-                .ignoresSafeArea(.container)
+                .ignoresSafeArea() // the keyboard too: WebKit scrolls to the field, and a shorter page would cut it off
                 .opacity(shell.state == .ready ? 1 : 0)
             switch shell.state {
             case .idle, .loading:

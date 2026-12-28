@@ -161,6 +161,12 @@ struct ParentHomeView: View {
         case rail
     }
 
+    /// What the page has to hear, and which page it is.
+    private struct Answer: Equatable {
+        let bar: Bar
+        let page: Int
+    }
+
     private var bar: Bar {
         guard session == nil || session?.state == .signedIn,
               let shell, shell.state == .ready, let page = shell.navigation else { return .fallback }
@@ -178,9 +184,9 @@ struct ParentHomeView: View {
             .toolbarVisibility(bar == .rail ? .hidden : .visible, for: .navigationBar)
             .toolbar { controls }
         }
-        .onChange(of: bar) { _, next in
+        .onChange(of: Answer(bar: bar, page: shell?.pagesGone ?? 0)) { _, next in
             // Acknowledge the page only after it has announced its own controls.
-            switch next {
+            switch next.bar {
             case .fallback: break
             case .toolbar: shell?.send(.toolbar)
             case .rail: shell?.send(.rail)
@@ -317,7 +323,7 @@ struct ParentHomeView: View {
                         }
                 }
                 .accessibilityLabel("Inbox")
-                .accessibilityValue("\(count) waiting")
+                .accessibilityValue(count > 0 ? "\(count) waiting" : "") // 0 also stands for not known yet
             }
             ToolbarItem(placement: .topBarLeading) {
                 Button("Menu", systemImage: "line.3.horizontal") { shell?.send(.openMenu) }

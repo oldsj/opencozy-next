@@ -30,13 +30,18 @@
   max-width: 90rem;
   flex: 1 1 auto;
   margin-inline: auto;
-  padding: var(--space-lg) 1.25rem var(--space-xl);
+  padding: var(--space-lg) max(1.25rem, env(safe-area-inset-right)) var(--space-xl) max(1.25rem, env(safe-area-inset-left));
 }
 
 @media (min-width: 720px) {
   .oc-app-frame__content {
-    padding: var(--space-xl) 2rem var(--space-section);
+    padding: var(--space-xl) max(2rem, env(safe-area-inset-right)) var(--space-section) max(2rem, env(safe-area-inset-left));
   }
+}
+
+/* A page without a frame, such as the sign-in page. */
+.oc-reading-page {
+  padding: max(2.5rem, env(safe-area-inset-top)) max(var(--space-lg), env(safe-area-inset-right)) max(2.5rem, env(safe-area-inset-bottom)) max(var(--space-lg), env(safe-area-inset-left));
 }
 
 /* One child's page: their wash behind everything, their colour along the top. */
