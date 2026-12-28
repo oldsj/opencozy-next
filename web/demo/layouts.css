@@ -1,0 +1,240 @@
+/* Only the click-through supplies the alternative shell. Both directions share compact. */
+/* Focusing a row deep in the list must never scroll the toolbar out of view. */
+#root[data-layout]:has(.oc-workspace) { position: fixed; inset: 0; }
+.oc-workspace {
+  overflow: clip;
+  overflow-wrap: anywhere;
+}
+.oc-workspace :is(.manage-list, .manage-related, .demo-inbox) {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+.oc-workspace .manage-related:not(:empty) { margin-top: var(--space-lg); }
+.oc-workspace .demo-inbox { display: none; }
+.oc-workspace .chores-page { height: 100%; min-height: 0; }
+.oc-workspace .chores-page > .manage-list { height: 100%; overflow-y: auto; }
+.oc-workspace .oc-page-header { margin: 0; gap: var(--space-md); }
+.oc-workspace .oc-page-header__text { min-width: 0; flex-basis: 14rem; }
+.oc-workspace .oc-section { gap: var(--space-sm); }
+.oc-workspace .oc-section + .oc-section { margin-top: 0; }
+.oc-workspace .oc-section__header { min-height: var(--target-min); }
+.oc-workspace .oc-list-row { gap: var(--space-sm); padding: var(--space-md); }
+.oc-workspace .oc-list-row[aria-current] { background: var(--primary-soft); }
+.oc-workspace .oc-list-row:first-child { border-start-start-radius: var(--panel-radius); border-start-end-radius: var(--panel-radius); }
+.oc-workspace .oc-list-row:last-child { border-end-start-radius: var(--panel-radius); border-end-end-radius: var(--panel-radius); }
+.oc-workspace .oc-list-row__title :is(a, button) {
+  display: inline-flex;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  align-items: center;
+  color: var(--primary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.oc-workspace .oc-list-row__trailing { min-width: 0; }
+.oc-workspace .oc-list-row .oc-button {
+  min-height: var(--target-min);
+  padding: var(--space-sm);
+}
+.oc-workspace .oc-choice-group { margin-top: var(--space-sm); }
+.oc-workspace .oc-choice-group .oc-button { flex: 1 1 45%; flex-wrap: wrap; gap: var(--space-xs); }
+.oc-workspace .oc-tag { white-space: normal; }
+.oc-workspace .oc-sheet__body form { grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
+.oc-workspace .oc-sheet__body .oc-segmented__option { padding-inline: var(--space-sm); }
+.oc-workspace .oc-sheet__body .oc-segmented--days .oc-segmented__option { padding: 0; }
+.oc-workspace .oc-sheet__body .oc-input { min-height: var(--target-min); padding-block: var(--space-sm); }
+.oc-workspace .oc-sheet__body .oc-input-field { gap: var(--space-xs); }
+.oc-workspace .oc-sheet__body .oc-page-header { margin-bottom: var(--space-lg); }
+.oc-workspace .oc-sheet__body .oc-page-header__title { font-size: var(--font-size-section); }
+.oc-workspace .oc-sheet__body .oc-button { padding-inline: var(--space-md); }
+
+/* Mock the native tool positions in this study. Inbox and Menu still navigate.
+   SwiftUI, not a web breakpoint, would choose the edge on a phone. */
+.demo-phone-tools { display: none; }
+@container oc-workspace (width < 40rem) {
+  .oc-workspace .oc-manage-nav__current { display: none; }
+  .oc-workspace .oc-manage-nav__shortcut .oc-manage-nav__label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip: auto;
+  }
+  .oc-workspace .oc-manage-nav__shortcut[aria-current] { background: var(--primary-soft); color: var(--primary); }
+  .demo-phone-tools { display: flex; margin-left: auto; color: var(--primary); }
+  .demo-phone-tools span { display: grid; width: var(--target-min); min-height: var(--target-min); place-items: center; }
+  .oc-workspace .demo-inbox:has(dialog[open]) { display: block; position: absolute; width: 0; height: 0; overflow: hidden; }
+  .oc-workspace .oc-sheet__surface { padding-bottom: env(safe-area-inset-bottom); }
+}
+@container oc-workspace (width < 22rem) {
+  .oc-workspace .oc-manage-nav__bar { padding-inline: var(--space-xs); gap: var(--space-xs); }
+  .oc-workspace .oc-manage-nav__shortcut .oc-manage-nav__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip: rect(0 0 0 0);
+  }
+  .oc-workspace .oc-manage-nav__shortcut { position: relative; padding-inline: 0; justify-content: center; }
+  .oc-workspace .oc-manage-nav__badge { position: absolute; top: 0; right: 0; }
+  .oc-workspace .oc-manage-nav__menu { padding-inline: var(--space-xs); }
+  .oc-workspace .oc-manage-nav__menu svg { display: none; }
+  .oc-workspace .oc-manage-shell__main { padding: var(--space-sm); }
+}
+@container oc-workspace (width < 16rem) {
+  .oc-workspace .oc-manage-nav__bar { flex-wrap: wrap; }
+  .oc-workspace .oc-manage-nav__shortcut { width: auto; gap: var(--space-xs); }
+  .oc-workspace .oc-manage-nav__badge { position: static; }
+  .demo-phone-tools span { width: var(--space-section); min-height: var(--space-section); }
+  .oc-workspace .oc-sheet__surface { display: block; }
+  .oc-workspace .oc-sheet__body { overflow: visible; }
+  .oc-workspace .oc-sheet__footer .oc-button { flex: 1; padding-inline: var(--space-xs); }
+}
+@media (min-aspect-ratio: 2/3) {
+  @container oc-workspace (24rem <= width < 40rem) {
+    .oc-workspace .oc-manage-nav { grid-area: 1 / 1 / -1 / 2; }
+    .oc-workspace .oc-manage-nav__bar {
+      width: var(--target-kid);
+      height: 100%;
+      flex-direction: column;
+      padding: max(var(--space-sm), env(safe-area-inset-top)) var(--space-xs) max(var(--space-sm), env(safe-area-inset-bottom));
+      overflow-y: auto;
+      border-right: 1px solid var(--border);
+      border-bottom: 0;
+    }
+    .oc-workspace .oc-manage-shell__main { grid-area: 1 / 2 / -1 / -1; }
+    .oc-workspace :is(.oc-manage-nav__shortcut, .oc-manage-nav__menu) {
+      position: relative;
+      width: 100%;
+      min-height: var(--target-kid);
+      flex-direction: column;
+      justify-content: center;
+      gap: var(--space-xs);
+      padding-inline: 0;
+      font-size: var(--font-size-meta);
+    }
+    .oc-workspace .oc-manage-nav__badge { position: absolute; top: 0; right: 0; }
+    .demo-phone-tools { flex-direction: column; margin: auto 0 0; }
+  }
+}
+
+@container (max-width: 19rem) {
+  .oc-workspace .oc-list-row:not(.oc-list-row--stack):has(.oc-list-row__trailing) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "leading main" "trailing trailing";
+  }
+  .oc-workspace .oc-list-row--no-leading:not(.oc-list-row--stack):has(.oc-list-row__trailing) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "main" "trailing";
+  }
+  .oc-workspace .oc-list-row__trailing { justify-content: flex-start; }
+}
+
+/* Leave the full line under the name for progress, even beside the rail. */
+@container (13rem <= width < 22rem) {
+  .oc-workspace .home-day .oc-list-row:has(.oc-list-row__trailing) {
+    grid-template-areas: "leading main trailing" "leading meta meta" "leading progress progress";
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 0;
+    padding-block: var(--space-sm) var(--space-md);
+  }
+  .oc-workspace .home-day .oc-list-row__main { display: contents; }
+  .oc-workspace .home-day .oc-list-row__title { grid-area: main; }
+  .oc-workspace .home-day .oc-list-row__meta { grid-area: meta; }
+  .oc-workspace .home-day .oc-list-row__main > :last-child:not(.oc-list-row__meta) { grid-area: progress; }
+}
+
+@container oc-workspace (min-width: 40rem) {
+  .oc-workspace .oc-manage-shell__main { overflow: hidden; }
+  .oc-workspace :is(.manage-list, .manage-related, .demo-inbox) {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: var(--space-md);
+  }
+  .oc-workspace .manage-related:not(:empty) { margin-top: 0; }
+  .oc-workspace .manage-related { grid-area: 1 / 2; }
+  .oc-workspace .manage-page:has(> .oc-sheet--detail[open]) .manage-related { visibility: hidden; }
+  .oc-workspace .manage-page > .oc-sheet--detail { background: var(--background); z-index: 1; }
+  .oc-workspace .chores-page[data-editing="false"] > .manage-list { grid-column: 1 / -1; }
+  .oc-workspace .home-page .oc-page-header__actions { width: 100%; }
+  .oc-workspace .home-page .oc-page-header__actions > a { width: 100%; }
+  .oc-workspace .oc-list-row__trailing .oc-button { padding-inline: var(--space-sm); }
+  .oc-workspace .oc-list-row__meta { text-wrap: pretty; }
+  .oc-workspace .oc-list-row--no-leading .oc-list-row__main { gap: var(--space-xs); }
+  .oc-workspace .home-page .manage-related .oc-list-row:has(.oc-tag) {
+    grid-template-areas: "leading main" "leading trailing";
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .oc-workspace .home-page .manage-related .oc-list-row__trailing:has(.oc-tag) { justify-content: flex-start; }
+
+  /* B keeps the real queue to hand. The editor covers just its own list. */
+  .oc-workspace--bar .oc-manage-shell__main:has(> .demo-inbox) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+    gap: var(--space-xl);
+  }
+  .oc-workspace .demo-inbox { display: flex; }
+  .demo-inbox + .manage-page { display: block; overflow-y: auto; }
+  .demo-inbox + .manage-page :is(.manage-list, .manage-related) { overflow: visible; }
+  .demo-inbox + .manage-page .manage-related:not(:empty) { margin-top: var(--space-lg); }
+  .demo-inbox + .home-page :is(.home-waiting, .oc-page-header__actions) { display: none; }
+  .demo-inbox + .chores-page { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .demo-inbox + .chores-page > .manage-list,
+  .demo-inbox + .chores-page > .oc-sheet--detail { grid-area: 1 / 1; overflow-y: auto; }
+  .oc-workspace--bar .chores-page[data-editing="true"] > .manage-list { visibility: hidden; }
+}
+
+/* The child's own device. The wall and TV never get this frame. */
+[data-layout] .oc-app-frame--person {
+  container: child-day / inline-size;
+  overflow-wrap: anywhere;
+}
+[data-layout] .oc-app-frame--person .oc-top-bar {
+  padding-top: max(var(--space-md), env(safe-area-inset-top));
+}
+[data-layout] .oc-app-frame--person .oc-top-bar__ambient { flex-wrap: wrap; align-items: center; }
+[data-layout] .oc-app-frame--person .oc-top-bar__time { font-size: var(--font-size-page); }
+[data-layout] .oc-app-frame--person .oc-top-bar__date { font-size: var(--font-size-body); }
+[data-layout] .oc-app-frame--person .oc-page-header { margin-bottom: 0; gap: var(--space-sm); }
+[data-layout] .oc-app-frame--person .oc-page-header__text { min-width: 0; flex-basis: 16rem; }
+[data-layout] .oc-app-frame--person .oc-task-group + .oc-task-group { margin-top: 0; }
+[data-layout] .oc-app-frame--person .oc-task-row { padding: var(--space-sm) var(--space-md); gap: var(--space-sm); }
+[data-layout] .oc-app-frame--person .oc-button { min-height: var(--target-kid); min-width: var(--target-kid); flex-wrap: wrap; }
+[data-layout] .oc-app-frame--person .oc-tag { white-space: normal; }
+[data-layout] .oc-app-frame--person .oc-tab-bar__item { min-width: var(--target-kid); flex: 1; flex-wrap: wrap; padding-inline: var(--space-xs); }
+@container child-day (width < 20rem) {
+  .oc-app-frame--person .oc-tab-bar { padding: var(--space-xs) var(--space-xs) max(var(--space-xs), env(safe-area-inset-bottom)); }
+  .oc-app-frame--person .oc-tab-bar__item { flex-direction: column; }
+  .oc-app-frame--person .oc-app-frame__content { padding-inline: var(--space-sm); }
+  .oc-app-frame--person .oc-task-row--check { flex-direction: column; align-items: stretch; }
+  .oc-app-frame--person .oc-task-row--check .oc-task-row__content { flex-basis: auto; }
+  .oc-app-frame--person .oc-check-circle { align-self: flex-end; }
+}
+@container child-day (min-width: 40rem) {
+  .oc-app-frame--person .oc-top-bar__ambient { display: flex; gap: var(--space-lg); }
+  .oc-app-frame--person .oc-app-frame__content:has(.kid-list) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    align-content: start;
+    gap: var(--space-lg) var(--space-xl);
+    padding: var(--space-lg);
+  }
+  .oc-app-frame--person .oc-app-frame__content > * { grid-column: 1 / -1; }
+  .oc-app-frame--person .oc-app-frame__content > .kid-list { grid-column: 1; grid-row: auto / span 3; }
+  .oc-app-frame--person .kid-list ~ * { grid-column: 2; }
+  .oc-app-frame--person .oc-section + .oc-section { margin: 0; }
+  .oc-app-frame--person .oc-choice-group .oc-button { flex: 1 1 auto; }
+  [data-layout="b"] .oc-app-frame--person .kid-list:has([data-kind="routine"]):has([data-kind="chores"]) {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-xl);
+    align-items: start;
+  }
+  [data-layout="b"] .kid-list .oc-section__header { grid-column: 1 / -1; }
+  [data-layout="b"] .kid-list [data-kind="routine"] { grid-column: 1; }
+  [data-layout="b"] .kid-list:has([data-kind="routine"]) [data-kind="chores"] { grid-area: 2 / 2 / span 2; }
+  [data-layout="b"] .oc-app-frame--person .kid-list ~ * { grid-column: auto; }
+}

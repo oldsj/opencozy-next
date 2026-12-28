@@ -1,11 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Inbox } from 'lucide-react';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 
 import { Button, ChoiceGroup, EmptyState, List, ListRow, Notice, PageHeader, pointsLabel, ProfileAvatar, Section, Sheet, Textarea } from '@app/design';
 
 import { $api, errorMessage, idempotencyKey, type InboxItem } from '../api/client';
 import { useFamilyTime } from '../offline/clock';
+import { ManageLayout } from '../shell';
 import { timeChoices } from './screen-time-logic';
 import { TV_REFRESH_MS } from './tv';
 import { TvsAsking } from './tvs';
@@ -24,6 +25,7 @@ const when = { weekday: 'short', hour: 'numeric', minute: '2-digit' } as const;
 // Manage: what the children finished, oldest first. Approving pays the points; sending back
 // leaves the chore on the child's list with the reason beside it.
 export function InboxPage() {
+  const layout = useContext(ManageLayout);
   const time = useFamilyTime(when);
   const queryClient = useQueryClient();
   // As often as the TVs page: a TV asking "Who's watching?" is waiting to go online.
@@ -48,83 +50,100 @@ export function InboxPage() {
     );
   };
 
-  return (
+  const header = (
     <>
       <PageHeader title="Inbox" description="Approve what the children finished. Oldest first." />
       {error && <Notice tone="error">{errorMessage(error)}</Notice>}
-      <TvsAsking list={inbox.data?.tvs} />
-      {items.length > 0 ? (
-        <Section title="Waiting for you" count={items.length}>
-          <List aria-label="Waiting for you">
-            {items.map((item) => {
-              const meta = [item.child.name, item.points === undefined ? null : item.kind === 'redemption' ? `costs ${pointsLabel(item.points)}` : pointsLabel(item.points), kindLabels[item.kind], time(item.submittedAt)]
-                .filter(Boolean)
-                .join(' · ');
-              return (
-                <ListRow
-                  key={item.id}
-                  stackOnNarrow
-                  leading={<ProfileAvatar name={item.child.name} color={item.child.color} size="small" aria-hidden="true" />}
-                  title={item.title}
-                  meta={meta}
-                  trailing={
-                    item.kind === 'time_request' ? (
-                      // One tap answers: how much more time, or no.
-                      <ChoiceGroup
-                        label={`More time for ${item.child.name}?`}
-                        busy={busy}
-                        choices={timeChoices.map((c) => (c.value === 'no' ? { ...c, variant: 'quiet' as const } : c))}
-                        onChoose={(choice) => { answer.mutate({ params: { ...idempotencyKey(), path: { itemId: item.id } }, body: { choice } }); }}
-                      />
-                    ) : (
-                    <>
-                      <Button variant="danger" disabled={busy} aria-label={`Send back: ${item.title} (${item.child.name})`} onClick={() => { setSendingBack(item); }}>
-                        Send back…
-                      </Button>
-                      <Button
-                        variant="primary"
-                        disabled={busy}
-                        aria-label={`Approve: ${item.title} (${item.child.name})`}
-                        onClick={() => { approve.mutate({ params: { ...idempotencyKey(), path: { itemId: item.id } }, body: {} }); }}
-                      >
-                        Approve
-                      </Button>
-                    </>
-                    )
-                  }
-                />
-              );
-            })}
-          </List>
-        </Section>
-      ) : (
-        inbox.isSuccess && !inbox.data.tvs.tvs.length && <EmptyState variant="surface" icon={Inbox} title="Nothing waiting" description="When a child finishes a chore or routine, or asks for more iPad time, it shows here." />
-      )}
-      <Sheet
-        open={sendingBack !== null}
-        onClose={() => { setSendingBack(null); }}
-        title={sendingBack ? `Send back ${sendingBack.title}?` : ''}
-        description={
-          sendingBack &&
-          (sendingBack.kind === 'redemption'
-            ? `${sendingBack.child.name} doesn’t get it, and the points come back.`
-            : `${sendingBack.child.name} can tick it again. No points are given.`)
-        }
-        footer={
-          <>
-            <Button onClick={() => { setSendingBack(null); }}>Cancel</Button>
-            <Button variant="danger" disabled={reject.isPending} onClick={sendBack}>Send back</Button>
-          </>
-        }
-      >
-        <Textarea
-          label={sendingBack ? `Reason for ${sendingBack.child.name} (optional)` : 'Reason (optional)'}
-          hint={`Shown on their list. Up to ${String(REJECT_REASON_MAX)} characters.`}
-          maxLength={REJECT_REASON_MAX}
-          value={reason}
-          onChange={(e) => { setReason(e.target.value); }}
-        />
-      </Sheet>
     </>
+  );
+  const tvs = <TvsAsking list={inbox.data?.tvs} />;
+  const closeDetail = () => {
+    setSendingBack(null);
+    if (layout) setReason('');
+  };
+  const waiting = items.length > 0 ? (
+    <Section title="Waiting for you" count={items.length}>
+      <List aria-label="Waiting for you">
+        {items.map((item) => {
+          const meta = [item.child.name, item.points === undefined ? null : item.kind === 'redemption' ? `costs ${pointsLabel(item.points)}` : pointsLabel(item.points), kindLabels[item.kind], time(item.submittedAt)]
+            .filter(Boolean)
+            .join(' · ');
+          return (
+            <ListRow
+              key={item.id}
+              aria-current={!!layout && item.id === sendingBack?.id || undefined}
+              stackOnNarrow
+              leading={<ProfileAvatar name={item.child.name} color={item.child.color} size="small" aria-hidden="true" />}
+              title={item.title}
+              meta={meta}
+              trailing={
+                item.kind === 'time_request' ? (
+                  // One tap answers: how much more time, or no.
+                  <ChoiceGroup
+                    label={`More time for ${item.child.name}?`}
+                    busy={busy}
+                    choices={timeChoices.map((c) => (c.value === 'no' ? { ...c, variant: 'quiet' as const } : c))}
+                    onChoose={(choice) => { answer.mutate({ params: { ...idempotencyKey(), path: { itemId: item.id } }, body: { choice } }); }}
+                  />
+                ) : (
+                <>
+                  <Button variant="danger" disabled={busy || (!!layout && !!sendingBack)} aria-label={`Send back: ${item.title} (${item.child.name})`} onClick={() => { setSendingBack(item); }}>
+                    Send back…
+                  </Button>
+                  <Button
+                    variant="primary"
+                    disabled={busy || (!!layout && item.id === sendingBack?.id)}
+                    aria-label={`Approve: ${item.title} (${item.child.name})`}
+                    onClick={() => { approve.mutate({ params: { ...idempotencyKey(), path: { itemId: item.id } }, body: {} }); }}
+                  >
+                    Approve
+                  </Button>
+                </>
+                )
+              }
+            />
+          );
+        })}
+      </List>
+    </Section>
+  ) : (
+    inbox.isSuccess && !inbox.data.tvs.tvs.length && <EmptyState variant="surface" icon={Inbox} title="Nothing waiting" description="When a child finishes a chore or routine, or asks for more iPad time, it shows here." />
+  );
+  const detail = (
+    <Sheet
+      placement={layout && !layout.companion ? 'detail' : 'adaptive'}
+      open={sendingBack !== null}
+      onClose={closeDetail}
+      title={sendingBack ? `Send back ${sendingBack.title}?` : ''}
+      description={
+        sendingBack &&
+        (sendingBack.kind === 'redemption'
+          ? `${sendingBack.child.name} doesn’t get it, and the points come back.`
+          : `${sendingBack.child.name} can tick it again. No points are given.`)
+      }
+      footer={
+        <>
+          <Button onClick={closeDetail}>Cancel</Button>
+          <Button variant="danger" disabled={reject.isPending} onClick={sendBack}>Send back</Button>
+        </>
+      }
+    >
+      <Textarea
+        label={sendingBack ? `Reason for ${sendingBack.child.name} (optional)` : 'Reason (optional)'}
+        hint={`Shown on their list. Up to ${String(REJECT_REASON_MAX)} characters.`}
+        maxLength={REJECT_REASON_MAX}
+        value={reason}
+        onChange={(e) => { setReason(e.target.value); }}
+      />
+    </Sheet>
+  );
+  if (!layout) return <>{header}{tvs}{waiting}{detail}</>;
+  if (layout.companion) return <>{header}{waiting}{tvs}{detail}</>;
+  return (
+    <div className="oc-split manage-page inbox-page">
+      <div className="manage-list">{header}{waiting}</div>
+      <div className="manage-related">{tvs}</div>
+      {detail}
+    </div>
   );
 }

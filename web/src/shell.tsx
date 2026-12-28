@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
+import { createContext, useContext, type ReactNode } from 'react';
 import {
   CalendarDays,
   ClipboardCheck,
@@ -95,17 +96,29 @@ export function useWaiting(enabled = true) {
   return inbox.data.items.length + inbox.data.tvs.tvs.filter((t) => t.prompt).length;
 }
 
+// Only the click-through supplies an alternative layout. Width never changes the route tree.
+export const ManageLayout = createContext<{
+  navigation: 'rail' | 'bar';
+  pinned: readonly string[];
+  tools?: ReactNode;
+  companion?: ReactNode;
+} | null>(null);
+
 // The signed-in adult's frame: the grouped navigation (a rail on wide screens, a bar with Menu on
 // a phone), their account and Sign out, and the page.
 export function AdultShell({ me }: { me: Me }) {
+  const layout = useContext(ManageLayout);
   const path = useRouterState({ select: (s) => s.location.pathname });
   const waiting = useWaiting();
   const navGroups = manageGroups(path, waiting);
   return (
     <ManageShell
+      className={layout ? `oc-workspace oc-workspace--${layout.navigation}` : ''}
       nav={
         <ManageNav
           groups={navGroups}
+          pinned={layout?.pinned}
+          tools={layout?.tools}
           shortcut="/inbox"
           renderLink={({ href, target, ...props }) => <Link to={href} {...props} {...(target ? { target } : {})} />}
           footer={<AccountFooter me={me} />}
@@ -113,6 +126,7 @@ export function AdultShell({ me }: { me: Me }) {
       }
     >
       <FamilyZone value={me.household.timeZone}>
+        {layout?.companion}
         <Outlet />
       </FamilyZone>
     </ManageShell>

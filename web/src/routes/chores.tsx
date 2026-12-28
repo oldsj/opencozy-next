@@ -1,12 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { ClipboardCheck, Users } from 'lucide-react';
-import { useState, type ReactNode, type SyntheticEvent } from 'react';
+import { useContext, useState, type ReactNode, type SyntheticEvent } from 'react';
 
 import { Button, ButtonPrimary, ConfirmDialog, DayPicker, EmptyState, Field, Input, List, ListRow, Notice, PageHeader, pointsLabel, ProfileAvatar, Section, SegmentedControl, Sheet, Tag } from '@app/design';
 
 import { $api, errorMessage, idempotencyKey, useAttempts } from '../api/client';
 import type { components } from '../api/schema.gen';
 import { RouterButtonLink } from '../link';
+import { ManageLayout } from '../shell';
 import { addDays, dayLabel, todayIn } from './calendar';
 import { EditError } from './edit-error';
 
@@ -30,6 +31,7 @@ function when(c: Chore): string {
 // Manage: the chores each child has, on days of the week or for one date. A chore done on the wall display waits for
 // an adult's approval before its points land.
 export function ChoresPage() {
+  const layout = useContext(ManageLayout);
   const queryClient = useQueryClient();
   const children = $api.useQuery('get', '/children');
   const chores = $api.useQuery('get', '/chores');
@@ -70,12 +72,12 @@ export function ChoresPage() {
   // One section per child, in the children's order; chores of an archived child last.
   const owners = [...live, ...(children.data?.items.filter((c) => c.archived && list.some((ch) => ch.childId === c.id)) ?? [])];
 
-  return (
+  const rows = (
     <>
       <PageHeader
         title="Chores"
         description="What each child can do for points, shown on the wall display on their days."
-        actions={live.length > 0 && <ButtonPrimary onClick={openAdd}>Add chore</ButtonPrimary>}
+        actions={live.length > 0 && <ButtonPrimary disabled={!!layout && !!editing} onClick={openAdd}>Add chore</ButtonPrimary>}
       />
       {(chores.isError || children.isError) && <Notice tone="error">{errorMessage(chores.error ?? children.error)}</Notice>}
       {children.isSuccess && live.length === 0 ? (
@@ -98,6 +100,7 @@ export function ChoresPage() {
                 {mine.map((c) => (
                   <ListRow
                     key={c.id}
+                    aria-current={!!layout && c.id === editingId || undefined}
                     stackOnNarrow
                     leading={<ProfileAvatar name={kid.name} color={kid.color} size="small" aria-hidden="true" />}
                     title={c.title}
@@ -105,10 +108,10 @@ export function ChoresPage() {
                     trailing={
                       <>
                         {c.dateState === 'missed' && <Tag tone="attention">Missed</Tag>}
-                        <Button variant="quiet" aria-label={`Edit ${c.title}`} onClick={() => { edit.reset(); setEditingId(c.id); }}>
+                        <Button variant="quiet" disabled={!!layout && (adding || edit.isPending)} aria-label={`Edit ${c.title}`} onClick={() => { edit.reset(); setEditingId(c.id); }}>
                           Edit
                         </Button>
-                        <Button variant="quiet" aria-label={`Remove ${c.title}`} onClick={() => { setRemoving(c); }}>
+                        <Button variant="quiet" disabled={!!layout && c.id === editingId} aria-label={`Remove ${c.title}`} onClick={() => { setRemoving(c); }}>
                           Remove…
                         </Button>
                       </>
@@ -120,7 +123,12 @@ export function ChoresPage() {
           );
         })
       )}
+    </>
+  );
+  const forms = (
+    <>
       <Sheet
+        placement={layout ? 'detail' : 'adaptive'}
         open={adding}
         onClose={() => { setAdding(false); }}
         title="Add a chore"
@@ -139,6 +147,7 @@ export function ChoresPage() {
         )}
       </Sheet>
       <Sheet
+        placement={layout ? 'detail' : 'adaptive'}
         open={editing !== undefined}
         onClose={closeEdit}
         title={editing ? `Edit ${editing.title}` : ''}
@@ -171,6 +180,13 @@ export function ChoresPage() {
         }}
       />
     </>
+  );
+  if (!layout) return <>{rows}{forms}</>;
+  return (
+    <div className="oc-split manage-page chores-page" data-editing={adding || !!editing}>
+      <div className="manage-list" inert={!!layout.companion && (adding || !!editing)}>{rows}</div>
+      {forms}
+    </div>
   );
 }
 

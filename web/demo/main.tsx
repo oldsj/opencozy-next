@@ -2,6 +2,7 @@
 // Its own page and build, so nothing here can reach the app's (`make demo` checks that).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createBrowserHistory, RouterProvider } from '@tanstack/react-router';
+import { Bell, CircleEllipsis } from 'lucide-react';
 import { StrictMode, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -9,9 +10,12 @@ import { List, ListRow, PageHeader, ProfileAvatar, Button } from '@app/design';
 
 import { storage } from '../src/offline/saved';
 import { createAppRouter } from '../src/router';
+import { InboxPage } from '../src/routes/inbox';
+import { ManageLayout } from '../src/shell';
 import { browser } from '../src/signin';
 import { demoFetch, DemoSocket, setOffline } from './api';
 import './demo.css';
+import './layouts.css';
 import { household, kids, setDeviceChild } from './family';
 
 globalThis.fetch = demoFetch;
@@ -22,8 +26,17 @@ browser.go = (url) => { history.push(new URL(url, window.location.origin).search
 // The app's address lives in ?at=, so the page works from any folder and needs nothing from the
 // host. Without it: the start page.
 const START = '/start';
+const layout = new URLSearchParams(location.search).get('layout');
+const trial = layout === 'a' || layout === 'b' ? layout : null;
+// Illustrate where the two native items go. The browser has no phone settings.
+const phoneTools = (
+  <div className="demo-phone-tools">
+    <span role="img" aria-label="Notifications"><Bell size={22} /></span>
+    <span role="img" aria-label="More"><CircleEllipsis size={22} /></span>
+  </div>
+);
 const history = createBrowserHistory({
-  createHref: (href) => `?at=${encodeURIComponent(href)}`,
+  createHref: (href) => `?at=${encodeURIComponent(href)}${trial ? `&layout=${trial}` : ''}`,
   parseLocation: () => {
     const href = new URLSearchParams(window.location.search).get('at') ?? START;
     const url = new URL(href, window.location.origin);
@@ -35,14 +48,14 @@ function where(href: string) {
   const url = new URL(href, window.location.origin);
   const child = url.pathname === '/kid' ? url.searchParams.get('child') : null;
   const screen = url.pathname === START ? 'start' : url.pathname === '/display' ? 'wall' : (child ?? 'parent');
-  return { child, screen };
+  return { child, screen, path: url.pathname };
 }
 const useWhere = () => where(useSyncExternalStore((changed) => history.subscribe(changed), () => history.location.href));
 // Each screen stands for a device of its own, so what it keeps in the browser is its own too.
 storage.name = () => `demo:${where(history.location.href).screen}`;
 
 function Demo() {
-  const { child, screen } = useWhere();
+  const { child, screen, path } = useWhere();
   const [offline, setOfflineScreens] = useState<ReadonlySet<string>>(new Set());
   const [restarts, setRestarts] = useState(0);
   if (screen === 'start') return <Start />;
@@ -54,17 +67,27 @@ function Demo() {
     setTimeout(() => window.dispatchEvent(new Event(offline.has(screen) ? 'online' : 'offline')));
   };
   const name = screen === 'wall' ? 'The wall' : screen === 'parent' ? 'Parent’s app' : `${kids.find((k) => k.id === child)?.name ?? ''}’s iPad`;
+  // Keep the same router, cache and field state when navigating into or out of the study.
+  const study = trial && ['/', '/inbox', '/chores', '/kid'].includes(path);
+  const options = study && path !== '/kid' ? {
+    navigation: trial === 'a' ? 'rail' as const : 'bar' as const,
+    pinned: trial === 'a' ? ['/', '/inbox', '/children', '/chores', '/calendar'] : ['/', '/inbox', '/chores'],
+    tools: phoneTools,
+    companion: trial === 'b' && path !== '/inbox' && <aside className="demo-inbox" aria-label="Inbox"><InboxPage /></aside>,
+  } : null;
   return (
     <>
-      <div className="demo-strip">
+      {!study && <div className="demo-strip">
         <span>Made-up family · {name}</span>
         <span className="demo-strip__actions">
           <button type="button" onClick={turn}>{offline.has(screen) ? 'Go online' : 'Go offline'}</button>
           <button type="button" onClick={() => { setRestarts(restarts + 1); }}>Restart</button>
           <button type="button" onClick={() => { history.push(START); }}>All screens</button>
         </span>
-      </div>
-      <Screen key={`${screen}:${String(restarts)}`} />
+      </div>}
+      <ManageLayout value={options}>
+        <Screen key={`${screen}:${String(restarts)}`} />
+      </ManageLayout>
     </>
   );
 }
@@ -105,6 +128,7 @@ function Start() {
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root missing from index.html');
+if (trial) root.dataset.layout = trial;
 createRoot(root).render(
   <StrictMode>
     <Demo />

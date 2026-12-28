@@ -127,6 +127,7 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
     groups.map((group) => (
       <TaskGroup
         key={group.id}
+        data-kind={kid ? group.kind : undefined}
         title={group.title}
         icon={group.kind === 'routine' ? Sunrise : ClipboardCheck}
         status={group.pending ? undefined : group.status}
@@ -184,7 +185,7 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
           ) : over ? (
             <NoListYet />
           ) : mine && mine.groups.length > 0 ? (
-            <Section title="Your list">{groupsOf(kid, mine.groups)}</Section>
+            <Section title="Your list" className="kid-list">{groupsOf(kid, mine.groups)}</Section>
           ) : (
             <EmptyState
               variant="surface"
