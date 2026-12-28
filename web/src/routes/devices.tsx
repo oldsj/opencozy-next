@@ -79,7 +79,8 @@ export function DevicesPage() {
       {
         onSettled: attempts.settleIfAnswered(attempt),
         // The offer lasts 5 minutes; count them on this clock, which may differ from the server's.
-        onSuccess: (o) => { setPairing({ child, offer: o, deadline: Date.now() + 5 * 60 * 1000, known }); },
+        // The sheet may be closed by now, or be for another child.
+        onSuccess: (o) => { setPairing((now) => (now?.child?.id === child.id ? { child, offer: o, deadline: Date.now() + 5 * 60 * 1000, known } : now)); },
         onError: reauth.ask,
       },
     );
@@ -152,7 +153,7 @@ export function DevicesPage() {
                   `paired ${date(d.pairedAt)}${d.madeBy ? ` by ${d.madeBy.name}` : ''}`,
                   d.lastSeenAt ? `seen ${time(d.lastSeenAt)}` : 'not seen yet',
                 ].join(' · ')}
-                action={{ label: `Rename ${d.name}`, current: renaming?.id === d.id || reassigning?.id === d.id, onClick: choose(() => { setNewName(d.name); setRenaming(d); }) }}
+                action={{ label: `Rename ${d.name}`, current: renaming?.id === d.id || reassigning?.id === d.id, onClick: choose(() => { update.reset(); setNewName(d.name); setRenaming(d); }) }}
               />
             ))}
           </List>
@@ -212,7 +213,7 @@ export function DevicesPage() {
           <Input label="Name" value={newName} onChange={(e) => { setNewName(e.target.value); }} maxLength={80} required />
           {update.error && <Notice tone="error">{errorMessage(update.error)}</Notice>}
         </form>
-        {renaming && <Button className="mt-4" onClick={choose(() => { setReassigning(renaming); })}>Change child</Button>}
+        {renaming && <Button className="mt-4" onClick={choose(() => { update.reset(); setReassigning(renaming); })}>Change child</Button>}
       </EditSheet>
 
       <EditSheet
@@ -234,7 +235,7 @@ export function DevicesPage() {
 
       <ConfirmDialog
         open={unpairing !== null}
-        onCancel={() => { setUnpairing(null); }}
+        onCancel={() => { setUnpairing(null); revoke.reset(); }}
         onConfirm={() => { if (unpairing) unpair(unpairing); }}
         title={unpairing ? `Unpair ${unpairing.name}?` : ''}
         description={unpairing?.child ? `It signs out at once and shows the pairing screen. ${unpairing.child.name}’s points and history stay.` : 'It signs out at once and shows the pairing screen.'}
@@ -250,7 +251,7 @@ export function DevicesPage() {
 function LockMessage({ current, fallback }: { current: string | null; fallback: string }) {
   const queryClient = useQueryClient();
   const [text, setText] = useState(current ?? fallback);
-  useChanged(text !== (current ?? fallback));
+  useChanged(text.trim() !== (current ?? fallback).trim()); // the server trims it
   const [saved, setSaved] = useState(false);
   const attempts = useAttempts();
   const save = $api.useMutation('put', '/devices/lock-message', {

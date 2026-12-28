@@ -12,11 +12,18 @@ type Editor = { close: () => void; changed: Set<symbol> };
 function createGuard(ask: (decision: Decision) => void) {
   let editor: Editor | undefined;
   const page = new Set<symbol>();
-  const dirty = () => !!(page.size || editor?.changed.size);
+  let leaving = false;
+  const dirty = () => !leaving && !!(page.size || editor?.changed.size);
   return {
     page,
     dirty,
     ask,
+    // Somebody has just agreed to leave. If they stay after all, it asks again.
+    go(exit: () => void) {
+      leaving = true;
+      setTimeout(() => { leaving = false; }, 2000);
+      exit();
+    },
     register(current: Editor) {
       editor = current;
       return () => { if (editor === current) editor = undefined; };
@@ -57,7 +64,7 @@ export function EditProvider({ children }: { children: ReactNode }) {
       <ConfirmDialog
         open={!!decision}
         title="Discard changes?"
-        description="Your changes haven’t been saved."
+        description="Your changes aren’t saved yet."
         cancelLabel="Keep editing"
         confirmLabel="Discard changes"
         tone="danger"
@@ -89,6 +96,15 @@ export function useDiscard(changed: boolean | 'page', cancel: () => void) {
   return () => {
     if (guard && (changed === 'page' ? guard.dirty() : changed)) guard.ask((discard) => { if (discard) cancel(); });
     else cancel();
+  };
+}
+
+/** Leave the app for the sign-in, which has its own question: no second one about changes. */
+export function useExit() {
+  const guard = useContext(Guard);
+  return (exit: () => void) => {
+    if (guard) guard.go(exit);
+    else exit();
   };
 }
 

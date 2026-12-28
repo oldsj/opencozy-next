@@ -66,11 +66,18 @@ function SheetDialog({ children, className, closeLabel = 'Close', description, f
       const body = dialog.querySelector('.oc-sheet__body');
       const offset = body?.scrollTop ?? 0;
       const switching = dialog.open;
+      // A question over this form has to stay over it: what is shown as modal last lies on top.
+      const above = switching && !dock ? [...document.querySelectorAll<HTMLDialogElement>('.oc-sheet:not(.oc-sheet--detail):modal')] : [];
+      const offsets = above.map((other) => other.querySelector('.oc-sheet__body')?.scrollTop ?? 0);
       if (switching) dialog.close();
       if (dock) dialog.show();
       else dialog.showModal();
-      if (focus instanceof HTMLElement && dialog.contains(focus)) focus.focus({ preventScroll: true });
-      else if (switching && dock && focus instanceof HTMLElement) focus.focus({ preventScroll: true });
+      above.forEach((other, i) => {
+        other.close();
+        other.showModal();
+        other.querySelector('.oc-sheet__body')?.scrollTo({ top: offsets[i] ?? 0 });
+      });
+      if (focus instanceof HTMLElement && (dialog.contains(focus) || above.some((other) => other.contains(focus)) || (switching && dock))) focus.focus({ preventScroll: true });
       if (body) body.scrollTop = offset;
     };
     place();

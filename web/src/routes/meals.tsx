@@ -33,7 +33,6 @@ interface Editing {
 // Manage: the week's meal plan, every day and slot, empty slots ready to fill.
 export function MealsPage() {
   const choose = useOpenEditor();
-  const queryClient = useQueryClient();
   const [week, setWeek] = useState<string | undefined>(undefined);
   const plan = $api.useQuery('get', '/meals', { params: { query: week ? { week } : {} } });
   const recipes = $api.useQuery('get', '/recipes', {});
@@ -80,10 +79,7 @@ export function MealsPage() {
           key={`${editing.date}-${editing.slot}`}
           editing={editing}
           recipes={recipes.data?.recipes ?? []}
-          onDone={() => {
-            setEditing(null);
-            void queryClient.invalidateQueries({ queryKey: ['get', '/meals'] });
-          }}
+          onDone={() => { setEditing(null); }}
         />
       )}
     </ListDetail>
@@ -94,8 +90,12 @@ function PlanSheet({ editing, recipes, onDone }: { editing: Editing; recipes: Re
   const { date, slot, meal } = editing;
   const [text, setText] = useState(meal?.title ?? '');
   const [note, setNote] = useState(meal?.note ?? '');
-  const set = $api.useMutation('put', '/meals/{date}/{slot}', { onSuccess: onDone });
-  const clear = $api.useMutation('delete', '/meals/{date}/{slot}', { onSuccess: onDone });
+  const queryClient = useQueryClient();
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['get', '/meals'] });
+  const set = $api.useMutation('put', '/meals/{date}/{slot}', { onSuccess: refresh });
+  const clear = $api.useMutation('delete', '/meals/{date}/{slot}', { onSuccess: refresh });
+  // Given with the change, not above: it doesn't run once another meal's form is open.
+  const done = { onSuccess: onDone };
   const path = { date, slot };
 
   const save = (e: SyntheticEvent) => {
@@ -111,7 +111,7 @@ function PlanSheet({ editing, recipes, onDone }: { editing: Editing; recipes: Re
         ...(trimmedNote ? { note: trimmedNote } : {}),
         expectedVersion: meal?.version ?? 0,
       },
-    });
+    }, done);
   };
   const error = set.error ?? clear.error;
 
@@ -125,7 +125,7 @@ function PlanSheet({ editing, recipes, onDone }: { editing: Editing; recipes: Re
         <Button
           variant="danger"
           disabled={clear.isPending}
-          onClick={() => { clear.mutate({ params: { ...idempotencyKey(), path, query: { expectedVersion: meal.version } } }); }}
+          onClick={() => { clear.mutate({ params: { ...idempotencyKey(), path, query: { expectedVersion: meal.version } } }, done); }}
         >
           Clear
         </Button>

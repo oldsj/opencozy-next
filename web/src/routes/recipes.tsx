@@ -13,16 +13,8 @@ const INGREDIENT_MAX = 200;
 const STEP_MAX = 2000;
 const ITEMS_MAX = 40;
 
-// Manage: the household's recipes, by title.
-export function RecipesPage() {
-  return <RecipeBook />;
-}
-
-export function RecipePage({ recipeId }: { recipeId: string }) {
-  return <RecipeBook selected={recipeId} />;
-}
-
-function RecipeBook({ selected }: { selected?: string }) {
+// Manage: the household's recipes, by title. The list stays the same one while recipes are opened beside it.
+export function RecipesPage({ selected }: { selected?: string | undefined }) {
   const navigate = useNavigate();
   const [archived, setArchived] = useState(false);
   const recipes = $api.useQuery('get', '/recipes', { params: { query: archived ? { archived: true } : {} } });
@@ -63,7 +55,7 @@ function RecipeBook({ selected }: { selected?: string }) {
       ) : (
         recipes.isSuccess && <EmptyState variant="surface" icon={BookOpen} title="No recipes yet" description="Add the family’s favorites to plan meals with them." />
       )}
-      {selected && <RecipeDetail recipeId={selected} onClose={() => { void navigate({ to: '/recipes', ignoreBlocker: true }); }} />}
+      {selected && <RecipeDetail key={selected} recipeId={selected} onClose={() => { void navigate({ to: '/recipes', ignoreBlocker: true }); }} />}
     </ListDetail>
   );
 }
@@ -113,15 +105,12 @@ function RecipeForm({ recipe, onDone }: { recipe?: Recipe; onDone: () => void })
   const [ingredients, setIngredients] = useState((recipe?.ingredients ?? []).join('\n'));
   const [steps, setSteps] = useState<string[]>(recipe?.steps.length ? recipe.steps : ['']);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['get', '/recipes'] });
-  const create = $api.useMutation('post', '/recipes', {
-    onSuccess: (r) => { void refresh(); void navigate({ to: '/recipes/$recipeId', params: { recipeId: r.id }, ignoreBlocker: true }); },
-  });
+  const create = $api.useMutation('post', '/recipes', { onSuccess: refresh });
   const update = $api.useMutation('put', '/recipes/{recipeId}', {
     onSuccess: (r) => {
       queryClient.setQueryData(['get', '/recipes/{recipeId}', { params: { path: { recipeId: r.id } } }], r);
       void refresh();
       void queryClient.invalidateQueries({ queryKey: ['get', '/meals'] });
-      onDone();
     },
   });
 
@@ -135,9 +124,12 @@ function RecipeForm({ recipe, onDone }: { recipe?: Recipe; onDone: () => void })
   const save = (archived: boolean) => (e?: SyntheticEvent) => {
     e?.preventDefault();
     if (recipe) {
-      update.mutate({ params: { ...idempotencyKey(), path: { recipeId: recipe.id } }, body: { ...body(), archived, expectedVersion: recipe.version } });
+      update.mutate({ params: { ...idempotencyKey(), path: { recipeId: recipe.id } }, body: { ...body(), archived, expectedVersion: recipe.version } }, { onSuccess: onDone });
     } else {
-      create.mutate({ params: idempotencyKey(), body: body() });
+      create.mutate({ params: idempotencyKey(), body: body() }, {
+        // Only while this form is still the open one.
+        onSuccess: (r) => { void navigate({ to: '/recipes/$recipeId', params: { recipeId: r.id }, ignoreBlocker: true }); },
+      });
     }
   };
   const lines = ingredients.split('\n').filter((x) => x.trim()).length;

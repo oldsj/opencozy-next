@@ -231,7 +231,7 @@ export function TvsPage() {
           // A stale version: show the TV as it is now, to check and save again.
           void tvs.refetch().then((r) => {
             const fresh = r.data?.tvs.find((t) => t.id === id);
-            if (fresh) setEditing(formOf(fresh));
+            if (fresh) setEditing((now) => (now?.id === id ? formOf(fresh) : now));
           });
         },
       },
