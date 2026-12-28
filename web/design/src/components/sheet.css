@@ -166,6 +166,12 @@
   .oc-sheet--detail .oc-sheet__body { overflow: visible; }
   .oc-sheet--detail .oc-sheet__footer .oc-button { flex: 1; padding-inline: var(--space-xs); }
 }
+/* In a short window the keyboard can leave less than a field between
+   a fixed header and footer. Scroll them with the rest of the form. */
+@media (max-height: 30rem) {
+  .oc-sheet--detail .oc-sheet__surface { display: block; }
+  .oc-sheet--detail .oc-sheet__body { overflow: visible; }
+}
 @container oc-workspace (min-width: 40rem) {
   .oc-sheet--detail {
     --oc-docked: 1;

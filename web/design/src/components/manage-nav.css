@@ -246,3 +246,16 @@
   padding: max(var(--space-lg), env(safe-area-inset-top)) max(var(--space-lg), env(safe-area-inset-right))
            max(var(--space-lg), env(safe-area-inset-bottom)) max(var(--space-lg), env(safe-area-inset-left));
 }
+
+/* WebKit pans a short page to the active input. Anchor the shell so it
+   returns when the keyboard closes. Leave the trailing toolbar buttons
+   room alongside the input when it scrolls up to the top of the screen. */
+@media (max-height: 30rem) {
+  .oc-manage-shell:has(.oc-manage-nav--external) { position: fixed; inset: 0; }
+  .oc-manage-nav--external + .oc-manage-shell__main .oc-sheet--detail .oc-input {
+    /* A bar down the right edge already has space in the page padding.
+       Equal insets on both sides leave the buttons across the top. */
+    --oc-side-bar: max(0px, env(safe-area-inset-right) - env(safe-area-inset-left));
+    max-width: calc(100% - max(0px, env(safe-area-inset-top) - var(--oc-side-bar)));
+  }
+}
