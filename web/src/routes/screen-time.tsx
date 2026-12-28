@@ -313,7 +313,7 @@ function EndTime({
     <ConfirmDialog
       open={scope !== null}
       title={scope === 'queued' ? `Cancel ${child.name}’s queued time?` : `End ${child.name}’s iPad time now?`}
-      description={scope === 'queued' ? 'What is running now carries on.' : `The iPad locks within a few minutes.${openUntil ? ` If it is offline, it can stay open until ${openUntil}.` : ''}`}
+      description={scope === 'queued' ? 'What is running now carries on.' : `The iPad locks within a few minutes.${openUntil ? ` If it is offline, it can stay open until ${openUntil}.` : ''} If a parent opened it for 30 minutes on the iPad itself, that runs on until it ends or someone taps Lock now there.`}
       confirmLabel={scope === 'queued' ? 'Cancel queued time' : 'End now'}
       tone="danger"
       pending={pending}

@@ -51,6 +51,8 @@ final class AppModel {
     let lock: ScreenTimeLock
     /// No Family Controls calls: SwiftUI previews and tests.
     let isPreview: Bool
+    /// Whether what the server says goes through the lock. A preview has none, unless it is given one.
+    private let enforces: Bool
     private let preview: (any OpenCozyAPI)?
     private let session: URLSession
 
@@ -58,6 +60,7 @@ final class AppModel {
         self.pairings = config
         self.lock = lock
         self.isPreview = false
+        self.enforces = true
         self.preview = nil
         self.session = .shared
         self.authorizationStatus = AuthorizationCenter.shared.authorizationStatus
@@ -78,11 +81,12 @@ final class AppModel {
     }
 
     /// SwiftUI previews and tests: no Family Controls calls. `api` stands in for the server.
-    /// Without it, the app's own clients use `session`.
-    init(preview api: (any OpenCozyAPI)?, config: AppConfig = AppConfig(), session: URLSession = .shared) {
+    /// Without it, the app's own clients use `session`. With a `lock`, everything goes through that.
+    init(preview api: (any OpenCozyAPI)?, config: AppConfig = AppConfig(), session: URLSession = .shared, lock: ScreenTimeLock? = nil) {
         self.pairings = config
-        self.lock = ScreenTimeLock(store: SharedStore(suiteName: "preview.\(UUID().uuidString)"))
+        self.lock = lock ?? ScreenTimeLock(store: SharedStore(suiteName: "preview.\(UUID().uuidString)"))
         self.isPreview = true
+        self.enforces = lock != nil
         self.preview = api
         self.session = session
         self.authorizationStatus = .approved
@@ -215,7 +219,7 @@ final class AppModel {
     /// If a sync is already running, another pass is queued rather than dropped:
     /// the running pass may have read screen time before a redemption existed.
     private func sync() async {
-        if !isPreview { apply(lock.reconcile()) }
+        if enforces { apply(lock.reconcile()) }
         guard !isRefreshing else {
             refreshQueued = true
             return
@@ -397,7 +401,7 @@ final class AppModel {
         } : nil
         // After the window: until then the stored one may still be another child's.
         defer { if mine { lock.store.childId = childId } }
-        if isPreview {
+        guard enforces else {
             unlockedUntil = local
             return mine
         }

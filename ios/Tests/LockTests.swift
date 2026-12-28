@@ -140,16 +140,19 @@ struct LockTests {
         #expect(!model.syncFailed)
     }
 
-    /// The date and time can't be set by hand while time can run, and can again once unpaired.
-    @Test func theClockRuleEndsWithThePairing() {
-        let lock = ScreenTimeLock(store: SharedStore(suiteName: "opencozy.tests.\(UUID().uuidString)"))
-        #expect(!lock.store.followsServerTime)
-        lock.update(unlockedUntil: nil)
-        #expect(lock.store.followsServerTime, "locked, but time can start at any sync")
+    /// The date and time can't be set by hand while apps are chosen, also on an iPad that isn't
+    /// paired: a parent can open that one too. Without chosen apps they can.
+    @Test func theClockRuleGoesWithTheChosenApps() throws {
+        let lock = try StandInSystem().lock()
+        #expect(lock.needsAutomaticClock == true, "never paired")
+        lock.update(unlockedUntil: Date().addingTimeInterval(600))
         lock.lockNow()
-        #expect(!lock.store.followsServerTime)
-        OneMoreMinute.start(store: lock.store, clock: .now())
-        #expect(lock.store.followsServerTime)
+        #expect(lock.needsAutomaticClock == true, "unpaired")
+        lock.store.selectionData = nil
+        #expect(lock.needsAutomaticClock == false)
+        lock.store.selectionData = Data("not a selection".utf8)
+        #expect(lock.needsAutomaticClock == nil, "can't be read, so it stays as it is")
+        #expect(ScreenTimeLock(store: SharedStore(suiteName: nil)).needsAutomaticClock == nil)
     }
 
     @Test func aRefusedUploadDoesNotHideAParentsEnd() async {

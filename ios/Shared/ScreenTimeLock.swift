@@ -261,7 +261,26 @@ public struct ScreenTimeLock {
         if webFilter.webContent.blockedByFilter != policy { webFilter.webContent.blockedByFilter = policy }
     }
 
+    /// Whether the date and time can't be set by hand: as long as apps are chosen, because the schedules
+    /// that bring the shield back follow the wall clock. Turned back while nothing of ours runs, they
+    /// would come late. Not only while time runs: a clock that was wrong before would jump just then.
+    /// Nil when it can't be told whether apps are chosen.
+    var needsAutomaticClock: Bool? {
+        guard store.isAvailable else { return nil }
+        guard store.selectionData != nil else { return false }
+        return selection.map { !$0.isEmpty }
+    }
+
+    private func applyClockRule(context: LockDecision.Context) {
+        // Only the app takes the rule away. The monitor can run before the first unlock after a
+        // restart, when nothing stored can be read.
+        guard let needed = needsAutomaticClock, needed || context == .ordinary else { return }
+        let rule: Bool? = needed ? true : nil
+        if settings.dateAndTime.requireAutomaticDateAndTime != rule { settings.dateAndTime.requireAutomaticDateAndTime = rule }
+    }
+
     private func reconcileShield(clock: ClockReading, context: LockDecision.Context) -> Outcome {
+        applyClockRule(context: context)
         // A missing or unreadable selection never clears anything: existing shields
         // stay as they are. (That covers a misconfigured App Group in the extension,
         // or a selection format change after an OS update.)
@@ -269,12 +288,6 @@ public struct ScreenTimeLock {
 
         // Not in the monitor: its callback can run just while the app stores new ones.
         if context == .ordinary { OpenedByParent.dropIfOver(store: store, clock: clock) }
-
-        // The schedules that bring the shield back follow the wall clock. Turned back while nothing
-        // of ours runs, they would come late, so the clock can't be set by hand. Once no time
-        // can run, as when unpaired, the rule goes.
-        let automaticClock: Bool? = store.followsServerTime ? true : nil
-        if settings.dateAndTime.requireAutomaticDateAndTime != automaticClock { settings.dateAndTime.requireAutomaticDateAndTime = automaticClock }
 
         let state = store.unlockState
         let decision = LockDecision.decide(state: state, bonus: store.oneMoreMinute, parent: store.openedByParent, clock: clock,
@@ -292,7 +305,7 @@ public struct ScreenTimeLock {
             // (fail closed); the next server sync tries again.
             let force = if case .rearm = decision { true } else { false }
             guard ensureMonitoring(lockAt: lockAt, clock: clock, force: force) else {
-                // What a parent opened goes first. The child's own time gets a try of its own.
+                // What a parent opened goes first. The child's own time may still have its schedule.
                 if store.openedByParent != nil {
                     store.openedByParent = nil
                     return reconcileShield(clock: clock, context: context)
@@ -333,11 +346,18 @@ public struct ScreenTimeLock {
         return reconcile(clock: clock)
     }
 
-    /// Ends those 30 minutes and nothing else: the child's own time runs on.
+    /// Ends those 30 minutes and nothing else: the child's own time runs on. If the system refuses the
+    /// schedule for it, the device locks and keeps that time, and the next reconcile tries again.
     @discardableResult
     public func closeForParent(clock: ClockReading = .now()) -> Outcome {
         store.openedByParent = nil
-        return reconcile(clock: clock)
+        let running = childsTime(clock: clock) != nil
+        let own = (store.unlockState, store.oneMoreMinute, store.lockEpoch, store.serverWindowSeen)
+        let outcome = reconcile(clock: clock)
+        if running, outcome == .shielded {
+            (store.unlockState, store.oneMoreMinute, store.lockEpoch, store.serverWindowSeen) = own
+        }
+        return outcome
     }
 
     /// Until when a parent opened it, while that lasts.
@@ -420,7 +440,8 @@ public struct ScreenTimeLock {
             try center.startMonitoring(.grant, during: DeviceActivitySchedule(
                 intervalStart: plan.startComponents(), intervalEnd: plan.endComponents(), repeats: false, warningTime: plan.warningComponents), events: [:])
         } catch {
-            (store.scheduledLockAt, store.scheduledEnd, store.armedAtMonotonic) = (nil, nil, previous.2)
+            // The system may still hold the schedule before. Whether it does is asked each time (`isArmed`).
+            (store.scheduledLockAt, store.scheduledEnd, store.armedAtMonotonic) = previous
             return false
         }
         // The backstop is best effort: the grant schedule alone is enough to lift.
