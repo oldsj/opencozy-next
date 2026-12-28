@@ -81,8 +81,10 @@ pub enum Operation {
     AllowHomeTile,
     UpdateHomeTile,
     RemoveHomeTile,
+    GetHouseBackup,
     ReplaceHouseEvents,
     ReportHomeTiles,
+    GetHouseTotals,
     GetHousehold,
     UpdateHousehold,
     ExportHousehold,
@@ -231,8 +233,10 @@ impl Operation {
         Self::AllowHomeTile,
         Self::UpdateHomeTile,
         Self::RemoveHomeTile,
+        Self::GetHouseBackup,
         Self::ReplaceHouseEvents,
         Self::ReportHomeTiles,
+        Self::GetHouseTotals,
         Self::GetHousehold,
         Self::UpdateHousehold,
         Self::ExportHousehold,
@@ -1253,6 +1257,19 @@ impl Operation {
                 recorded: true,
                 body_limit: 65536,
             },
+            Self::GetHouseBackup => &Rule {
+                id: "getHouseBackup",
+                method: "GET",
+                path: "/house/backup",
+                actors: &[Kind::Service],
+                scopes: &["backup:copy"],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: false,
+                recorded: false,
+                body_limit: 65536,
+            },
             Self::ReplaceHouseEvents => &Rule {
                 id: "replaceHouseEvents",
                 method: "POST",
@@ -1278,6 +1295,19 @@ impl Operation {
                 command: true,
                 recorded: true,
                 body_limit: 4096,
+            },
+            Self::GetHouseTotals => &Rule {
+                id: "getHouseTotals",
+                method: "GET",
+                path: "/house/totals",
+                actors: &[Kind::Service],
+                scopes: &["backup:copy"],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: false,
+                recorded: false,
+                body_limit: 65536,
             },
             Self::GetHousehold => &Rule {
                 id: "getHousehold",
@@ -2283,6 +2313,7 @@ pub enum Request {
     AdultsChange(AdultsChange),
     AuthRead(AuthRead),
     AuthChange(AuthChange),
+    BackupRead(BackupRead),
     CalendarRead(CalendarRead),
     CalendarChange(CalendarChange),
     ChildrenRead(ChildrenRead),
@@ -2356,6 +2387,13 @@ pub enum AuthRead {
 pub enum AuthChange {
     Logout,
     LogoutOthers,
+}
+
+/// `backup`, GET.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BackupRead {
+    GetHouseBackup,
+    GetHouseTotals,
 }
 
 /// `calendar`, GET.
@@ -3086,6 +3124,7 @@ pub fn read(
         Operation::RemoveHomeTile => Request::TilesChange(TilesChange::RemoveHomeTile {
             tile_id: parameters.read("tileId")?,
         }),
+        Operation::GetHouseBackup => Request::BackupRead(BackupRead::GetHouseBackup),
         Operation::ReplaceHouseEvents => {
             Request::CalendarChange(CalendarChange::ReplaceHouseEvents {
                 body: from_body(body)?,
@@ -3094,6 +3133,7 @@ pub fn read(
         Operation::ReportHomeTiles => Request::TilesChange(TilesChange::ReportHomeTiles {
             body: from_body(body)?,
         }),
+        Operation::GetHouseTotals => Request::BackupRead(BackupRead::GetHouseTotals),
         Operation::GetHousehold => Request::HouseholdRead(HouseholdRead::GetHousehold),
         Operation::UpdateHousehold => Request::HouseholdChange(HouseholdChange::UpdateHousehold {
             body: from_body(body)?,

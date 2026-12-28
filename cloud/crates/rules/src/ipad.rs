@@ -243,6 +243,13 @@ impl Ipad {
         until
     }
 
+    /// The seconds that were started and can still be used or come back. What a parent ended for good isn't among them.
+    pub fn started(&self, now: &Now) -> i64 {
+        let to_run = self.windows.iter().filter(|w| w.is_to_run(now));
+        let left = to_run.filter(|w| w.ending != Some(Rest::Gone));
+        left.map(|w| w.unused(now)).sum()
+    }
+
     /// For how many seconds the house may let this child's game sites through. 0 is no, also as soon
     /// as a parent ends the time: the house hears that by itself.
     pub fn games_seconds(&self, now: &Now) -> i64 {

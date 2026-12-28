@@ -105,6 +105,10 @@ impl Caller {
             .is_none_or(|children| children.contains(&child))
     }
 
+    pub const fn is_for_all_children(&self) -> bool {
+        self.children.is_none()
+    }
+
     /// The one child of a device or of the page on it.
     pub fn child(&self) -> Result<Uuid, Fault> {
         must(

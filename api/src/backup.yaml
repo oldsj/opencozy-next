@@ -1,0 +1,120 @@
+# The family's data for the house, which keeps a copy outside the server. The nightly backup itself is the
+# server's own (cloud/README.md, "Backups").
+backup:
+  get:
+    operationId: getHouseBackup
+    summary: The newest nightly backup, sealed, for a copy at home
+    description: |
+      The file as the server stores it. It is encrypted with a key that the house doesn't have, so nobody can read it
+      there. For the caller's own family only; nothing in the request says which one.
+
+      Keep it under the name in `X-OpenCozy-Backup`: it opens under that name only. A file that is shorter than
+      `Content-Length` was cut off: throw it away and keep the one from before.
+
+      Once a night is enough. More than six calls a minute with one key, both of these operations counted together, are
+      429 `too_many_requests` with `Retry-After`. The key has to be for all children, otherwise 403. Reading changes
+      nothing and tells nobody.
+    tags: [backup]
+    x-actors: [service]
+    x-scopes: ['backup:copy']
+    responses:
+      '200':
+        description: The file
+        headers:
+          Content-Length:
+            description: How many bytes it has
+            schema:
+              type: integer
+          X-OpenCozy-Backup:
+            description: The name it has to keep, `<household>/<time>`
+            schema:
+              type: string
+          X-OpenCozy-Backup-Time:
+            description: When it was made, in UTC, such as `2026-03-09T07:00:00Z`
+            schema:
+              type: string
+              format: date-time
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '404':
+        description: '`no_backup`: none has been made yet'
+        content:
+          application/json:
+            schema:
+              $ref: common.yaml#/schemas/Error
+      '409':
+        description: '`not_started`: the family hasn''t moved here yet, or went back'
+        content:
+          application/json:
+            schema:
+              $ref: common.yaml#/schemas/Error
+      default:
+        $ref: common.yaml#/responses/Error
+totals:
+  get:
+    operationId: getHouseTotals
+    summary: What each child has right now, as a text that a parent can read
+    description: |
+      Points, banked iPad time and TV time of each child who isn't archived. If the family moved here from another app,
+      also what those were on that day and the change since. Then what these numbers leave out, if there is any: rewards that
+      weren't handed over yet, finished chores that wait for a parent, and iPad time that was started and isn't used up.
+      Of archived children it says how many there are. The last lines tell a parent which numbers another app needs.
+
+      A child is a letter and a color, such as "A, sky", and never a name. The letter is "?" where the first one could be
+      all of a name, as in Chinese or Korean. If two would look the same, it also says who was added first. There are no IDs
+      and nothing that a person wrote.
+
+      **This is children's data. Whoever keeps it has to encrypt it first.**
+
+      The first line is a title and the second says when this was, on the family's clock. The rest is for people, so its
+      words can change. The limit and the kind of key are those of `getHouseBackup`.
+    tags: [backup]
+    x-actors: [service]
+    x-scopes: ['backup:copy']
+    responses:
+      '200':
+        description: The text, in UTF-8
+        content:
+          text/plain:
+            schema:
+              type: string
+            example: |
+              OpenCozy: points and screen time
+              Monday, March 9, 2026, 3:10 AM EDT
+
+              A, sky
+                Now: points 25, iPad 90 min, TV 45 min
+                When the family moved here: points 20, iPad 100 min, TV 45 min
+                Since then: points +5, iPad -10 min, TV 0 min
+                Not handed over yet: rewards for 20 points, which are off the points already
+                Not in the points yet: 7 for finished chores that wait for a parent
+                Not in the iPad time: 30 min that was started and isn't used up
+
+              R, sage
+                Now: points 4, iPad 0 min, TV 0 min
+                New since the family moved here
+
+              Archived children who aren't listed: 1
+
+              For a parent, if OpenCozy is gone and the family goes on in another app:
+              - If that app still has the numbers from the day of the move, add or take off only what stands under "Since then". A child who is new gets "Now".
+              - If that app is empty, enter what stands under "Now".
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '409':
+        description: '`not_started`: the family hasn''t moved here yet, or went back'
+        content:
+          application/json:
+            schema:
+              $ref: common.yaml#/schemas/Error
+      default:
+        $ref: common.yaml#/responses/Error

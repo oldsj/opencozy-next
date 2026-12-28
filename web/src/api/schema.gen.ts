@@ -1900,6 +1900,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/house/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The newest nightly backup, sealed, for a copy at home
+         * @description The file as the server stores it. It is encrypted with a key that the house doesn't have, so nobody can read it
+         *     there. For the caller's own family only; nothing in the request says which one.
+         *
+         *     Keep it under the name in `X-OpenCozy-Backup`: it opens under that name only. A file that is shorter than
+         *     `Content-Length` was cut off: throw it away and keep the one from before.
+         *
+         *     Once a night is enough. More than six calls a minute with one key, both of these operations counted together, are
+         *     429 `too_many_requests` with `Retry-After`. The key has to be for all children, otherwise 403. Reading changes
+         *     nothing and tells nobody.
+         */
+        get: operations["getHouseBackup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/house/totals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What each child has right now, as a text that a parent can read
+         * @description Points, banked iPad time and TV time of each child who isn't archived. If the family moved here from another app,
+         *     also what those were on that day and the change since. Then what these numbers leave out, if there is any: rewards that
+         *     weren't handed over yet, finished chores that wait for a parent, and iPad time that was started and isn't used up.
+         *     Of archived children it says how many there are. The last lines tell a parent which numbers another app needs.
+         *
+         *     A child is a letter and a color, such as "A, sky", and never a name. The letter is "?" where the first one could be
+         *     all of a name, as in Chinese or Korean. If two would look the same, it also says who was added first. There are no IDs
+         *     and nothing that a person wrote.
+         *
+         *     **This is children's data. Whoever keeps it has to encrypt it first.**
+         *
+         *     The first line is a title and the second says when this was, on the family's clock. The rest is for people, so its
+         *     words can change. The limit and the kind of key are those of `getHouseBackup`.
+         */
+        get: operations["getHouseTotals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/learning/rules": {
         parameters: {
             query?: never;
@@ -8358,6 +8418,107 @@ export interface operations {
             404: components["responses"]["NotFound"];
             413: components["responses"]["TooLarge"];
             422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getHouseBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    /** @description How many bytes it has */
+                    "Content-Length"?: number;
+                    /** @description The name it has to keep, `<household>/<time>` */
+                    "X-OpenCozy-Backup"?: string;
+                    /** @description When it was made, in UTC, such as `2026-03-09T07:00:00Z` */
+                    "X-OpenCozy-Backup-Time"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `no_backup`: none has been made yet */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `not_started`: the family hasn't moved here yet, or went back */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getHouseTotals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The text, in UTF-8 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example OpenCozy: points and screen time
+                     *     Monday, March 9, 2026, 3:10 AM EDT
+                     *
+                     *     A, sky
+                     *       Now: points 25, iPad 90 min, TV 45 min
+                     *       When the family moved here: points 20, iPad 100 min, TV 45 min
+                     *       Since then: points +5, iPad -10 min, TV 0 min
+                     *       Not handed over yet: rewards for 20 points, which are off the points already
+                     *       Not in the points yet: 7 for finished chores that wait for a parent
+                     *       Not in the iPad time: 30 min that was started and isn't used up
+                     *
+                     *     R, sage
+                     *       Now: points 4, iPad 0 min, TV 0 min
+                     *       New since the family moved here
+                     *
+                     *     Archived children who aren't listed: 1
+                     *
+                     *     For a parent, if OpenCozy is gone and the family goes on in another app:
+                     *     - If that app still has the numbers from the day of the move, add or take off only what stands under "Since then". A child who is new gets "Now".
+                     *     - If that app is empty, enter what stands under "Now".
+                     */
+                    "text/plain": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `not_started`: the family hasn't moved here yet, or went back */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             default: components["responses"]["Error"];
         };
     };

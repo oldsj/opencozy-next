@@ -6,8 +6,14 @@ use serde_json::json;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Answer {
     pub status: u16,
-    /// Nothing for 204.
+    /// Nothing for 204, and when one of the next two is there.
     pub json: Option<String>,
+    /// Plain text for a person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+    /// The name of a backup. The Worker sends the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
     /// What went wrong, for the log.
     pub code: Option<String>,
     /// The first answer to the same command, given again.
@@ -43,6 +49,20 @@ pub fn text(json: String) -> Answer {
     plain(200, Some(json))
 }
 
+pub fn words(words: String) -> Answer {
+    Answer {
+        words: Some(words),
+        ..plain(200, None)
+    }
+}
+
+pub fn file(name: String) -> Answer {
+    Answer {
+        file: Some(name),
+        ..plain(200, None)
+    }
+}
+
 pub fn nothing() -> Result<Answer, Fault> {
     Ok(plain(204, None))
 }
@@ -63,6 +83,8 @@ const fn plain(status: u16, json: Option<String>) -> Answer {
     Answer {
         status,
         json,
+        words: None,
+        file: None,
         code: None,
         replayed: false,
         cookie: None,

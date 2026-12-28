@@ -416,6 +416,11 @@ pub fn runs(look: &Look, child: Uuid) -> Result<bool, Fault> {
     Ok(ipad.unlocked_until(look.now).is_some() || ipad.waiting(look.now).is_some())
 }
 
+/// The seconds that have left the bank and aren't used up.
+pub fn started(look: &Look, child: Uuid) -> Result<i64, Fault> {
+    Ok(load(look, child, None)?.started(look.now))
+}
+
 /// A child's iPad time now, as everybody sees it.
 fn shown(look: &Look, child: Uuid) -> Result<ScreenTime, Fault> {
     let now = look.now;

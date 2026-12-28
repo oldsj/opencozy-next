@@ -27,6 +27,7 @@ const scopeLabels: Record<string, string> = {
   'calendar:report': 'Send events for calendars from home, and nothing else',
   'screentime:read': 'See the children’s iPad time',
   'games:gate': 'Open game websites only while a child’s iPad time runs (a router)',
+  'backup:copy': 'Fetch the locked backup, and each child’s points and screen time without names, for a copy at home',
   'today:read': 'See today’s chores and routines',
   'today:complete': 'Tick off chores and routine steps as you (points land at once)',
   'inbox:read': 'See what waits for your decision',
@@ -43,7 +44,7 @@ const scopeLabels: Record<string, string> = {
 
 // Which scopes each kind is offered. An assistant acts as its adult, for every child.
 const kindScopes: Record<Kind, string[]> = {
-  service: ['household:read', 'children:read', 'screentime:read', LEARNING, 'games:gate', 'tv:gate', 'tv:report', 'home:report', 'calendar:report'],
+  service: ['household:read', 'children:read', 'screentime:read', LEARNING, 'games:gate', 'tv:gate', 'tv:report', 'home:report', 'calendar:report', 'backup:copy'],
   assistant: [
     'household:read', 'children:read', 'today:read', 'today:complete', 'inbox:read', 'inbox:decide',
     'points:read', 'rewards:read', 'calendar:read', 'meals:read', 'screentime:read', 'screentime:grant', 'tv:read', 'tv:manage', 'tv:control',

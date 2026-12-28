@@ -13,6 +13,7 @@ mod erase;
 mod export;
 mod google;
 mod house;
+mod house_copy;
 mod import;
 mod inbox;
 mod jobs;
@@ -52,9 +53,10 @@ use crate::{
 use api::{
     Found, Invalid, Operation, Parameters,
     access::{Kind, Refused, Rule},
-    requests::{CalendarRead, Request as Wanted, TvsRead},
+    requests::{BackupRead, CalendarRead, Request as Wanted, TvsRead},
     types::DevicePairRequest,
 };
+pub use backup::open as open_backup;
 use credentials::Caller;
 pub use restore::moved;
 use rules::{Moment, Now};
@@ -102,6 +104,7 @@ fn read(look: &Look, caller: &Caller, wanted: Wanted) -> Result<Answer, Fault> {
     match wanted {
         Wanted::AdultsRead(wanted) => adults::read(look, caller, wanted),
         Wanted::AuthRead(wanted) => people::read_me(look, caller, wanted),
+        Wanted::BackupRead(BackupRead::GetHouseTotals) => house_copy::totals(look, caller),
         Wanted::CalendarRead(wanted) => calendar::read(look, caller, wanted),
         Wanted::ChildrenRead(wanted) => people::read_children(look, caller, wanted),
         Wanted::ChoresRead(wanted) => chores::read(look, caller, wanted),
@@ -408,6 +411,9 @@ impl Household {
             }
             Found::Operation(Operation::GoogleCallback | Operation::ListGoogleCalendars, _) => {
                 return google::answer(self, asked).await;
+            }
+            Found::Operation(Operation::GetHouseBackup, _) => {
+                return house_copy::backup(self, asked).await;
             }
             _ => {}
         }

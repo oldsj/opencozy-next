@@ -226,7 +226,7 @@ backups within 30 days.
 | An adult's session | What a parent can do. Sensitive changes need a fresh sign-in | What a parent sees |
 | An adult's Google account | Nothing without the second check at the door (Face ID or a key), which each adult sets up first | Same |
 | The wall screen | Tick, spend points, ask for a TV | First names, chores, points |
-| A key the house uses | At most a false "Who's watching?" or a TV session ended early | Which TV or child ID has time now. No names |
+| A key the house uses | At most a false "Who's watching?" or a TV session ended early | Which TV or child ID has time now. The one for the copy: the backup, which stays sealed, and what each child has, by a letter and a color. No names |
 
 **Three rules keep a stolen account out of the house.** The security review checks them before any real data goes in:
 
@@ -352,7 +352,8 @@ lock. Plus one check that it builds and starts. No tests of screens or wording.
 
 **Backups:** Cloudflare can rewind an object up to 30 days. An encrypted file is also written every night and can't be
 deleted for 14 days, and a copy is kept outside Cloudflare. One real restore is practiced before real data goes in.
-*The copy outside is not built yet. The 14 days are a rule that is set once on the storage
+*The house fetches the copy outside with a key of its own ([the copy at home](../cloud/README.md#the-copy-at-home)); its
+program is not part of this repository. The 14 days are a rule that is set once on the storage
 ([Backups](../cloud/README.md#backups)). Both have to be checked on the real account before the first real data.*
 
 ## Cost

@@ -9,7 +9,7 @@ use crate::{
     fault::{Fault, not_found},
 };
 use api::types::{
-    DoneHere, SinceSwitch, SinceSwitchChild, SinceSwitchChildRewardsItem, ThenAndNow,
+    Child, DoneHere, SinceSwitch, SinceSwitchChild, SinceSwitchChildRewardsItem, ThenAndNow,
 };
 use rules::{day, rewards::Screen};
 use serde::{Deserialize, Serialize};
@@ -46,32 +46,62 @@ pub fn remember(change: &Change, child: Uuid, total: Total) -> Result<(), Fault>
     )
 }
 
-pub fn read(look: &Look) -> Result<Answer, Fault> {
+/// Whether this family came from another app.
+pub fn moved(look: &Look) -> Result<bool, Fault> {
     let moved: Option<bool> = look.one("SELECT 'true' AS json FROM brought LIMIT 1", json!({}))?;
-    moved.ok_or_else(not_found)?;
+    Ok(moved.is_some())
+}
+
+/// What a child has. `owed` and `screen_time::started` are what these numbers leave out.
+pub struct Have {
+    /// What they came with, if they did.
+    pub brought: Option<Total>,
+    pub now: Total,
+    /// Whether some of their time runs.
+    pub running: bool,
+}
+
+pub fn have(look: &Look, child: &Child) -> Result<Have, Fault> {
+    let brought = look.one(
+        "SELECT json_object('points', points, 'ipad', ipad, 'tv', tv) AS json
+         FROM brought WHERE child = ?1->>'child'",
+        json!({"child": child.id}),
+    )?;
+    let left = |screen| Ok::<_, Fault>(bank::load(look, child.id, screen, &[])?.left());
+    let mut running = false;
+    let mut now = Total {
+        points: points::balance(look, child.id)?,
+        ipad: left(Screen::Ipad)?,
+        tv: left(Screen::Tv)?,
+    };
+    if !child.archived {
+        // What a TV has used so far isn't stored yet.
+        let on_tv = tvs::of_child(look, child.id)?;
+        now.tv = on_tv.seconds_remaining;
+        running = on_tv.watching.is_some() || screen_time::runs(look, child.id)?;
+    }
+    Ok(Have {
+        brought,
+        now,
+        running,
+    })
+}
+
+pub fn read(look: &Look) -> Result<Answer, Fault> {
+    if !moved(look)? {
+        return Err(not_found());
+    }
     let mut children = Vec::new();
     for child in people::children(look, None)? {
-        let brought: Option<Total> = look.one(
-            "SELECT json_object('points', points, 'ipad', ipad, 'tv', tv) AS json
-             FROM brought WHERE child = ?1->>'child'",
-            json!({"child": child.id}),
-        )?;
-        let left = |screen| Ok::<_, Fault>(bank::load(look, child.id, screen, &[])?.left());
-        let mut running = false;
-        let mut now = Total {
-            points: points::balance(look, child.id)?,
-            ipad: left(Screen::Ipad)?,
-            tv: left(Screen::Tv)?,
-        };
+        let Have {
+            brought,
+            now,
+            running,
+        } = have(look, &child)?;
         let (done, rewards) = (done(look, child.id)?, rewards(look, child.id)?);
         let asks_for_time = asks_for_time(look, child.id)?;
         let waits = asks_for_time || !rewards.is_empty() || done.iter().any(|one| !one.paid);
-        if !child.archived {
-            // What a TV has used so far isn't stored yet.
-            let on_tv = tvs::of_child(look, child.id)?;
-            now.tv = on_tv.seconds_remaining;
-            running = on_tv.watching.is_some() || screen_time::runs(look, child.id)?;
-        } else if brought == Some(now) && !waits {
+        if child.archived && brought == Some(now) && !waits {
             continue;
         }
         let then = brought.unwrap_or_default();
@@ -93,6 +123,18 @@ pub fn read(look: &Look) -> Result<Answer, Fault> {
         children,
         first_day: look.now.first_day,
     })
+}
+
+/// The points of rewards that weren't handed over yet, which are off the balance already, and those of finished chores
+/// that wait for a parent, which aren't in it yet.
+pub fn owed(look: &Look, child: Uuid) -> Result<(i64, i64), Fault> {
+    let rewards = rewards(look, child)?;
+    let done = done(look, child)?;
+    let waiting = done.iter().filter(|one| !one.paid);
+    Ok((
+        rewards.iter().map(|one| one.cost).sum(),
+        waiting.map(|one| one.points).sum(),
+    ))
 }
 
 /// From the occurrence, which stays: its finish is thrown away after a while.
