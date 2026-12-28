@@ -134,7 +134,8 @@ impl Household {
                     children: children.as_deref(),
                     name: &name,
                     lasts: match kind {
-                        Kind::Adult | Kind::Phone => Some(sessions::WEB_S),
+                        Kind::Adult => Some(sessions::WEB_S),
+                        Kind::Phone => Some(sessions::PHONE_S),
                         Kind::DeviceWeb => Some(devices::PAGE_S),
                         Kind::Display => Some(displays::LASTS_S),
                         _ => None,

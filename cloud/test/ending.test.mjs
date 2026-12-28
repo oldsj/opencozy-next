@@ -19,8 +19,8 @@ async function family() {
   const adults = ["olive", "ash"].map((name) => [name, `${name}-${crypto.randomUUID()}@example.test`]);
   const home = await world.family({ name: "Maple House", adults, children: ["Robin"] });
   let gone = 0;
-  /** That many days from the start, on this family's clock. */
-  const at = (days) => new Date(Math.round(Date.now() / 1000 + days * DAY - gone) * 1000).toISOString();
+  /** That many days from the start. This machine's clock stays there, and only the family's goes on. */
+  const at = (days) => new Date(Math.round(Date.now() / 1000 + days * DAY) * 1000).toISOString();
   const register = async (who, token, appEndsAt) => {
     const path = who.kind === "phone" ? "/phone/session/push" : "/device/push";
     const answer = await who.send("PUT", path, { token, environment: "production", appEndsAt });
@@ -39,7 +39,7 @@ async function family() {
     await home.pass(seconds);
     await settled();
   };
-  const told = (token) => apple.sent.filter(({ to }) => to === token).map(({ payload }) => [payload.aps.alert.title, /ends (.+?), and|opening (.+?)\./.exec(payload.aps.alert.body).slice(1).find(Boolean)]);
+  const told = (token) => apple.sent.filter(({ to }) => to === token).map(({ payload }) => [payload.aps.alert.title, /ends (.+?), and|opening (.+?)\./.exec(payload.aps.alert.body)?.slice(1).find(Boolean)]);
   return Object.assign(home, { at, register, day, told, settled, adult: await home.as("adult") });
 }
 const week = (title) => [title, "in a week"];
@@ -104,7 +104,7 @@ test("all parents hear that the app on a child's iPad ends, until it is installe
   }
   await home.register(await home.as("phone"), phones[0]);
   const shown = async () => {
-    const { devices } = (await home.adult.get("/devices")).body;
+    const { devices } = (await (await home.as("adult")).get("/devices")).body; // a browser's session is over after 30 days
     return Object.keys(ipads).filter((name) => devices.find(({ id }) => id === ipads[name].id)?.appEndsAt);
   };
   assert.deepEqual(await shown(), []);
