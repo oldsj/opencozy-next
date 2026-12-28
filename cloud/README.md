@@ -102,7 +102,8 @@ delete what they have saved), and a command sent again later, also with a child'
 ## The secrets
 
 Each is set with `npx wrangler secret put <name>` in `cloud/`. Cloudflare never shows one again, so keep a copy of the first
-three elsewhere.
+three outside Cloudflare. [When the whole account is gone](#when-the-account-is-gone), `SEAL_KEY` is what everything
+depends on.
 
 | Secret | What it is | Without it, or when it is lost |
 | --- | --- | --- |
@@ -348,6 +349,40 @@ next one failed, crashed or never began.
 - The bucket gets a rule, once, so that nobody can delete a backup in its first 14 days:
   `wrangler r2 bucket lock add opencozy-backups two-weeks "" --retention-days 14`.
 - `SEAL_KEY` isn't in the backups. Without it they are worth nothing, so it has to be kept somewhere else too.
+
+### The copy at home
+
+All of those lie in the same account as the app. So the house fetches a copy each night (`household/house_copy.rs`), with a
+key that has the permission `backup:copy` and is for all children. A parent makes it under "Connections". It gets two things:
+
+- `GET /api/house/backup`: the newest backup, sealed, as it lies in R2. `X-OpenCozy-Backup` is its name, and it opens
+  under that name only, so the house keeps both. `X-OpenCozy-Backup-Time` says when it was made. A file shorter than
+  `Content-Length` was cut off.
+- `GET /api/house/totals`: what each child has right now, as a text for a parent, and what that was when the family moved
+  here. No names: a child is a letter and a color. It is children's data all the same, so whoever keeps it encrypts it
+  first.
+
+Once a newer copy is there, the house throws away those older than 30 days, as this server does with its own: by then what a
+family deleted has to be gone from every backup. The newest one stays, however old it is.
+
+Each key may ask six times a minute (`COPIES` in `wrangler.jsonc`). Before the family has started here, and after it went
+back, both say `not_started`. So the house keeps the last copy from when this server counted, and none of a try-out.
+
+### When the account is gone
+
+What it takes is a file from home with its name, and `SEAL_KEY`. `ADDRESS_KEY` and `OBJECT_KEY` can be new ones, because
+`TakeOver` tells the new Directory about every door. Keep `SEAL_KEY` and `ADDRESS_KEY` outside Cloudflare all the same:
+the old `ADDRESS_KEY` saves the walls from counting as being on a new network.
+
+1. In the new account make the bucket, set the [secrets](#the-secrets) and [Access](#what-access-has-to-be-set-to), and
+   deploy. With the same `HOST`, walls, devices and keys go on as before. With another one they have to be paired again.
+2. Put the file into the bucket under its name, `<household>/<time>`:
+   `npx wrangler r2 object put "opencozy-backups/<household>/<time>" --file <file> --remote`.
+3. [The operator](#the-operator) asks `new {"Restore": "<household>/<time>"}`, and then at that object
+   `{"TakeOver": {"lost": true, "parents": []}}`. The family is there, and has started.
+
+What came after that night is lost. Whoever was removed since is in again, because nobody can tell any more: look at
+"Connections", the walls, the devices and the parents. `test/house_copy.test.mjs` does these steps with a made-up family.
 
 ### Erasing a copy
 

@@ -17,7 +17,7 @@ use api::{
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
-use worker::{Env, Request, Response, Url};
+use worker::{Env, Request, Response, ResponseBody, Url};
 
 /// How long the Worker remembers where a door leads, so that callers who ask every few seconds
 /// don't ask the Directory each time. The household checks the credential every time.
@@ -58,6 +58,8 @@ pub struct Done {
     pub cookies: Vec<String>,
     /// Live updates, in place of an answer.
     pub socket: Option<Response>,
+    /// What is in the backup that the answer names.
+    pub file: Option<ResponseBody>,
 }
 
 pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<Answer, Fault> {
@@ -124,6 +126,12 @@ pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<An
     if operation == Operation::CreateDisplay {
         asked.wall = pairing::wall(request, env, &asked.body).await?;
     }
+    if matches!(
+        operation,
+        Operation::GetHouseBackup | Operation::GetHouseTotals
+    ) {
+        limit::copies(&shown.door(), env).await?;
+    }
     asked.shown = shown;
     if listens {
         let call = household::Call::Listen(asked);
@@ -135,7 +143,12 @@ pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<An
             Err(answer) => Ok(answer),
         };
     }
-    objects::household(env, &leads.store, &household::Call::Ask(asked)).await
+    let answer: Answer =
+        objects::household(env, &leads.store, &household::Call::Ask(asked)).await?;
+    if let Some(name) = &answer.file {
+        done.file = Some(household::open_backup(env, name).await?);
+    }
+    Ok(answer)
 }
 
 /// Where a door leads. A door that leads nowhere is asked for each time.

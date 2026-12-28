@@ -1915,9 +1915,9 @@ export interface paths {
          *     Keep it under the name in `X-OpenCozy-Backup`: it opens under that name only. A file that is shorter than
          *     `Content-Length` was cut off: throw it away and keep the one from before.
          *
-         *     Once a night is enough. More than a few calls a minute with one key, both of these operations counted together,
-         *     are 429 `too_many_requests` with `Retry-After`. The key has to be for all children. Reading changes nothing and
-         *     tells nobody.
+         *     Once a night is enough. More than six calls a minute with one key, both of these operations counted together, are
+         *     429 `too_many_requests` with `Retry-After`. The key has to be for all children, otherwise 403. Reading changes
+         *     nothing and tells nobody.
          */
         get: operations["getHouseBackup"];
         put?: never;

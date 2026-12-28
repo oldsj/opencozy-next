@@ -25,7 +25,7 @@ mod store;
 use answer::Answer;
 use fault::{Fault, refuse};
 use front::Done;
-use worker::{Env, Request, Response, ResponseBuilder};
+use worker::{Env, Request, Response, ResponseBody, ResponseBuilder};
 
 /// What every answer carries. The web app's files have the same in `web/public/_headers`.
 const SAFE: [(&str, &str); 9] = [
@@ -95,7 +95,7 @@ async fn answer(request: &mut Request, env: &Env) -> Result<Response, Fault> {
         let name = done
             .operation
             .map_or("none", |operation| operation.rule().id);
-        (name, respond(answer, done.cookies)?, code)
+        (name, respond(answer, done.cookies, done.file)?, code)
     };
     for (name, value) in SAFE {
         response.headers().set(name, value)?;
@@ -104,7 +104,11 @@ async fn answer(request: &mut Request, env: &Env) -> Result<Response, Fault> {
     Ok(response)
 }
 
-fn respond(answer: Answer, cookies: Vec<String>) -> Result<Response, Fault> {
+fn respond(
+    answer: Answer,
+    cookies: Vec<String>,
+    file: Option<ResponseBody>,
+) -> Result<Response, Fault> {
     let mut response = ResponseBuilder::new().with_status(answer.status);
     if answer.status == 401 {
         response = response.with_header("WWW-Authenticate", "Bearer realm=\"opencozy\"")?;
@@ -118,11 +122,23 @@ fn respond(answer: Answer, cookies: Vec<String>) -> Result<Response, Fault> {
     if let Some(to) = answer.to {
         response = response.with_header("Location", &to)?;
     }
-    let response = match answer.json {
-        Some(json) => response
+    let response = if let Some((name, file)) = answer.file.zip(file) {
+        let (_, time) = name.split_once('/').unwrap_or_default();
+        response
+            .with_header("Content-Type", "application/octet-stream")?
+            .with_header("X-OpenCozy-Backup", &name)?
+            .with_header("X-OpenCozy-Backup-Time", time)?
+            .body(file)
+    } else if let Some(words) = answer.words {
+        response
+            .with_header("Content-Type", "text/plain; charset=utf-8")?
+            .fixed(words.into_bytes())
+    } else if let Some(json) = answer.json {
+        response
             .with_header("Content-Type", "application/json")?
-            .fixed(json.into_bytes()),
-        None => response.empty(),
+            .fixed(json.into_bytes())
+    } else {
+        response.empty()
     };
     for cookie in answer.cookie.into_iter().chain(cookies) {
         response.headers().append("Set-Cookie", &cookie)?;

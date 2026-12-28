@@ -116,6 +116,11 @@ fn create(change: &Change, caller: &Caller, body: &CreateCredentialBody) -> Resu
         _ if named.is_empty() => None,
         _ => return Err(bad("Give either allChildren or childIds, not both.")),
     };
+    if children.is_some() && body.scopes.iter().any(|scope| scope == "backup:copy") {
+        return Err(bad(
+            "A key for the backup is for all children, because all of them are in it.",
+        ));
+    }
     for child in children.unwrap_or_default() {
         people::live_child(change, *child)
             .map_err(|_| bad("One of the children is not in this household."))?;

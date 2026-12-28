@@ -5,7 +5,7 @@
 //! triggers. It is sealed in pieces, and each opens only at its place in the file of this name.
 //! `restore.rs` reads it back.
 use super::{
-    Household,
+    Household, house_copy,
     jobs::Kind,
     people,
     push::{self, What},
@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{mem, panic::Location};
 use uuid::Uuid;
-use worker::{Bucket, Env};
+use worker::{Bucket, Env, ResponseBody};
 
 pub const STEPS: &[&str] = &["
     CREATE TABLE backup (
@@ -147,6 +147,25 @@ pub async fn write(household: &Household) -> Result<String, Fault> {
     // Only now, with a new one there. If this fails, it is tomorrow's to do.
     let _ = throw_away(&bucket, &format!("{family}/"), &name(now + -KEEP_S)?).await;
     Ok(new)
+}
+
+/// The name of the newest one, for the house (`house_copy.rs`).
+pub async fn newest(household: &Household) -> Result<Option<String>, Fault> {
+    let family = format!("{}/", people::id(&household.store)?);
+    let files = bucket(&household.env)?
+        .list()
+        .prefix(family)
+        .execute()
+        .await?
+        .objects();
+    Ok(files.iter().map(worker::Object::key).max())
+}
+
+/// This one as it lies there, for the Worker to send on: it never has all of it in memory.
+pub async fn open(env: &Env, name: &str) -> Result<ResponseBody, Fault> {
+    let file = bucket(env)?.get(name).execute().await?;
+    let body = file.as_ref().and_then(worker::Object::body);
+    Ok(body.ok_or_else(house_copy::none_yet)?.response_body()?)
 }
 
 /// The names sort by time.
