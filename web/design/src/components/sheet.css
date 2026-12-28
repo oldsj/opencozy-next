@@ -151,10 +151,15 @@
 .oc-sheet--detail .oc-segmented--days { display: grid; grid-template-columns: repeat(7, minmax(var(--target-min), 1fr)); }
 .oc-sheet--detail .oc-segmented--days .oc-segmented__option { width: 100%; }
 @container editor (width < 21rem) {
+  .oc-sheet--detail .grid-cols-2 { grid-template-columns: minmax(0, 1fr); }
   .oc-segmented.oc-segmented--days { grid-template-columns: repeat(4, minmax(var(--target-min), 1fr)); }
 }
 @container editor (width < 12rem) {
   .oc-segmented.oc-segmented--days { grid-template-columns: repeat(auto-fit, minmax(var(--target-min), 1fr)); }
+}
+@container oc-workspace (20rem <= width < 40rem) {
+  .oc-sheet--detail .oc-sheet__header { padding-block: var(--space-sm); }
+  .oc-sheet--detail .oc-sheet__body { padding-block: var(--space-md); }
 }
 @container oc-workspace (width < 20rem) {
   .oc-sheet--detail .oc-sheet__surface { display: block; }

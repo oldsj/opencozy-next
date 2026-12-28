@@ -124,6 +124,11 @@
   .oc-manage-nav__current { font-size: var(--font-size-meta); }
 }
 
+@container oc-workspace (width < 15rem) {
+  .oc-manage-nav__current { display: none; }
+  .oc-manage-nav__menu { margin-left: auto; }
+}
+
 @container oc-workspace (40rem <= width < 64rem) {
   .oc-manage-nav__current, .oc-manage-nav__shortcut { display: none; }
   .oc-manage-nav__pinned { display: contents; }

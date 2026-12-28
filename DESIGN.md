@@ -196,13 +196,16 @@ together.
   children: one column each. Four or more: two columns. Every list shows in full. The household's
   cards (TVs, calendar, meals, home) sit under the board, two to a row, and what doesn't fit scrolls.
   Settings hide behind a small icon for adults.
-- **iPad** (`/kid`, default scale). One child's colour frames the page: their header, their tasks, a
-  rewards shelf, and their iPad-time bank with "Ask for more time".
-- **Phone** (default). Single column. The manage navigation is a slim bar at the top: the current
-  section, a shortcut to the inbox with its count, and Menu, which opens every section in a bottom
-  sheet. Bottom sheets for forms and confirmations.
-- **Desktop** (default, from 1024px). A side rail for manage navigation, grouped Family, Home and
-  Setup, with the adult's account and Sign out at its foot; content up to 72rem; side sheets.
+- **A child’s page** (`/kid`). At 40rem, routines and chores sit side by side above TV and
+  screen time. Controls stay at least 64 points. This layout belongs only to the child’s device.
+- **Parents.** Below 40rem, Menu and the inbox shortcut sit above one column. Forms slide up
+  from below. At 40rem a slim rail shows Overview, Inbox, Children, Chores, Calendar and Menu.
+  At 64rem the full rail shows all groups, account and sign out.
+- **Parent pages.** Put the list on the left and the selected form on the right, or give
+  two related groups a column each. Read the left column first on a phone. A single subject
+  keeps a readable width. The same editor stays mounted as the space changes. Tap anywhere
+  on an editable row. Put Remove inside the form, separate from Save. Confirm before discarding
+  changes. Keep immediate decisions such as Approve and Turn off in the list.
 - **TV** (`data-surface="tv"`, root 160%, usually dark). No controls; widgets in an ordered list that
   flows into columns; nothing smaller than body text.
 

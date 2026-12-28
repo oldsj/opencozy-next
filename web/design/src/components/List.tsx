@@ -60,18 +60,21 @@ export function ListRow({
     >
       {leading && <div className="oc-list-row__leading">{leading}</div>}
       <div className="oc-list-row__main">
-        <Title className="oc-list-row__title">{action ? (
-          <button type="button" className="oc-list-row__action" aria-label={action.label} aria-current={action.current || undefined} disabled={action.disabled} onClick={action.onClick}>
-            {title}
-          </button>
-        ) : title}</Title>
+        <Title className="oc-list-row__title">
+          {action ? (
+            <button type="button" className="oc-list-row__action" aria-label={action.label} aria-current={action.current || undefined} disabled={action.disabled} onClick={action.onClick}>
+              {title}
+            </button>
+          ) : title}
+        </Title>
         {meta && <div className="oc-list-row__meta">{meta}</div>}
         {children}
       </div>
-      {(trailing || action) && <div className="oc-list-row__trailing">
-        {trailing}
-        {action && <ChevronRight aria-hidden="true" size={18} />}
-      </div>}
+      {(trailing || action) && (
+        <div className="oc-list-row__trailing">
+          {trailing || <ChevronRight aria-hidden="true" size={18} />}
+        </div>
+      )}
     </li>
   );
 }

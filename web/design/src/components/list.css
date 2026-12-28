@@ -103,11 +103,14 @@
 }
 
 .oc-list-row--action { position: relative; }
-.oc-list-row--action:has([aria-current]), .oc-list-row[aria-current] { background: var(--primary-soft); }
+.oc-list-row--action:has([aria-current]), .oc-list-row[aria-current] {
+  background: var(--primary-soft);
+  box-shadow: inset var(--space-xs) 0 var(--primary);
+}
 .oc-list-row--action:has(.oc-list-row__action:enabled:hover) { background: var(--surface-soft); }
 .oc-list-row__action { text-align: start; color: inherit; cursor: pointer; }
 .oc-list-row__action::after { position: absolute; inset: 0; content: ""; }
 .oc-list-row__action:focus-visible { outline: none; }
 .oc-list-row__action:focus-visible::after { outline: 2px solid var(--primary); outline-offset: -3px; border-radius: var(--control-radius); }
 .oc-list-row--action .oc-list-row__trailing > svg { color: var(--muted-foreground); }
-.oc-list-row--action .oc-list-row__trailing :is(a, button) { position: relative; }
+.oc-list-row--action :is(a, button):not(.oc-list-row__action) { position: relative; }

@@ -40,7 +40,13 @@ function SheetDialog({ children, className, closeLabel = 'Close', description, f
     return () => {
       const restore = dialog?.contains(document.activeElement);
       if (dialog?.open) dialog.close();
-      if (restore && trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+      if (!(trigger instanceof HTMLElement)) return;
+      if (restore) trigger.focus({ preventScroll: true });
+      // A confirmation may be closing in the same commit, making the row inert
+      // until both dialogs have gone. Don't steal focus from a replacement form.
+      queueMicrotask(() => {
+        if (document.activeElement === document.body && trigger.isConnected) trigger.focus({ preventScroll: true });
+      });
     };
   }, []);
 
@@ -94,7 +100,11 @@ function SheetDialog({ children, className, closeLabel = 'Close', description, f
       onClick={handleBackdropClick}
       onKeyDown={(event) => {
         props.onKeyDown?.(event);
-        if (event.key === 'Escape' && !event.defaultPrevented && placement === 'detail' && !event.currentTarget.matches(':modal')) onClose();
+        if (event.key === 'Escape' && !event.defaultPrevented && placement === 'detail' && !document.querySelector('dialog:modal')) {
+          // Otherwise the same keystroke dismisses the discard question just opened.
+          event.preventDefault();
+          onClose();
+        }
       }}
     >
       <div className="oc-sheet__surface">

@@ -7,8 +7,8 @@
 }
 .oc-panes:has(> .oc-panes__secondary > .oc-panes__prompt) > .oc-panes__primary { overflow-y: auto; }
 .oc-panes { min-height: 0; flex: 1; overflow-y: auto; }
-.oc-panes__secondary:has(> .oc-panes__prompt), .oc-panes__detail { display: none; }
-.oc-panes__detail:has(> dialog) { display: contents; }
+.oc-panes__secondary:has(> .oc-panes__prompt) { display: none; }
+.oc-panes__detail { display: contents; }
 
 @container oc-workspace (min-width: 40rem) {
   .oc-panes {
@@ -25,7 +25,7 @@
   }
   .oc-panes__secondary, .oc-panes__detail { grid-area: 1 / 2; min-width: 0; min-height: 0; }
   .oc-panes__secondary:has(> .oc-panes__prompt) { display: flex; justify-content: center; }
-  .oc-panes__detail:has(> dialog) { display: block; }
+  .oc-panes__detail:not(:empty) { display: block; }
   .oc-panes:has(> .oc-panes__detail > [open]) > .oc-panes__secondary { visibility: hidden; }
 }
 
@@ -53,6 +53,7 @@
 }
 .oc-workspace .oc-choice-group { margin-top: var(--space-sm); }
 .oc-workspace .oc-choice-group .oc-button { flex: 1 1 45%; flex-wrap: wrap; gap: var(--space-xs); }
+.oc-workspace .oc-sheet__body :is(form, fieldset, input, textarea, select) { min-width: 0; max-width: 100%; }
 .oc-workspace .oc-tag { white-space: normal; }
 .oc-workspace .oc-sheet__body form { grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
 .oc-workspace .oc-sheet__body .oc-segmented__option { padding-inline: var(--space-sm); }
@@ -62,7 +63,23 @@
 .oc-workspace .oc-sheet__body .oc-page-header { margin-bottom: var(--space-lg); }
 .oc-workspace .oc-sheet__body .oc-page-header__title { font-size: var(--font-size-section); }
 .oc-workspace .oc-sheet__body .oc-button { padding-inline: var(--space-md); }
+.oc-workspace .oc-confirm-dialog .oc-sheet__surface,
+.oc-workspace ~ .oc-confirm-dialog .oc-sheet__surface { overflow-y: auto; overflow-wrap: anywhere; }
+.oc-workspace ~ .oc-confirm-dialog .oc-sheet__body:empty { display: none; }
+.oc-workspace ~ .oc-confirm-dialog .oc-button { max-width: 100%; white-space: normal; }
 
+/* Keep the value next to the name and give the facts and progress a full line. */
+@container (14rem <= width < 22rem) {
+  .oc-workspace .oc-list-row--action:has(.oc-points-badge) {
+    grid-template-areas: "leading main trailing" "leading meta meta" "leading progress progress";
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: var(--space-xs);
+  }
+  .oc-workspace .oc-list-row--action:has(.oc-points-badge) .oc-list-row__main { display: contents; }
+  .oc-workspace .oc-list-row--action:has(.oc-points-badge) .oc-list-row__title { grid-area: main; }
+  .oc-workspace .oc-list-row--action:has(.oc-points-badge) .oc-list-row__meta { grid-area: meta; }
+  .oc-workspace .oc-list-row--action:has(.oc-points-badge) .oc-list-row__main > :last-child:not(.oc-list-row__meta, .oc-list-row__title) { grid-area: progress; }
+}
 @container (max-width: 19rem) {
   .oc-workspace .oc-list-row:not(.oc-list-row--action):has(.oc-list-row__trailing) {
     grid-template-columns: auto minmax(0, 1fr);
@@ -74,7 +91,14 @@
   }
   .oc-workspace .oc-list-row__trailing { justify-content: flex-start; }
 }
-@container (max-width: 14rem) {
+@container (width < 22rem) {
+  .oc-workspace .oc-list-row:not(.oc-list-row--no-leading):has(.oc-list-row__trailing .oc-tag) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "leading main" "leading trailing";
+  }
+  .oc-workspace .oc-list-row__trailing:has(.oc-tag) { justify-content: flex-start; }
+}
+@container (width < 14rem) {
   .oc-workspace .oc-list-row__leading { display: none; }
   .oc-workspace .oc-list-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "trailing"; }
 }

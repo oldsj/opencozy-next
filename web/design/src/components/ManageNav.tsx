@@ -147,7 +147,6 @@ export function ManageNav({
           !quick.current &&
           renderLink({
             href: quick.href,
-            'aria-current': quick.current ? 'page' : undefined,
             className: 'oc-manage-nav__shortcut',
             children: (
               <>
