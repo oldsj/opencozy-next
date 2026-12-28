@@ -1,13 +1,13 @@
 import { Link } from '@tanstack/react-router';
 import { Inbox, Tv, Users } from 'lucide-react';
-import { useContext, useState } from 'react';
+import { useState } from 'react';
 
-import { Button, Countdown, EmptyState, List, ListRow, Notice, PageHeader, PointsBadge, ProfileAvatar, profileClass, ProgressBar, Section, Sheet, Tag } from '@app/design';
+import { Button, Countdown, EmptyState, List, ListRow, Notice, PageHeader, PointsBadge, ProfileAvatar, profileClass, ProgressBar, Section, Sheet, Tag, TwoColumns } from '@app/design';
 
 import { $api, errorMessage, type Child, type Me } from '../api/client';
 import { RouterButtonLink } from '../link';
 import { useFamilyTime } from '../offline/clock';
-import { ManageLayout, useWaiting } from '../shell';
+import { useWaiting } from '../shell';
 import { PointsPage } from './points';
 import { minutesLabel as screenMinutes, screenState, useServerNow } from './screen-time-logic';
 import { minutesLabel, secondsUntil, tvTitle, useTicking, watcherLabel, type TvState } from './tv';
@@ -17,7 +17,6 @@ const longDate = (at: Date, timeZone: string) => new Intl.DateTimeFormat(undefin
 
 // The adult's overview: what waits for them, how each child's day is going, and the screens now.
 export function HomePage({ me }: { me: Me }) {
-  const layout = useContext(ManageLayout);
   const [selected, select] = useState<string | null>(null);
   const waiting = useWaiting();
   const today = $api.useQuery('get', '/today', {}, { refetchInterval: 30_000 });
@@ -38,7 +37,7 @@ export function HomePage({ me }: { me: Me }) {
         description={`${date}. What’s waiting, and how the day is going.`}
         actions={waiting ? <RouterButtonLink to="/inbox" variant="primary">Open the inbox</RouterButtonLink> : undefined}
       />
-      <Section title="Waiting for you" className="home-waiting">
+      <Section title="Waiting for you">
         {waiting ? (
           <List>
             <ListRow
@@ -70,7 +69,7 @@ export function HomePage({ me }: { me: Me }) {
     </>
   );
   const day = (
-    <Section title="Today" count={today.data?.children.length} className="home-day">
+    <Section title="Today" count={today.data?.children.length}>
       {today.isError && <Notice tone="error">{errorMessage(today.error)}</Notice>}
       {today.data &&
         (today.data.children.length ? (
@@ -78,15 +77,9 @@ export function HomePage({ me }: { me: Me }) {
             {today.data.children.map(({ child }) => (
               <ListRow
                 key={child.id}
-                aria-current={child.id === selected || undefined}
                 leading={<ProfileAvatar name={child.name} color={child.color} size="small" aria-hidden="true" />}
-                title={
-                  layout?.navigation === 'rail' ? (
-                    <button type="button" className="home-child" onClick={() => { select(child.id); }}>{child.name}</button>
-                  ) : (
-                    <Link to="/children/$childId/points" params={{ childId: child.id }}>{child.name}</Link>
-                  )
-                }
+                title={child.name}
+                action={{ label: `${child.name}’s points`, current: child.id === selected, onClick: () => { select(child.id); } }}
                 meta={[child.total ? `${String(child.completed)} of ${String(child.total)} done` : 'Nothing on the list today', child.earnedToday ? `+${String(child.earnedToday)} today` : null]
                   .filter(Boolean)
                   .join(' · ')}
@@ -145,15 +138,14 @@ export function HomePage({ me }: { me: Me }) {
     </>
   );
 
-  if (!layout) return <>{summary}{watching}{day}{screens}</>;
   return (
-    <div className="oc-split manage-page home-page">
-      <div className="manage-list">{summary}{day}</div>
-      <div className="manage-related">{watching}{screens}</div>
-      <Sheet placement="detail" title="Today" open={selected !== null} onClose={() => { select(null); }}>
-        {selected && <PointsPage key={selected} childId={selected} />}
+    <TwoColumns secondary={<>{watching}{screens}</>}>
+      {summary}
+      {day}
+      <Sheet key={selected} placement="detail" title="Today" open={selected !== null} onClose={() => { select(null); }}>
+        {selected && <PointsPage embedded key={selected} childId={selected} />}
       </Sheet>
-    </div>
+    </TwoColumns>
   );
 }
 

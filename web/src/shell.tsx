@@ -1,6 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
-import { createContext, useContext, type ReactNode } from 'react';
 import {
   CalendarDays,
   ClipboardCheck,
@@ -26,6 +25,7 @@ import {
 import { Button, ManageNav, ManageShell, Notice, type ManageNavGroup, type ManageNavItem } from '@app/design';
 
 import { $api, errorMessage, meQuery, useAttempts, type Me } from './api/client';
+import { EditProvider, useDiscard } from './edits';
 import { FamilyZone } from './offline/clock';
 import { TV_REFRESH_MS } from './routes/tv';
 
@@ -96,40 +96,30 @@ export function useWaiting(enabled = true) {
   return inbox.data.items.length + inbox.data.tvs.tvs.filter((t) => t.prompt).length;
 }
 
-// Only the click-through supplies an alternative layout. Width never changes the route tree.
-export const ManageLayout = createContext<{
-  navigation: 'rail' | 'bar';
-  pinned: readonly string[];
-  tools?: ReactNode;
-  companion?: ReactNode;
-} | null>(null);
-
 // The signed-in adult's frame: the grouped navigation (a rail on wide screens, a bar with Menu on
 // a phone), their account and Sign out, and the page.
 export function AdultShell({ me }: { me: Me }) {
-  const layout = useContext(ManageLayout);
   const path = useRouterState({ select: (s) => s.location.pathname });
   const waiting = useWaiting();
   const navGroups = manageGroups(path, waiting);
   return (
-    <ManageShell
-      className={layout ? `oc-workspace oc-workspace--${layout.navigation}` : ''}
-      nav={
-        <ManageNav
-          groups={navGroups}
-          pinned={layout?.pinned}
-          tools={layout?.tools}
-          shortcut="/inbox"
-          renderLink={({ href, target, ...props }) => <Link to={href} {...props} {...(target ? { target } : {})} />}
-          footer={<AccountFooter me={me} />}
-        />
-      }
-    >
-      <FamilyZone value={me.household.timeZone}>
-        {layout?.companion}
-        <Outlet />
-      </FamilyZone>
-    </ManageShell>
+    <EditProvider>
+      <ManageShell
+        nav={
+          <ManageNav
+            groups={navGroups}
+            pinned={['/', '/inbox', '/children', '/chores', '/calendar']}
+            shortcut="/inbox"
+            renderLink={({ href, target, ...props }) => <Link to={href} {...props} {...(target ? { target } : {})} />}
+            footer={<AccountFooter me={me} />}
+          />
+        }
+      >
+        <FamilyZone value={me.household.timeZone}>
+          <Outlet />
+        </FamilyZone>
+      </ManageShell>
+    </EditProvider>
   );
 }
 
@@ -139,10 +129,11 @@ function AccountFooter({ me }: { me: Me }) {
   const logout = $api.useMutation('post', '/auth/logout', {
     onSuccess: () => {
       // First where to go, then nobody is signed in: PageLayout (router.tsx) forgets the family.
-      void navigate({ to: '/login' });
+      void navigate({ to: '/login', ignoreBlocker: true });
       queryClient.setQueryData(meQuery.queryKey, null);
     },
   });
+  const signOut = useDiscard('page', () => { logout.mutate({}); });
   const others = $api.useMutation('post', '/auth/logout-others');
   const attempts = useAttempts();
   const signOutOthers = () => { others.mutate({ params: attempts.params('others') }, { onSettled: attempts.settleIfAnswered('others') }); };
@@ -153,7 +144,7 @@ function AccountFooter({ me }: { me: Me }) {
         <span className="min-w-0 truncate">{me.adult.name}</span>
       </p>
       {logout.error && <Notice tone="error">{errorMessage(logout.error)}</Notice>}
-      <Button variant="quiet" disabled={logout.isPending} onClick={() => { logout.mutate({}); }}>
+      <Button variant="quiet" disabled={logout.isPending} onClick={signOut}>
         <LogOut aria-hidden="true" size={18} />
         {logout.isPending ? 'Signing out…' : 'Sign out'}
       </Button>

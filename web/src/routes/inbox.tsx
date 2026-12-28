@@ -1,12 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Inbox } from 'lucide-react';
-import { useContext, useState } from 'react';
+import { useState } from 'react';
 
-import { Button, ChoiceGroup, EmptyState, List, ListRow, Notice, PageHeader, pointsLabel, ProfileAvatar, Section, Sheet, Textarea } from '@app/design';
+import { Button, ChoiceGroup, EmptyState, List, ListRow, Notice, PageHeader, pointsLabel, ProfileAvatar, Section, TwoColumns, Textarea } from '@app/design';
 
 import { $api, errorMessage, idempotencyKey, type InboxItem } from '../api/client';
 import { useFamilyTime } from '../offline/clock';
-import { ManageLayout } from '../shell';
+import { EditSheet, useOpenEditor } from '../edits';
 import { timeChoices } from './screen-time-logic';
 import { TV_REFRESH_MS } from './tv';
 import { TvsAsking } from './tvs';
@@ -25,7 +25,7 @@ const when = { weekday: 'short', hour: 'numeric', minute: '2-digit' } as const;
 // Manage: what the children finished, oldest first. Approving pays the points; sending back
 // leaves the chore on the child's list with the reason beside it.
 export function InboxPage() {
-  const layout = useContext(ManageLayout);
+  const choose = useOpenEditor();
   const time = useFamilyTime(when);
   const queryClient = useQueryClient();
   // As often as the TVs page: a TV asking "Who's watching?" is waiting to go online.
@@ -59,7 +59,7 @@ export function InboxPage() {
   const tvs = <TvsAsking list={inbox.data?.tvs} />;
   const closeDetail = () => {
     setSendingBack(null);
-    if (layout) setReason('');
+    setReason('');
   };
   const waiting = items.length > 0 ? (
     <Section title="Waiting for you" count={items.length}>
@@ -71,7 +71,7 @@ export function InboxPage() {
           return (
             <ListRow
               key={item.id}
-              aria-current={!!layout && item.id === sendingBack?.id || undefined}
+              aria-current={item.id === sendingBack?.id || undefined}
               stackOnNarrow
               leading={<ProfileAvatar name={item.child.name} color={item.child.color} size="small" aria-hidden="true" />}
               title={item.title}
@@ -87,12 +87,12 @@ export function InboxPage() {
                   />
                 ) : (
                 <>
-                  <Button variant="danger" disabled={busy || (!!layout && !!sendingBack)} aria-label={`Send back: ${item.title} (${item.child.name})`} onClick={() => { setSendingBack(item); }}>
+                  <Button variant="danger" disabled={busy} aria-label={`Send back: ${item.title} (${item.child.name})`} onClick={choose(() => { setSendingBack(item); })}>
                     Send back…
                   </Button>
                   <Button
                     variant="primary"
-                    disabled={busy || (!!layout && item.id === sendingBack?.id)}
+                    disabled={busy || (item.id === sendingBack?.id)}
                     aria-label={`Approve: ${item.title} (${item.child.name})`}
                     onClick={() => { approve.mutate({ params: { ...idempotencyKey(), path: { itemId: item.id } }, body: {} }); }}
                   >
@@ -110,8 +110,9 @@ export function InboxPage() {
     inbox.isSuccess && !inbox.data.tvs.tvs.length && <EmptyState variant="surface" icon={Inbox} title="Nothing waiting" description="When a child finishes a chore or routine, or asks for more iPad time, it shows here." />
   );
   const detail = (
-    <Sheet
-      placement={layout && !layout.companion ? 'detail' : 'adaptive'}
+    <EditSheet
+      key={sendingBack?.id}
+      draft={reason}
       open={sendingBack !== null}
       onClose={closeDetail}
       title={sendingBack ? `Send back ${sendingBack.title}?` : ''}
@@ -121,12 +122,7 @@ export function InboxPage() {
           ? `${sendingBack.child.name} doesn’t get it, and the points come back.`
           : `${sendingBack.child.name} can tick it again. No points are given.`)
       }
-      footer={
-        <>
-          <Button onClick={closeDetail}>Cancel</Button>
-          <Button variant="danger" disabled={reject.isPending} onClick={sendBack}>Send back</Button>
-        </>
-      }
+      footer={<Button variant="danger" disabled={reject.isPending} onClick={sendBack}>Send back</Button>}
     >
       <Textarea
         label={sendingBack ? `Reason for ${sendingBack.child.name} (optional)` : 'Reason (optional)'}
@@ -135,15 +131,13 @@ export function InboxPage() {
         value={reason}
         onChange={(e) => { setReason(e.target.value); }}
       />
-    </Sheet>
+    </EditSheet>
   );
-  if (!layout) return <>{header}{tvs}{waiting}{detail}</>;
-  if (layout.companion) return <>{header}{waiting}{tvs}{detail}</>;
   return (
-    <div className="oc-split manage-page inbox-page">
-      <div className="manage-list">{header}{waiting}</div>
-      <div className="manage-related">{tvs}</div>
+    <TwoColumns secondary={tvs}>
+      {header}
+      {waiting}
       {detail}
-    </div>
+    </TwoColumns>
   );
 }

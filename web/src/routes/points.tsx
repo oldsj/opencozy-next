@@ -1,10 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type SyntheticEvent } from 'react';
 
-import { Button, ButtonPrimary, ConfirmDialog, Input, List, ListRow, Notice, PageHeader, PointsBadge, pointsLabel, ProfileAvatar, Section, SegmentedControl, Sheet, Tag } from '@app/design';
+import { Button, ButtonPrimary, ConfirmDialog, Input, List, ListRow, Notice, PageHeader, PointsBadge, pointsLabel, ProfileAvatar, Section, SegmentedControl, TwoColumns, Tag } from '@app/design';
 import type { TagTone } from '@app/design';
 
 import { $api, errorCode, errorMessage, idempotencyKey, useAttempts, type HistoryEntry } from '../api/client';
+import { EditSheet } from '../edits';
 import { dateLabel, useFamilyTime } from '../offline/clock';
 
 const kindTags: Record<HistoryEntry['kind'], { label: string; tone: TagTone }> = {
@@ -24,7 +25,7 @@ function signed(points: number): string {
 
 // Manage: one child's points, newest first. Earned points can be taken back; the reversal is
 // its own entry and the original stays, marked reversed.
-export function PointsPage({ childId }: { childId: string }) {
+export function PointsPage({ childId, embedded = false }: { childId: string; embedded?: boolean }) {
   const time = useFamilyTime(when);
   const queryClient = useQueryClient();
   const path = { params: { path: { childId } } };
@@ -36,7 +37,7 @@ export function PointsPage({ childId }: { childId: string }) {
   const [reversing, setReversing] = useState<HistoryEntry | null>(null);
 
   const name = child.data?.name ?? '';
-  return (
+  const summary = (
     <>
       <PageHeader
         title={
@@ -50,12 +51,16 @@ export function PointsPage({ childId }: { childId: string }) {
           history.data && (
             <>
               <PointsBadge points={history.data.balance} />
-              {child.data && !child.data.archived && <Correct childId={childId} name={name} balance={history.data.balance} />}
+              {child.data && !child.data.archived && <Correct modal={embedded} childId={childId} name={name} balance={history.data.balance} />}
             </>
           )
         }
       />
       {history.isError && <Notice tone="error">{errorMessage(history.error)}</Notice>}
+    </>
+  );
+  const entries = (
+    <>
       {history.data && (
         <Section title="History">
           <List aria-label="Points history">
@@ -110,10 +115,12 @@ export function PointsPage({ childId }: { childId: string }) {
       />
     </>
   );
+  if (embedded) return <>{summary}{entries}</>;
+  return <TwoColumns secondary={entries}>{summary}</TwoColumns>;
 }
 
 /** For what no chore or reward explains: so many points more or fewer, and why. */
-function Correct({ childId, name, balance }: { childId: string; name: string; balance: number }) {
+function Correct({ childId, name, balance, modal }: { modal: boolean; childId: string; name: string; balance: number }) {
   const queryClient = useQueryClient();
   const correct = $api.useMutation('post', '/children/{childId}/points', {
     // Also without an answer: the list then shows whether it counted.
@@ -149,15 +156,16 @@ function Correct({ childId, name, balance }: { childId: string; name: string; ba
 
   return (
     <>
-      <Button onClick={() => { setStep('form'); }}>Add or take points</Button>
-      <Sheet
-        open={step === 'form'}
+      <Button onClick={() => { setDirection('add'); setAmount(''); setReason(''); setStep('form'); }} disabled={step !== 'closed'}>Add or take points</Button>
+      <EditSheet
+        modal={modal}
+        draft={{ direction, amount, reason }}
+        open={step !== 'closed'}
         onClose={() => { setStep('closed'); }}
         title="Add or take points"
         description={`For what no chore or reward explains. It shows in ${name}’s history with your reason.`}
         footer={
           <>
-            <Button onClick={() => { setStep('closed'); }}>Cancel</Button>
             <ButtonPrimary type="submit" form="points-correct" disabled={!body.reason}>Continue</ButtonPrimary>
           </>
         }
@@ -172,7 +180,7 @@ function Correct({ childId, name, balance }: { childId: string; name: string; ba
           <Input label="Points" type="number" inputMode="numeric" min={1} max={10000} value={amount} onChange={(e) => { setAmount(e.target.value); }} required />
           <Input label="Reason" value={reason} onChange={(e) => { setReason(e.target.value); }} maxLength={200} required />
         </form>
-      </Sheet>
+      </EditSheet>
       <ConfirmDialog
         open={step === 'question'}
         title={taking ? `Take ${pointsLabel(-body.points)} from ${name}?` : `Give ${name} ${pointsLabel(body.points)}?`}
