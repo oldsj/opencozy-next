@@ -240,8 +240,9 @@ backups within 30 days.
 goes in another account. If OpenCozy itself is ever offered to others, it runs there, with data of its own.
 
 - A passkey on its login, recovery codes kept safe, no other members, and an alert on the bill.
-- Every release is made by the owner, on one computer, with a fingerprint. The key sits only in the password manager there, and is
-  limited to this Worker. It is never on GitHub, a server or a computer where agents work, so no pull request leads to a release.
+- The owner makes the first release by hand, on one computer. After that, each release is one exact version that goes live when the
+  owner says yes to it on their phone, with Face ID. A small program of its own in the account does it, with a key that is limited to this Worker.
+  No key that can release is ever on GitHub, a server or a computer where agents work, so no pull request leads to a release.
 - Each app has a host, an Access application, a list of people and keys of its own, and a Worker binds only to its own storage.
 - Whatever else is in that account has keys that change only what is its own. None of them can release this Worker, read its storage, change
   Access or edit this app's domain. The owner checks that before the first real data, also for a key that a build service made by itself.
@@ -347,8 +348,8 @@ being built in another project, or from the template made from it.
 caller and two families, sign-in, the same command twice, backup and import totals, no names in the log, and the iPad
 lock. Plus one check that it builds and starts. No tests of screens or wording.
 
-**Releases** never run from this repository's CI, because the deploy key can read every family's data. The owner makes them by hand
-([the account](#4-childrens-data)). That goes for the test in step 3 too.
+**Releases** never run from this repository's CI, because the deploy key can read every family's data. Each one waits for the owner's
+yes ([the account](#4-childrens-data)). The test in step 3 the owner makes by hand.
 
 **Backups:** Cloudflare can rewind an object up to 30 days. An encrypted file is also written every night and can't be
 deleted for 14 days, and a copy is kept outside Cloudflare. One real restore is practiced before real data goes in.
