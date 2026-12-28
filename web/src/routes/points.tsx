@@ -99,7 +99,7 @@ export function PointsPage({ childId, embedded = false }: { childId: string; emb
       <ConfirmDialog
         open={reversing !== null}
         title={reversing ? `Take back ${pointsLabel(reversing.points)} for ${reversing.title}?` : ''}
-        description={`${name} loses the points, and the chore is open again today. The original stays in the history.`}
+        description={`${name} loses the points. If the chore was for today, it opens again. Taking back points from an earlier day doesn’t reopen today’s chore. The original stays in the history.`}
         confirmLabel="Take back"
         tone="danger"
         pending={reverse.isPending}
