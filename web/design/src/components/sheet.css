@@ -126,3 +126,61 @@
     box-shadow: var(--sheet-shadow-bottom);
   }
 }
+
+/* A detail uses the same dialog and scroll body at every width. The workspace's
+   container query is also the signal for the browser's modal focus behavior. */
+.oc-sheet--detail .oc-sheet__surface {
+  max-height: 96vh;
+  max-height: calc(100dvh - max(var(--space-sm), env(safe-area-inset-top)));
+  overflow-y: auto;
+}
+.oc-sheet--detail .oc-sheet__header,
+.oc-sheet--detail .oc-sheet__footer,
+.oc-sheet--detail .oc-sheet__body { padding: var(--space-lg); }
+.oc-sheet--detail .oc-sheet__header { gap: var(--space-sm); }
+.oc-sheet--detail .oc-sheet__title { font-size: var(--font-size-section); overflow-wrap: anywhere; }
+.oc-sheet--detail .oc-sheet__description { font-size: var(--font-size-meta); }
+.oc-sheet--detail .oc-sheet__footer {
+  justify-content: flex-end;
+  padding-block: var(--space-sm) max(var(--space-sm), env(safe-area-inset-bottom));
+}
+.oc-sheet--detail .oc-sheet__body { min-height: min(9rem, 45dvh); }
+.oc-sheet--detail .oc-segmented { flex-wrap: wrap; }
+.oc-sheet--detail .oc-segmented__option { min-width: var(--target-min); min-height: var(--target-min); flex: 1 1 auto; }
+.oc-sheet--detail .oc-sheet__body { container: editor / inline-size; }
+.oc-sheet--detail .oc-segmented--days { display: grid; grid-template-columns: repeat(7, minmax(var(--target-min), 1fr)); }
+.oc-sheet--detail .oc-segmented--days .oc-segmented__option { width: 100%; }
+@container editor (width < 21rem) {
+  .oc-sheet--detail .grid-cols-2 { grid-template-columns: minmax(0, 1fr); }
+  .oc-segmented.oc-segmented--days { grid-template-columns: repeat(4, minmax(var(--target-min), 1fr)); }
+}
+@container editor (width < 12rem) {
+  .oc-segmented.oc-segmented--days { grid-template-columns: repeat(auto-fit, minmax(var(--target-min), 1fr)); }
+}
+@container oc-workspace (20rem <= width < 40rem) {
+  .oc-sheet--detail .oc-sheet__header { padding-block: var(--space-sm); }
+  .oc-sheet--detail .oc-sheet__body { padding-block: var(--space-md); }
+}
+@container oc-workspace (width < 20rem) {
+  .oc-sheet--detail .oc-sheet__surface { display: block; }
+  .oc-sheet--detail .oc-sheet__body { overflow: visible; }
+  .oc-sheet--detail .oc-sheet__footer .oc-button { flex: 1; padding-inline: var(--space-xs); }
+}
+@container oc-workspace (min-width: 40rem) {
+  .oc-sheet--detail {
+    --oc-docked: 1;
+    position: static;
+    min-width: 0;
+    min-height: 0;
+    overflow: visible;
+  }
+  .oc-sheet--detail .oc-sheet__surface {
+    width: 100%;
+    height: auto;
+    max-height: 100%;
+    margin: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--panel-radius);
+    box-shadow: var(--soft-shadow);
+  }
+}

@@ -25,6 +25,7 @@ import {
 import { Button, ManageNav, ManageShell, Notice, type ManageNavGroup, type ManageNavItem } from '@app/design';
 
 import { $api, errorMessage, meQuery, useAttempts, type Me } from './api/client';
+import { EditProvider, useDiscard } from './edits';
 import { FamilyZone } from './offline/clock';
 import { TV_REFRESH_MS } from './routes/tv';
 
@@ -102,20 +103,23 @@ export function AdultShell({ me }: { me: Me }) {
   const waiting = useWaiting();
   const navGroups = manageGroups(path, waiting);
   return (
-    <ManageShell
-      nav={
-        <ManageNav
-          groups={navGroups}
-          shortcut="/inbox"
-          renderLink={({ href, target, ...props }) => <Link to={href} {...props} {...(target ? { target } : {})} />}
-          footer={<AccountFooter me={me} />}
-        />
-      }
-    >
-      <FamilyZone value={me.household.timeZone}>
-        <Outlet />
-      </FamilyZone>
-    </ManageShell>
+    <EditProvider>
+      <ManageShell
+        nav={
+          <ManageNav
+            groups={navGroups}
+            pinned={['/', '/inbox', '/children', '/chores', '/calendar']}
+            shortcut="/inbox"
+            renderLink={({ href, target, ...props }) => <Link to={href} {...props} {...(target ? { target } : {})} />}
+            footer={<AccountFooter me={me} />}
+          />
+        }
+      >
+        <FamilyZone value={me.household.timeZone}>
+          <Outlet />
+        </FamilyZone>
+      </ManageShell>
+    </EditProvider>
   );
 }
 
@@ -125,10 +129,11 @@ function AccountFooter({ me }: { me: Me }) {
   const logout = $api.useMutation('post', '/auth/logout', {
     onSuccess: () => {
       // First where to go, then nobody is signed in: PageLayout (router.tsx) forgets the family.
-      void navigate({ to: '/login' });
+      void navigate({ to: '/login', ignoreBlocker: true });
       queryClient.setQueryData(meQuery.queryKey, null);
     },
   });
+  const signOut = useDiscard('page', () => { logout.mutate({}); });
   const others = $api.useMutation('post', '/auth/logout-others');
   const attempts = useAttempts();
   const signOutOthers = () => { others.mutate({ params: attempts.params('others') }, { onSettled: attempts.settleIfAnswered('others') }); };
@@ -139,7 +144,7 @@ function AccountFooter({ me }: { me: Me }) {
         <span className="min-w-0 truncate">{me.adult.name}</span>
       </p>
       {logout.error && <Notice tone="error">{errorMessage(logout.error)}</Notice>}
-      <Button variant="quiet" disabled={logout.isPending} onClick={() => { logout.mutate({}); }}>
+      <Button variant="quiet" disabled={logout.isPending} onClick={signOut}>
         <LogOut aria-hidden="true" size={18} />
         {logout.isPending ? 'Signing out…' : 'Sign out'}
       </Button>

@@ -18,11 +18,12 @@ import {
   QrCode,
   qrModulesFromRows,
   Section,
-  Sheet,
   Textarea,
+  ListDetail,
 } from '@app/design';
 
 import { $api, errorMessage, useAttempts, type Child, type Device, type DevicePairingOffer } from '../api/client';
+import { EditSheet, useOpenEditor, useChanged } from '../edits';
 import { useFamilyTime } from '../offline/clock';
 import { Phones } from './phones';
 import { useReauth } from './reauth';
@@ -46,6 +47,7 @@ function useSecondsLeft(deadline: number | null) {
 // Manage → Devices: the children's iPads and phones. Pairing starts here, per child; the device
 // scans the QR code or takes the typed code, and this page notices it arrive.
 export function DevicesPage() {
+  const choose = useOpenEditor();
   const date = useFamilyTime(day);
   const time = useFamilyTime(when);
   const queryClient = useQueryClient();
@@ -77,7 +79,8 @@ export function DevicesPage() {
       {
         onSettled: attempts.settleIfAnswered(attempt),
         // The offer lasts 5 minutes; count them on this clock, which may differ from the server's.
-        onSuccess: (o) => { setPairing({ child, offer: o, deadline: Date.now() + 5 * 60 * 1000, known }); },
+        // The sheet may be closed by now, or be for another child.
+        onSuccess: (o) => { setPairing((now) => (now?.child?.id === child.id ? { child, offer: o, deadline: Date.now() + 5 * 60 * 1000, known } : now)); },
         onError: reauth.ask,
       },
     );
@@ -116,17 +119,17 @@ export function DevicesPage() {
     const attempt = `unpair:${device.id}`;
     revoke.mutate(
       { params: { ...attempts.params(attempt), path: { deviceId: device.id } } },
-      { onSettled: attempts.settleIfAnswered(attempt), onSuccess: () => { setUnpairing(null); } },
+      { onSettled: attempts.settleIfAnswered(attempt), onSuccess: () => { setUnpairing(null); setRenaming(null); } },
     );
   };
 
   return (
-    <>
+    <ListDetail prompt="Choose a device to manage">
       <PageHeader
         title="Devices"
         description="The children’s iPads and phones, each with only its own child’s day, and the parents’ phones."
         actions={
-          <ButtonPrimary onClick={() => { reauth.first(() => { setPaired(null); setPairing({ child: null, offer: null, deadline: null, known: [] }); }); }} disabled={live.length === 0}>
+          <ButtonPrimary onClick={choose(() => { reauth.first(() => { setPaired(null); setPairing({ child: null, offer: null, deadline: null, known: [] }); }); })} disabled={live.length === 0}>
             Pair a device
           </ButtonPrimary>
         }
@@ -141,7 +144,6 @@ export function DevicesPage() {
             {list.map((d) => (
               <ListRow
                 key={d.id}
-                stackOnNarrow
                 muted={d.child === null}
                 leading={d.child ? <ProfileAvatar name={d.child.name} color={d.child.color} size="small" aria-hidden="true" /> : undefined}
                 title={d.name}
@@ -151,19 +153,7 @@ export function DevicesPage() {
                   `paired ${date(d.pairedAt)}${d.madeBy ? ` by ${d.madeBy.name}` : ''}`,
                   d.lastSeenAt ? `seen ${time(d.lastSeenAt)}` : 'not seen yet',
                 ].join(' · ')}
-                trailing={
-                  <>
-                    <Button variant="quiet" aria-label={`Rename ${d.name}`} onClick={() => { setNewName(d.name); setRenaming(d); }}>
-                      Rename
-                    </Button>
-                    <Button variant="quiet" aria-label={`Change whose ${d.name} is`} onClick={() => { setReassigning(d); }}>
-                      Change child
-                    </Button>
-                    <Button variant="danger" aria-label={`Unpair ${d.name}`} onClick={() => { setUnpairing(d); }}>
-                      Unpair…
-                    </Button>
-                  </>
-                }
+                action={{ label: `Rename ${d.name}`, current: renaming?.id === d.id || reassigning?.id === d.id, onClick: choose(() => { update.reset(); setNewName(d.name); setRenaming(d); }) }}
               />
             ))}
           </List>
@@ -172,12 +162,11 @@ export function DevicesPage() {
       <Phones />
       {devices.data && <LockMessage current={devices.data.lockMessage ?? null} fallback={devices.data.defaultLockMessage} />}
 
-      <Sheet
+      <EditSheet
         open={pairing !== null}
         onClose={() => { setPairing(null); }}
         title={pairing?.child ? `Pair a device for ${pairing.child.name}` : 'Pair a device'}
         description={pairing?.child ? `On ${pairing.child.name}’s iPad, open the OpenCozy app and scan this code, or type it in.` : 'Whose device is it?'}
-        footer={<Button onClick={() => { setPairing(null); }}>Cancel</Button>}
       >
         {pairing && !pairing.child && (
           <ChoiceGroup
@@ -209,31 +198,29 @@ export function DevicesPage() {
             )}
           </div>
         )}
-      </Sheet>
+      </EditSheet>
 
-      <Sheet
+      <EditSheet
+        key={renaming?.id}
         open={renaming !== null}
+        draft={newName}
+        destructive={renaming && <Button variant="danger" onClick={() => { setUnpairing(renaming); }}>Unpair…</Button>}
         onClose={() => { setRenaming(null); }}
         title={renaming ? `Rename ${renaming.name}` : ''}
-        footer={
-          <>
-            <Button onClick={() => { setRenaming(null); }}>Cancel</Button>
-            <ButtonPrimary type="submit" form="rename-device" disabled={update.isPending}>Save</ButtonPrimary>
-          </>
-        }
+        footer={<ButtonPrimary type="submit" form="rename-device" disabled={update.isPending}>Save</ButtonPrimary>}
       >
         <form id="rename-device" onSubmit={rename} className="flex flex-col gap-4">
           <Input label="Name" value={newName} onChange={(e) => { setNewName(e.target.value); }} maxLength={80} required />
           {update.error && <Notice tone="error">{errorMessage(update.error)}</Notice>}
         </form>
-      </Sheet>
+        {renaming && <Button className="mt-4" onClick={choose(() => { update.reset(); setReassigning(renaming); })}>Change child</Button>}
+      </EditSheet>
 
-      <Sheet
+      <EditSheet
         open={reassigning !== null}
         onClose={() => { setReassigning(null); }}
         title={reassigning ? `Whose is ${reassigning.name}?` : ''}
         description="It switches to that child’s day right away; no need to pair again."
-        footer={<Button onClick={() => { setReassigning(null); }}>Cancel</Button>}
       >
         {reassigning && (
           <ChoiceGroup
@@ -244,11 +231,11 @@ export function DevicesPage() {
           />
         )}
         {update.error && <Notice tone="error">{errorMessage(update.error)}</Notice>}
-      </Sheet>
+      </EditSheet>
 
       <ConfirmDialog
         open={unpairing !== null}
-        onCancel={() => { setUnpairing(null); }}
+        onCancel={() => { setUnpairing(null); revoke.reset(); }}
         onConfirm={() => { if (unpairing) unpair(unpairing); }}
         title={unpairing ? `Unpair ${unpairing.name}?` : ''}
         description={unpairing?.child ? `It signs out at once and shows the pairing screen. ${unpairing.child.name}’s points and history stay.` : 'It signs out at once and shows the pairing screen.'}
@@ -256,7 +243,7 @@ export function DevicesPage() {
         tone="danger"
       />
       {reauth.dialog}
-    </>
+    </ListDetail>
   );
 }
 
@@ -264,6 +251,7 @@ export function DevicesPage() {
 function LockMessage({ current, fallback }: { current: string | null; fallback: string }) {
   const queryClient = useQueryClient();
   const [text, setText] = useState(current ?? fallback);
+  useChanged(text.trim() !== (current ?? fallback).trim()); // the server trims it
   const [saved, setSaved] = useState(false);
   const attempts = useAttempts();
   const save = $api.useMutation('put', '/devices/lock-message', {

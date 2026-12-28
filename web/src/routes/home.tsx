@@ -1,12 +1,14 @@
 import { Link } from '@tanstack/react-router';
 import { Inbox, Tv, Users } from 'lucide-react';
+import { useState } from 'react';
 
-import { Button, Countdown, EmptyState, List, ListRow, Notice, PageHeader, PointsBadge, ProfileAvatar, profileClass, ProgressBar, Section, Tag } from '@app/design';
+import { Button, Countdown, EmptyState, List, ListRow, Notice, PageHeader, PointsBadge, ProfileAvatar, profileClass, ProgressBar, Section, Sheet, Tag, TwoColumns } from '@app/design';
 
 import { $api, errorMessage, type Child, type Me } from '../api/client';
 import { RouterButtonLink } from '../link';
 import { useFamilyTime } from '../offline/clock';
 import { useWaiting } from '../shell';
+import { PointsPage } from './points';
 import { minutesLabel as screenMinutes, screenState, useServerNow } from './screen-time-logic';
 import { minutesLabel, secondsUntil, tvTitle, useTicking, watcherLabel, type TvState } from './tv';
 import { useTurnOff, useTvs } from './tvs';
@@ -15,6 +17,7 @@ const longDate = (at: Date, timeZone: string) => new Intl.DateTimeFormat(undefin
 
 // The adult's overview: what waits for them, how each child's day is going, and the screens now.
 export function HomePage({ me }: { me: Me }) {
+  const [selected, select] = useState<string | null>(null);
   const waiting = useWaiting();
   const today = $api.useQuery('get', '/today', {}, { refetchInterval: 30_000 });
   const children = $api.useQuery('get', '/children');
@@ -27,7 +30,7 @@ export function HomePage({ me }: { me: Me }) {
   const manageTvs = tvList.length > 0 && <RouterButtonLink to="/tvs">Manage TVs</RouterButtonLink>;
   const date = longDate(today.data ? new Date(today.data.serverTime) : new Date(), me.household.timeZone);
 
-  return (
+  const summary = (
     <>
       <PageHeader
         title={me.household.name}
@@ -49,7 +52,10 @@ export function HomePage({ me }: { me: Me }) {
           )
         )}
       </Section>
-
+    </>
+  );
+  const watching = (
+    <>
       {off.error && <Notice tone="error">{errorMessage(off.error)}</Notice>}
       {watched.length > 0 && (
         <Section title="Watching now" count={watched.length} actions={others.length === 0 && manageTvs}>
@@ -60,43 +66,44 @@ export function HomePage({ me }: { me: Me }) {
           </List>
         </Section>
       )}
-
-      <Section title="Today" count={today.data?.children.length}>
-        {today.isError && <Notice tone="error">{errorMessage(today.error)}</Notice>}
-        {today.data &&
-          (today.data.children.length ? (
-            <List aria-label="Today’s progress">
-              {today.data.children.map(({ child }) => (
-                <ListRow
-                  key={child.id}
-                  leading={<ProfileAvatar name={child.name} color={child.color} size="small" aria-hidden="true" />}
-                  title={
-                    <Link to="/children/$childId/points" params={{ childId: child.id }}>
-                      {child.name}
-                    </Link>
-                  }
-                  meta={[child.total ? `${String(child.completed)} of ${String(child.total)} done` : 'Nothing on the list today', child.earnedToday ? `+${String(child.earnedToday)} today` : null]
-                    .filter(Boolean)
-                    .join(' · ')}
-                  trailing={<PointsBadge points={child.points} />}
-                >
-                  {child.total > 0 && (
-                    <ProgressBar className={`mt-2 ${profileClass(child.color)}`} value={child.completed} max={child.total} label={`${child.name}: ${String(child.completed)} of ${String(child.total)} done`} />
-                  )}
-                </ListRow>
-              ))}
-            </List>
-          ) : (
-            <EmptyState
-              variant="surface"
-              icon={Users}
-              title="No children yet"
-              description="Add the children, then give them chores and rewards."
-              action={<RouterButtonLink to="/children" variant="primary">Add a child</RouterButtonLink>}
-            />
-          ))}
-      </Section>
-
+    </>
+  );
+  const day = (
+    <Section title="Today" count={today.data?.children.length}>
+      {today.isError && <Notice tone="error">{errorMessage(today.error)}</Notice>}
+      {today.data &&
+        (today.data.children.length ? (
+          <List aria-label="Today’s progress">
+            {today.data.children.map(({ child }) => (
+              <ListRow
+                key={child.id}
+                leading={<ProfileAvatar name={child.name} color={child.color} size="small" aria-hidden="true" />}
+                title={child.name}
+                action={{ label: `${child.name}’s points`, current: child.id === selected, onClick: () => { select(child.id); } }}
+                meta={[child.total ? `${String(child.completed)} of ${String(child.total)} done` : 'Nothing on the list today', child.earnedToday ? `+${String(child.earnedToday)} today` : null]
+                  .filter(Boolean)
+                  .join(' · ')}
+                trailing={<PointsBadge points={child.points} />}
+              >
+                {child.total > 0 && (
+                  <ProgressBar className={`mt-2 ${profileClass(child.color)}`} value={child.completed} max={child.total} label={`${child.name}: ${String(child.completed)} of ${String(child.total)} done`} />
+                )}
+              </ListRow>
+            ))}
+          </List>
+        ) : (
+          <EmptyState
+            variant="surface"
+            icon={Users}
+            title="No children yet"
+            description="Add the children, then give them chores and rewards."
+            action={<RouterButtonLink to="/children" variant="primary">Add a child</RouterButtonLink>}
+          />
+        ))}
+    </Section>
+  );
+  const screens = (
+    <>
       {live.length > 0 && (
         <Section title="Screen time now" description="Each child’s iPad, and the TV time they have left today.">
           <List aria-label="Screen time now">
@@ -129,6 +136,16 @@ export function HomePage({ me }: { me: Me }) {
         </Section>
       )}
     </>
+  );
+
+  return (
+    <TwoColumns secondary={<>{watching}{screens}</>}>
+      {summary}
+      {day}
+      <Sheet key={selected} placement="detail" title="Today" open={selected !== null} onClose={() => { select(null); }}>
+        {selected && <PointsPage embedded key={selected} childId={selected} />}
+      </Sheet>
+    </TwoColumns>
   );
 }
 

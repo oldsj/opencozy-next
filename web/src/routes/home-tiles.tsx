@@ -2,9 +2,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Thermometer } from 'lucide-react';
 import { useState, type ReactNode, type SyntheticEvent } from 'react';
 
-import { Button, ButtonPrimary, ConfirmDialog, EmptyState, Field, Input, List, ListRow, Notice, PageHeader, Section, Sheet, Tag } from '@app/design';
+import { Button, ButtonPrimary, ConfirmDialog, EmptyState, Field, Input, List, ListRow, Notice, PageHeader, Section, Tag, ListDetail } from '@app/design';
 
 import { $api, errorMessage, idempotencyKey, useAttempts } from '../api/client';
+import { EditSheet, useOpenEditor, useDraft } from '../edits';
 import type { components } from '../api/schema.gen';
 import { RouterButtonLink } from '../link';
 import { readingOf, type HomeTile } from './display-home';
@@ -24,6 +25,7 @@ export const HOUSE_KEY = { pattern: '[a-z0-9][a-z0-9_.\\-]*', title: 'Small lett
 
 // Manage: which values the house may send. It can't add one itself, and a tile never switches anything.
 export function HomeTilesPage() {
+  const choose = useOpenEditor();
   const queryClient = useQueryClient();
   const tiles = $api.useQuery('get', '/home/tiles', {}, { refetchInterval: 60_000 });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['get', '/home/tiles'] });
@@ -48,11 +50,11 @@ export function HomeTilesPage() {
   };
 
   return (
-    <>
+    <ListDetail prompt="Choose a tile to edit">
       <PageHeader
         title="Home tiles"
         description="Values from your home on the wall display, such as a temperature or whether a door is open. They only show; nothing here switches anything."
-        actions={<ButtonPrimary onClick={() => { show('new'); }}>Allow a tile</ButtonPrimary>}
+        actions={<ButtonPrimary onClick={choose(() => { show('new'); })}>Allow a tile</ButtonPrimary>}
       />
       {tiles.isError && <Notice tone="error">{errorMessage(tiles.error)}</Notice>}
       {list.length ? (
@@ -63,17 +65,11 @@ export function HomeTilesPage() {
               return (
                 <ListRow
                   key={t.id}
-                  stackOnNarrow
                   leading={<Icon aria-hidden="true" size={22} />}
                   title={t.label}
                   meta={[t.value === undefined ? null : `${value}${unit ?? ''}`, note, kindLabels[t.kind], t.key].filter(Boolean).join(' · ')}
-                  trailing={
-                    <>
-                      {status === 'stale' && t.value !== undefined && <Tag tone="attention">Old</Tag>}
-                      <Button variant="quiet" aria-label={`Edit ${t.label}`} onClick={() => { show({ id: t.id }); }}>Edit</Button>
-                      <Button variant="quiet" aria-label={`Remove ${t.label}`} onClick={() => { setRemoving(t); }}>Remove…</Button>
-                    </>
-                  }
+                  action={{ label: `Edit ${t.label}`, current: editing?.id === t.id, onClick: choose(() => { show({ id: t.id }); }) }}
+                  trailing={status === 'stale' && t.value !== undefined && <Tag tone="attention">Old</Tag>}
                 />
               );
             })}
@@ -90,24 +86,21 @@ export function HomeTilesPage() {
           />
         )
       )}
-      <Sheet
+      <EditSheet
         open={open === 'new' || editing !== undefined}
+        key={editing?.id ?? 'new'}
+        destructive={editing && <Button variant="danger" onClick={() => { setRemoving(editing); }}>Remove…</Button>}
         onClose={close}
         title={editing ? `Edit ${editing.label}` : 'Allow a tile'}
         description="Everyone who sees the wall display sees it, so leave out anything private."
-        footer={
-          <>
-            <Button onClick={close}>Cancel</Button>
-            <ButtonPrimary type="submit" form="home-tile" disabled={add.isPending || edit.isPending}>{editing ? 'Save' : 'Allow'}</ButtonPrimary>
-          </>
-        }
+        footer={<ButtonPrimary type="submit" form="home-tile" disabled={add.isPending || edit.isPending}>{editing ? 'Save' : 'Allow'}</ButtonPrimary>}
       >
         {(open === 'new' || editing) && (
           <TileForm key={editing ? `${editing.id}:${String(editing.version)}` : 'new'} tile={editing} onSave={save}>
             <EditError error={editing ? edit.error : add.error} />
           </TileForm>
         )}
-      </Sheet>
+      </EditSheet>
       <ConfirmDialog
         open={removing !== null}
         title={removing ? `Remove ${removing.label}?` : ''}
@@ -119,10 +112,10 @@ export function HomeTilesPage() {
         onCancel={() => { setRemoving(null); remove.reset(); }}
         onConfirm={() => {
           if (!removing) return;
-          remove.mutate({ params: { ...idempotencyKey(), path: { tileId: removing.id } } }, { onSuccess: () => { setRemoving(null); } });
+          remove.mutate({ params: { ...idempotencyKey(), path: { tileId: removing.id } } }, { onSuccess: () => { setRemoving(null); close(); } });
         }}
       />
-    </>
+    </ListDetail>
   );
 }
 
@@ -131,6 +124,7 @@ function TileForm({ tile, children, onSave }: { tile: HomeTile | undefined; chil
   const [label, setLabel] = useState(tile?.label ?? '');
   const [kind, setKind] = useState<HomeTile['kind']>(tile?.kind ?? 'fahrenheit');
   const [key, setKey] = useState(tile?.key ?? '');
+  useDraft({ label, kind, key });
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     onSave({ key, label: label.trim(), kind });

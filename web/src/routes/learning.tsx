@@ -2,9 +2,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState, type SyntheticEvent } from 'react';
 import { Link2, Sparkles } from 'lucide-react';
 
-import { Button, ChoiceGroup, ConfirmDialog, EmptyState, Input, List, ListRow, Notice, PageHeader, pointsLabel, ProfileAvatar, Section, Sheet } from '@app/design';
+import { Button, ChoiceGroup, ConfirmDialog, EmptyState, Input, List, ListRow, Notice, PageHeader, pointsLabel, ProfileAvatar, Section, ListDetail } from '@app/design';
 
 import { $api, errorCode, errorMessage, idempotencyKey, useAttempts } from '../api/client';
+import { EditSheet, useOpenEditor } from '../edits';
 import type { components } from '../api/schema.gen';
 
 type AwardRule = components['schemas']['AwardRule'];
@@ -41,6 +42,7 @@ const formOf = (r: AwardRule): RuleForm => ({ id: r.id, version: r.version, acti
 // Manage: what each learning activity is worth, and which player is which child. A learning
 // service gives points only for a linked child, by a live rule, under its daily limit.
 export function LearningPage() {
+  const choose = useOpenEditor();
   const queryClient = useQueryClient();
   const rules = $api.useQuery('get', '/learning/rules', { params: { query: { archived: true } } });
   const links = $api.useQuery('get', '/learning/links');
@@ -86,7 +88,7 @@ export function LearningPage() {
       const id = editing.id;
       void rules.refetch().then((r) => {
         const fresh = r.data?.rules.find((x) => x.id === id);
-        if (fresh) setEditing(formOf(fresh));
+        if (fresh) setEditing((now) => (now?.id === id ? formOf(fresh) : now));
       });
     }
   };
@@ -128,28 +130,18 @@ export function LearningPage() {
   const ruleKeyError = ruleError === errorText.rule_exists ? ruleError : undefined;
 
   return (
-    <>
+    <ListDetail prompt="Choose a rule to edit">
       <PageHeader title="Learning" description="Points for learning: what each activity is worth, and which player is which child." />
 
-      <Section title="Award rules" count={live.length} actions={<Button variant="primary" onClick={() => { openRule(emptyRule); }}>Add a rule</Button>}>
+      <Section title="Award rules" count={live.length} actions={<Button variant="primary" onClick={choose(() => { openRule(emptyRule); })}>Add a rule</Button>}>
         {live.length ? (
           <List aria-label="Award rules">
             {live.map((r) => (
               <ListRow
                 key={r.id}
-                stackOnNarrow
                 title={<span className="font-mono">{r.activityKey}</span>}
                 meta={ruleMeta(r)}
-                trailing={
-                  <>
-                    <Button variant="quiet" aria-label={`Edit ${r.activityKey}`} onClick={() => { openRule(formOf(r)); }}>
-                      Edit
-                    </Button>
-                    <Button variant="quiet" aria-label={`Archive ${r.activityKey}`} onClick={() => { setArchiving(r); }}>
-                      Archive…
-                    </Button>
-                  </>
-                }
+                action={{ label: `Edit ${r.activityKey}`, current: editing?.id === r.id, onClick: choose(() => { openRule(formOf(r)); }) }}
               />
             ))}
           </List>
@@ -168,7 +160,7 @@ export function LearningPage() {
         </Section>
       )}
 
-      <Section title="Players" count={links.data?.links.length ?? 0} actions={<Button onClick={() => { setLinking(true); link.reset(); }}>Link a player</Button>}>
+      <Section title="Players" count={links.data?.links.length ?? 0} actions={<Button onClick={choose(() => { setLinkChild(null); setPlayer(''); setLinking(true); link.reset(); })}>Link a player</Button>}>
         {links.data?.links.length ? (
           <List aria-label="Players">
             {links.data.links.map((l) => {
@@ -195,14 +187,18 @@ export function LearningPage() {
         )}
       </Section>
 
-      <Sheet
+      <EditSheet
+        key={editing?.id ?? 'new'}
         open={editing !== null}
+        draft={editing}
+        destructive={editing?.id && !archivedMeanwhile && (
+          <Button variant="danger" onClick={() => { updateRule.reset(); setArchiving(live.find((r) => r.id === editing.id) ?? null); }}>Archive…</Button>
+        )}
         onClose={() => { setEditing(null); }}
         title={editing?.id ? 'Edit rule' : 'Add a rule'}
         description="The activity key is what the learning service sends when a child does it."
         footer={
           <>
-            <Button onClick={() => { setEditing(null); }}>Cancel</Button>
             {archivedMeanwhile ? (
               <Button variant="primary" onClick={() => { openRule(editing ? { activityKey: editing.activityKey, points: editing.points, dailyLimit: editing.dailyLimit } : emptyRule); }}>
                 Add a rule
@@ -236,7 +232,7 @@ export function LearningPage() {
             </div>
           </form>
         )}
-      </Sheet>
+      </EditSheet>
 
       <ConfirmDialog
         open={archiving !== null}
@@ -255,19 +251,19 @@ export function LearningPage() {
               params: { ...idempotencyKey(), path: { ruleId: r.id } },
               body: { activityKey: r.activityKey, points: r.points, dailyLimit: r.dailyLimit, archived: true, expectedVersion: r.version },
             },
-            { onSuccess: () => { setArchiving(null); }, onError: () => { void refreshRules(); } },
+            { onSuccess: () => { setArchiving(null); setEditing(null); }, onError: () => { void refreshRules(); } },
           );
         }}
       />
 
-      <Sheet
+      <EditSheet
+        draft={{ linkChild, player }}
         open={linking}
         onClose={() => { setLinking(false); }}
         title="Link a player"
         description="Points for this player go to the child you pick."
         footer={
           <>
-            <Button onClick={() => { setLinking(false); }}>Cancel</Button>
             <Button variant="primary" type="submit" form="learner-link" disabled={link.isPending || !linkChild}>
               Link
             </Button>
@@ -282,7 +278,7 @@ export function LearningPage() {
           />
           <Input label={`${providerNames[PROVIDER] ?? 'Player'} player ID`} value={player} onChange={(e) => { setPlayer(e.target.value); }} maxLength={255} error={linkError} required />
         </form>
-      </Sheet>
+      </EditSheet>
 
       <ConfirmDialog
         open={unlinking !== null}
@@ -298,6 +294,6 @@ export function LearningPage() {
           unlink.mutate({ params: { ...idempotencyKey(), path: { linkId: unlinking.id } } }, { onSuccess: () => { setUnlinking(null); } });
         }}
       />
-    </>
+    </ListDetail>
   );
 }

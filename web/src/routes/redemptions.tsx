@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Gift } from 'lucide-react';
 
-import { Button, ButtonPrimary, ConfirmDialog, EmptyState, List, ListRow, PageHeader, pointsLabel, ProfileAvatar, Section } from '@app/design';
+import { Button, ButtonPrimary, ConfirmDialog, EmptyState, List, ListRow, PageHeader, pointsLabel, ProfileAvatar, Section, TwoColumns } from '@app/design';
 
 import { $api, errorMessage, useAttempts } from '../api/client';
 import { RouterButtonLink } from '../link';
@@ -79,36 +79,8 @@ export function RedemptionsPage() {
   const back = cancelling ? refundFor(cancelling) : 0;
   const partly = cancelling?.status === 'fulfilled';
 
-  return (
+  const past = (
     <>
-      <PageHeader title="Chosen rewards" description="Approved rewards to give, and what’s been given." actions={<RouterButtonLink to="/rewards">All rewards</RouterButtonLink>} />
-      <EditError error={fulfil.error} />
-      {loaded && toGive.length + given.length + cancelled.length === 0 && <EmptyState variant="surface" icon={Gift} title="Nothing chosen yet" description="Rewards you approve in the inbox show here, to give." />}
-      {toGive.length > 0 && (
-        <Section title="To give" count={toGive.length}>
-          <List aria-label="To give">
-            {toGive.map((r) => (
-              <ListRow
-                key={r.id}
-                stackOnNarrow
-                leading={avatar(r)}
-                title={r.title}
-                meta={meta(r, time)}
-                trailing={
-                  <>
-                    <Button variant="quiet" aria-label={`Cancel ${r.title} for ${r.child.name} and refund`} onClick={() => { cancel.reset(); setCancelling(r); }}>
-                      Cancel and refund…
-                    </Button>
-                    <ButtonPrimary aria-label={`Mark ${r.title} as given to ${r.child.name}`} disabled={fulfil.isPending} onClick={() => { give(r); }}>
-                      Given
-                    </ButtonPrimary>
-                  </>
-                }
-              />
-            ))}
-          </List>
-        </Section>
-      )}
       {given.length > 0 && (
         <Section title="Given" count={given.length}>
           <List aria-label="Given">
@@ -140,6 +112,38 @@ export function RedemptionsPage() {
           </List>
         </Section>
       )}
+    </>
+  );
+  return (
+    <TwoColumns secondary={past}>
+      <PageHeader title="Chosen rewards" description="Approved rewards to give, and what’s been given." actions={<RouterButtonLink to="/rewards">All rewards</RouterButtonLink>} />
+      <EditError error={fulfil.error} />
+      {loaded && toGive.length + given.length + cancelled.length === 0 && <EmptyState variant="surface" icon={Gift} title="Nothing chosen yet" description="Rewards you approve in the inbox show here, to give." />}
+      {toGive.length > 0 && (
+        <Section title="To give" count={toGive.length}>
+          <List aria-label="To give">
+            {toGive.map((r) => (
+              <ListRow
+                key={r.id}
+                stackOnNarrow
+                leading={avatar(r)}
+                title={r.title}
+                meta={meta(r, time)}
+                trailing={
+                  <>
+                    <Button variant="quiet" aria-label={`Cancel ${r.title} for ${r.child.name} and refund`} onClick={() => { cancel.reset(); setCancelling(r); }}>
+                      Cancel and refund…
+                    </Button>
+                    <ButtonPrimary aria-label={`Mark ${r.title} as given to ${r.child.name}`} disabled={fulfil.isPending} onClick={() => { give(r); }}>
+                      Given
+                    </ButtonPrimary>
+                  </>
+                }
+              />
+            ))}
+          </List>
+        </Section>
+      )}
       <ConfirmDialog
         open={cancelling !== null}
         title={cancelling ? (partly ? `Cancel the rest of ${cancelling.child.name}’s ${cancelling.title}?` : `Cancel ${cancelling.title} for ${cancelling.child.name}?`) : ''}
@@ -158,6 +162,6 @@ export function RedemptionsPage() {
         onCancel={() => { setCancelling(null); cancel.reset(); }}
         onConfirm={confirmCancel}
       />
-    </>
+    </TwoColumns>
   );
 }

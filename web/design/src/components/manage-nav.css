@@ -1,12 +1,33 @@
-/* Wide screens: a sticky rail beside the page. Phones: a bar above it, with a Menu sheet. */
-.oc-manage-shell { display: flex; min-height: 100vh; min-height: 100dvh; flex-direction: column; background: var(--background); }
-.oc-manage-shell__main { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: var(--space-xl); padding: var(--space-xl) var(--space-lg) var(--space-section); }
-/* A page is its header, then notices and sections, as the main column's children: one rhythm everywhere. */
-.oc-manage-shell__main > .oc-page-header { margin-bottom: var(--space-sm); }
-.oc-manage-shell__main > .oc-section + .oc-section { margin-block-start: var(--space-md); }
+/* The shell's available width selects navigation and detail presentation together. */
+.oc-manage-shell {
+  container: oc-workspace / inline-size;
+  display: grid;
+  height: 100vh;
+  height: 100dvh;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--background);
+  overflow: clip;
+  overflow-wrap: anywhere;
+}
+.oc-manage-shell__main {
+  display: flex;
+  flex-direction: column;
+  grid-area: 2 / 1 / 3 / -1;
+  width: 100%;
+  max-width: 46rem;
+  min-width: 0;
+  min-height: 0;
+  gap: var(--space-lg);
+  margin-inline: auto;
+  padding: var(--space-lg) max(var(--space-lg), env(safe-area-inset-right)) max(var(--space-lg), env(safe-area-inset-bottom)) max(var(--space-lg), env(safe-area-inset-left));
+  overflow: auto;
+}
+.oc-manage-shell__main:has(> .oc-panes) { max-width: 90rem; overflow: clip; }
 .oc-manage-shell__main:focus { outline: none; }
-
+.oc-manage-nav { min-width: 0; grid-area: 1 / 1 / 2 / -1; }
 .oc-manage-nav__rail { display: none; }
+.oc-manage-nav__pinned { display: none; margin: 0; padding: 0; list-style: none; }
 .oc-manage-nav__more { display: none; }
 .oc-manage-nav__bar {
   position: sticky;
@@ -15,7 +36,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  padding: var(--space-sm) max(var(--space-lg), env(safe-area-inset-right)) var(--space-sm) max(var(--space-lg), env(safe-area-inset-left));
+  padding: max(var(--space-xs), env(safe-area-inset-top)) max(var(--space-lg), env(safe-area-inset-right)) var(--space-xs) max(var(--space-lg), env(safe-area-inset-left));
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
@@ -32,7 +53,7 @@
   font-size: var(--font-size-section);
   font-weight: var(--font-weight-heading);
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 .oc-manage-nav__current svg { flex: none; color: var(--primary); }
 
@@ -90,22 +111,66 @@
 /* Account and Sign out sit like the links above them. */
 .oc-manage-nav__footer .oc-button { width: 100%; justify-content: flex-start; padding-inline: var(--space-md); }
 
-@media (max-width: 479px) {
-  /* The shortcut keeps its icon and badge; its word goes to save room. */
+
+@container oc-workspace (width < 30rem) {
   .oc-manage-nav__shortcut .oc-manage-nav__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .oc-manage-nav__bar { padding-inline: var(--space-sm); }
+  .oc-manage-nav__shortcut, .oc-manage-nav__menu { padding-inline: var(--space-xs); }
+}
+@container oc-workspace (width < 20rem) {
+  .oc-manage-nav__current svg, .oc-manage-nav__menu svg { display: none; }
+  .oc-manage-nav__bar { gap: var(--space-xs); }
+  .oc-manage-shell__main { padding: var(--space-sm); }
+  .oc-manage-nav__current { font-size: var(--font-size-meta); }
 }
 
-@media (min-width: 1024px) {
-  .oc-manage-shell { flex-direction: row; }
-  .oc-manage-shell__main { max-width: 72rem; padding: var(--space-section) var(--space-section) 4rem; }
-  .oc-manage-nav { flex: 0 0 17rem; }
+@container oc-workspace (width < 15rem) {
+  .oc-manage-nav__current { display: none; }
+  .oc-manage-nav__menu { margin-left: auto; }
+}
+
+@container oc-workspace (40rem <= width < 64rem) {
+  .oc-manage-nav__current, .oc-manage-nav__shortcut { display: none; }
+  .oc-manage-nav__pinned { display: contents; }
+  .oc-manage-nav { grid-area: 1 / 1 / -1 / 2; }
+  .oc-manage-nav__bar {
+    width: calc(5rem + env(safe-area-inset-left));
+    height: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-xs);
+    padding: max(var(--space-md), env(safe-area-inset-top)) var(--space-xs) max(var(--space-md), env(safe-area-inset-bottom)) max(var(--space-xs), env(safe-area-inset-left));
+    overflow: auto;
+    border: 0;
+    border-right: 1px solid var(--border);
+  }
+  :is(.oc-manage-nav__item, .oc-manage-nav__menu) {
+    position: relative;
+    min-height: var(--target-kid);
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--space-xs);
+    padding-inline: 0;
+    font-size: var(--font-size-meta);
+  }
+  .oc-manage-nav__badge { position: absolute; top: 0; right: 0; }
+  .oc-manage-shell__main {
+    --oc-rail: calc(5rem + env(safe-area-inset-left));
+    grid-area: 1 / 2 / -1 / -1;
+    padding-top: max(var(--space-lg), env(safe-area-inset-top));
+    padding-left: var(--space-md);
+  }
+}
+
+@container oc-workspace (min-width: 64rem) {
+  .oc-manage-nav { width: 17rem; grid-area: 1 / 1 / -1 / 2; }
+  .oc-manage-shell__main { grid-area: 1 / 2 / -1 / -1; padding-inline: var(--space-xl); }
   .oc-manage-nav__bar { display: none; }
   .oc-manage-nav__rail {
     position: sticky;
     top: 0;
     display: flex;
-    height: 100vh;
-    height: 100dvh;
+    height: 100%;
     flex-direction: column;
     border-right: 1px solid var(--border);
     background: var(--surface-soft);

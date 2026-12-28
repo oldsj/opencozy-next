@@ -2,9 +2,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Gift } from 'lucide-react';
 import { useState, type ReactNode, type SyntheticEvent } from 'react';
 
-import { Button, ButtonPrimary, ConfirmDialog, EmptyState, Field, Input, List, ListRow, Notice, PageHeader, pointsLabel, SegmentedControl, Sheet, Tag } from '@app/design';
+import { Button, ButtonPrimary, ConfirmDialog, EmptyState, Field, Input, List, ListRow, Notice, PageHeader, pointsLabel, SegmentedControl, Tag, ListDetail } from '@app/design';
 
 import { $api, errorMessage, idempotencyKey, useAttempts } from '../api/client';
+import { EditSheet, useOpenEditor, useDraft } from '../edits';
 import type { components } from '../api/schema.gen';
 import { RouterButtonLink } from '../link';
 import { EditError } from './edit-error';
@@ -15,6 +16,7 @@ type RewardBody = { title: string; cost: number; kind: 'item' | 'screen_time'; m
 
 // Manage: what the children can spend points on. Removing one keeps its history.
 export function RewardsPage() {
+  const choose = useOpenEditor();
   const queryClient = useQueryClient();
   const rewards = $api.useQuery('get', '/rewards');
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['get', '/rewards'] });
@@ -32,7 +34,7 @@ export function RewardsPage() {
   const [removing, setRemoving] = useState<{ id: string; title: string } | null>(null);
   const attempts = useAttempts();
 
-  const openAdd = () => { create.reset(); setAdding(true); };
+  const openAdd = () => { create.reset(); setTitle(''); setCost('5'); setKind('item'); setMinutes('20'); setTarget('ipad'); setAdding(true); };
   const editing = rewards.data?.rewards.find((r) => r.id === editingId);
   const closeEdit = () => { setEditingId(null); edit.reset(); };
   const save = (reward: Reward, body: RewardBody) => {
@@ -53,29 +55,25 @@ export function RewardsPage() {
   };
 
   return (
-    <>
+    <ListDetail prompt="Choose a reward to edit">
       <PageHeader
         title="Rewards"
         description="What the children can spend their points on."
         actions={
           <>
             <RouterButtonLink to="/redemptions">Chosen rewards</RouterButtonLink>
-            <ButtonPrimary onClick={openAdd}>Add reward</ButtonPrimary>
+            <ButtonPrimary onClick={choose(openAdd)}>Add reward</ButtonPrimary>
           </>
         }
       />
       {rewards.isError && <Notice tone="error">{errorMessage(rewards.error)}</Notice>}
-      <Sheet
+      <EditSheet
+        draft={{ title, cost, minutes, kind, target }}
         open={adding}
         onClose={() => { setAdding(false); }}
         title="Add a reward"
         description="Children see it on the wall display and their iPads, with its cost."
-        footer={
-          <>
-            <Button onClick={() => { setAdding(false); }}>Cancel</Button>
-            <ButtonPrimary type="submit" form="reward-add" disabled={create.isPending}>Add reward</ButtonPrimary>
-          </>
-        }
+        footer={<ButtonPrimary type="submit" form="reward-add" disabled={create.isPending}>Add reward</ButtonPrimary>}
       >
         <form id="reward-add" onSubmit={submit} className="grid gap-5" aria-label="Add a reward">
           {create.error && <Notice tone="error">{errorMessage(create.error)}</Notice>}
@@ -94,7 +92,7 @@ export function RewardsPage() {
             </>
           )}
         </form>
-      </Sheet>
+      </EditSheet>
       {rewards.data?.rewards.length ? (
         <List aria-label="Rewards">
           {rewards.data.rewards.map((r) => (
@@ -102,47 +100,34 @@ export function RewardsPage() {
               key={r.id}
               muted={!r.available}
               title={r.title}
-              stackOnNarrow
               meta={
                 <>
                   {r.kind === 'screen_time' && <Tag tone="info">{`${String(r.minutes ?? 0)} min of ${r.target === 'tv' ? 'TV' : 'iPad'}`}</Tag>}{' '}
                   {[pointsLabel(r.cost), r.available ? null : 'hidden from children'].filter(Boolean).join(' · ')}
                 </>
               }
-              trailing={
-                <>
-                  <Button variant="quiet" aria-label={`Edit ${r.title}`} onClick={() => { edit.reset(); setEditingId(r.id); }}>
-                    Edit
-                  </Button>
-                  <Button variant="quiet" aria-label={`Remove ${r.title}`} onClick={() => { setRemoving(r); }}>
-                    Remove…
-                  </Button>
-                </>
-              }
+              action={{ label: `Edit ${r.title}`, current: editing?.id === r.id, onClick: choose(() => { edit.reset(); setEditingId(r.id); }) }}
             />
           ))}
         </List>
       ) : (
-        rewards.isSuccess && <EmptyState variant="surface" icon={Gift} title="No rewards yet" description="Add something worth saving points for." action={<ButtonPrimary onClick={openAdd}>Add reward</ButtonPrimary>} />
+        rewards.isSuccess && <EmptyState variant="surface" icon={Gift} title="No rewards yet" description="Add something worth saving points for." action={<ButtonPrimary onClick={choose(openAdd)}>Add reward</ButtonPrimary>} />
       )}
-      <Sheet
+      <EditSheet
         open={editing !== undefined}
+        key={editing?.id ?? 'new'}
+        destructive={editing && <Button variant="danger" onClick={() => { setRemoving(editing); }}>Remove…</Button>}
         onClose={closeEdit}
         title={editing ? `Edit ${editing.title}` : ''}
         description="Requests already waiting in the inbox keep their cost."
-        footer={
-          <>
-            <Button onClick={closeEdit}>Cancel</Button>
-            <ButtonPrimary type="submit" form="reward-edit" disabled={edit.isPending}>Save</ButtonPrimary>
-          </>
-        }
+        footer={<ButtonPrimary type="submit" form="reward-edit" disabled={edit.isPending}>Save</ButtonPrimary>}
       >
         {editing && (
           <RewardForm key={`${editing.id}:${String(editing.version)}`} reward={editing} onSave={(body) => { save(editing, body); }}>
             <EditError error={edit.error} />
           </RewardForm>
         )}
-      </Sheet>
+      </EditSheet>
       <ConfirmDialog
         open={removing !== null}
         title={removing ? `Remove ${removing.title}?` : ''}
@@ -154,10 +139,10 @@ export function RewardsPage() {
         onCancel={() => { setRemoving(null); archive.reset(); }}
         onConfirm={() => {
           if (!removing) return;
-          archive.mutate({ params: { ...idempotencyKey(), path: { rewardId: removing.id } } }, { onSuccess: () => { setRemoving(null); } });
+          archive.mutate({ params: { ...idempotencyKey(), path: { rewardId: removing.id } } }, { onSuccess: () => { setRemoving(null); closeEdit(); } });
         }}
       />
-    </>
+    </ListDetail>
   );
 }
 
@@ -180,6 +165,7 @@ function RewardForm({ reward, children, onSave }: { reward: Reward; children: Re
   const [minutes, setMinutes] = useState(String(reward.minutes ?? 20));
   const [target, setTarget] = useState<Target>(reward.target ?? 'ipad');
   const [available, setAvailable] = useState(reward.available ? 'shown' : 'hidden');
+  useDraft({ title, cost, kind, minutes, target, available });
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     onSave({ title, cost: Number(cost), kind, ...(kind === 'screen_time' ? { minutes: Number(minutes), target } : {}), available: available === 'shown' });

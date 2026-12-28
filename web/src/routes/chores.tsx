@@ -2,9 +2,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ClipboardCheck, Users } from 'lucide-react';
 import { useState, type ReactNode, type SyntheticEvent } from 'react';
 
-import { Button, ButtonPrimary, ConfirmDialog, DayPicker, EmptyState, Field, Input, List, ListRow, Notice, PageHeader, pointsLabel, ProfileAvatar, Section, SegmentedControl, Sheet, Tag } from '@app/design';
+import { Button, ButtonPrimary, ConfirmDialog, DayPicker, EmptyState, Field, Input, List, ListRow, Notice, PageHeader, pointsLabel, ProfileAvatar, Section, SegmentedControl, Tag, ListDetail } from '@app/design';
 
 import { $api, errorMessage, idempotencyKey, useAttempts } from '../api/client';
+import { EditSheet, useOpenEditor, useDraft } from '../edits';
 import type { components } from '../api/schema.gen';
 import { RouterButtonLink } from '../link';
 import { addDays, dayLabel, todayIn } from './calendar';
@@ -30,6 +31,7 @@ function when(c: Chore): string {
 // Manage: the chores each child has, on days of the week or for one date. A chore done on the wall display waits for
 // an adult's approval before its points land.
 export function ChoresPage() {
+  const choose = useOpenEditor();
   const queryClient = useQueryClient();
   const children = $api.useQuery('get', '/children');
   const chores = $api.useQuery('get', '/chores');
@@ -71,11 +73,11 @@ export function ChoresPage() {
   const owners = [...live, ...(children.data?.items.filter((c) => c.archived && list.some((ch) => ch.childId === c.id)) ?? [])];
 
   return (
-    <>
+    <ListDetail prompt="Choose a chore to edit">
       <PageHeader
         title="Chores"
         description="What each child can do for points, shown on the wall display on their days."
-        actions={live.length > 0 && <ButtonPrimary onClick={openAdd}>Add chore</ButtonPrimary>}
+        actions={live.length > 0 && <ButtonPrimary onClick={choose(openAdd)}>Add chore</ButtonPrimary>}
       />
       {(chores.isError || children.isError) && <Notice tone="error">{errorMessage(chores.error ?? children.error)}</Notice>}
       {children.isSuccess && live.length === 0 ? (
@@ -87,7 +89,7 @@ export function ChoresPage() {
           action={<RouterButtonLink to="/children" variant="primary">Add a child</RouterButtonLink>}
         />
       ) : chores.isSuccess && list.length === 0 ? (
-        <EmptyState variant="surface" icon={ClipboardCheck} title="No chores yet" description="Give each child a chore or two; ticking one off on the wall earns its points once you approve it." action={<ButtonPrimary onClick={openAdd}>Add chore</ButtonPrimary>} />
+        <EmptyState variant="surface" icon={ClipboardCheck} title="No chores yet" description="Give each child a chore or two; ticking one off on the wall earns its points once you approve it." action={<ButtonPrimary onClick={choose(openAdd)}>Add chore</ButtonPrimary>} />
       ) : (
         owners.map((kid) => {
           const mine = list.filter((c) => c.childId === kid.id);
@@ -98,21 +100,10 @@ export function ChoresPage() {
                 {mine.map((c) => (
                   <ListRow
                     key={c.id}
-                    stackOnNarrow
                     leading={<ProfileAvatar name={kid.name} color={kid.color} size="small" aria-hidden="true" />}
                     title={c.title}
-                    meta={`${pointsLabel(c.points)} · ${when(c)}`}
-                    trailing={
-                      <>
-                        {c.dateState === 'missed' && <Tag tone="attention">Missed</Tag>}
-                        <Button variant="quiet" aria-label={`Edit ${c.title}`} onClick={() => { edit.reset(); setEditingId(c.id); }}>
-                          Edit
-                        </Button>
-                        <Button variant="quiet" aria-label={`Remove ${c.title}`} onClick={() => { setRemoving(c); }}>
-                          Remove…
-                        </Button>
-                      </>
-                    }
+                    meta={<>{`${pointsLabel(c.points)} · ${when(c)}`} {c.dateState === 'missed' && <Tag tone="attention">Missed</Tag>}</>}
+                    action={{ label: `Edit ${c.title} (${kid.name})`, current: editing?.id === c.id, onClick: choose(() => { edit.reset(); setEditingId(c.id); }) }}
                   />
                 ))}
               </List>
@@ -120,42 +111,34 @@ export function ChoresPage() {
           );
         })
       )}
-      <Sheet
+      <EditSheet
         open={adding}
         onClose={() => { setAdding(false); }}
         title="Add a chore"
         description="It shows on the child’s list on its days."
-        footer={
-          <>
-            <Button onClick={() => { setAdding(false); }}>Cancel</Button>
-            <ButtonPrimary type="submit" form="chore" disabled={addChore.isPending}>Add chore</ButtonPrimary>
-          </>
-        }
+        footer={<ButtonPrimary type="submit" form="chore" disabled={addChore.isPending}>Add chore</ButtonPrimary>}
       >
         {adding && (
           <ChoreForm kids={live} nameOf={nameOf} onSave={add}>
             {addChore.error && <Notice tone="error">{errorMessage(addChore.error)}</Notice>}
           </ChoreForm>
         )}
-      </Sheet>
-      <Sheet
+      </EditSheet>
+      <EditSheet
         open={editing !== undefined}
+        key={editing?.id ?? 'new'}
+        destructive={editing && <Button variant="danger" onClick={() => { setRemoving(editing); }}>Remove…</Button>}
         onClose={closeEdit}
         title={editing ? `Edit ${editing.title}` : ''}
         description="Changes apply from today. Points already earned stay."
-        footer={
-          <>
-            <Button onClick={closeEdit}>Cancel</Button>
-            <ButtonPrimary type="submit" form="chore" disabled={edit.isPending}>Save</ButtonPrimary>
-          </>
-        }
+        footer={<ButtonPrimary type="submit" form="chore" disabled={edit.isPending}>Save</ButtonPrimary>}
       >
         {editing && (
           <ChoreForm key={`${editing.id}:${String(editing.version)}`} chore={editing} kids={live} nameOf={nameOf} onSave={(body) => { save(editing, body); }}>
             <EditError error={edit.error} />
           </ChoreForm>
         )}
-      </Sheet>
+      </EditSheet>
       <ConfirmDialog
         open={removing !== null}
         title={removing ? `Remove ${removing.title}?` : ''}
@@ -167,10 +150,10 @@ export function ChoresPage() {
         onCancel={() => { setRemoving(null); archive.reset(); }}
         onConfirm={() => {
           if (!removing) return;
-          archive.mutate({ params: { ...idempotencyKey(), path: { choreId: removing.id } } }, { onSuccess: () => { setRemoving(null); } });
+          archive.mutate({ params: { ...idempotencyKey(), path: { choreId: removing.id } } }, { onSuccess: () => { setRemoving(null); closeEdit(); } });
         }}
       />
-    </>
+    </ListDetail>
   );
 }
 
@@ -186,6 +169,7 @@ function ChoreForm({ chore, children, kids, nameOf, onSave }: { chore?: Chore; c
   const [once, setOnce] = useState(chore?.date !== undefined);
   const [days, setDays] = useState<number[]>(chore?.days ?? []);
   const [date, setDate] = useState(chore?.date ?? '');
+  useDraft({ title, childId, points, once, days, date });
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     onSave({ childId, title, points: Number(points), ...(once ? { days: [], date } : { days }) });

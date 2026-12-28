@@ -2,7 +2,7 @@
 import { Button, ManageNav } from '../../src';
 import { manageGroups } from './fixtures-manage';
 
-/** Resize the window: a rail from 1024px, a bar with Menu below. */
+/** Resize the window: in ManageShell, a bar, pinned destinations from 40rem, every link from 64rem. */
 export function OnChores() {
   return (
     <ManageNav

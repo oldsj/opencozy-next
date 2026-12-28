@@ -19,10 +19,13 @@ import {
   Section,
   SegmentedControl,
   Sheet,
+  TwoColumns,
+  ListDetail,
   Tag,
 } from '@app/design';
 
 import { $api, errorCode, errorMessage, idempotencyKey, useAttempts } from '../api/client';
+import { EditSheet, useOpenEditor, useChanged, useDiscard } from '../edits';
 import { RouterButtonLink } from '../link';
 import type { components } from '../api/schema.gen';
 import { asOf } from './display-home';
@@ -111,8 +114,30 @@ export function CalendarPage() {
   }
   const today = zone ? todayIn(zone) : undefined;
 
+  const schedule = days.map((d) => {
+    const list = byDay.get(d);
+    if (!list?.length) return null;
+    return (
+      <Section key={d} title={d === today ? 'Today' : d === (today && addDays(today, 1)) ? 'Tomorrow' : dayLabel(d)}>
+        <List aria-label={dayLabel(d)}>
+          {list.map((e) => (
+            <ListRow
+              key={e.id}
+              stackOnNarrow
+              leading={<ProfileAvatar name={e.calendar.name} color={e.calendar.color} size="small" aria-hidden="true" />}
+              title={<Link to="/calendar/events/$eventId" params={{ eventId: e.id }}>{titleOf(e)}</Link>}
+              meta={[when(e), e.calendar.name, e.location, e.children.length ? `for ${e.children.map(kids.name).join(', ')}` : null].filter(Boolean).join(' · ')}
+              trailing={e.status === 'tentative' ? <Tag>Maybe</Tag> : undefined}
+            />
+          ))}
+        </List>
+      </Section>
+    );
+  }).filter((day) => day !== null);
+  // Keep whole days together, in reading order. The week controls lead the first column.
+  const middle = Math.max(1, Math.floor(schedule.length / 2));
   return (
-    <>
+    <TwoColumns secondary={schedule.slice(middle)}>
       <PageHeader
         title="Calendar"
         description={from ? `${dayLabel(from)} to ${dayLabel(addDays(from, 6))}.` : undefined}
@@ -131,27 +156,8 @@ export function CalendarPage() {
       {events.isSuccess && events.data.events.length === 0 && (
         <EmptyState variant="surface" icon={CalendarDays} title="Nothing this week" description="Events from the calendars you follow show here." />
       )}
-      {days.map((d) => {
-        const list = byDay.get(d);
-        if (!list?.length) return null;
-        return (
-          <Section key={d} title={d === today ? 'Today' : d === (today && addDays(today, 1)) ? 'Tomorrow' : dayLabel(d)}>
-            <List aria-label={dayLabel(d)}>
-              {list.map((e) => (
-                <ListRow
-                  key={e.id}
-                  stackOnNarrow
-                  leading={<ProfileAvatar name={e.calendar.name} color={e.calendar.color} size="small" aria-hidden="true" />}
-                  title={<Link to="/calendar/events/$eventId" params={{ eventId: e.id }}>{titleOf(e)}</Link>}
-                  meta={[when(e), e.calendar.name, e.location, e.children.length ? `for ${e.children.map(kids.name).join(', ')}` : null].filter(Boolean).join(' · ')}
-                  trailing={e.status === 'tentative' ? <Tag>Maybe</Tag> : undefined}
-                />
-              ))}
-            </List>
-          </Section>
-        );
-      })}
-    </>
+      {schedule.slice(0, middle)}
+    </TwoColumns>
   );
 }
 
@@ -171,6 +177,10 @@ export function CalendarEventPage({ eventId }: { eventId: string }) {
   const [asking, setAsking] = useState(false);
   const [scope, setScope] = useState<'series' | 'occurrence'>('series');
 
+  const changed = picked !== null && (picked.length !== event.data?.children.length || picked.some((id) => !event.data?.children.includes(id)));
+  useChanged(changed);
+  const cancel = useDiscard(changed, () => { setPicked(null); });
+
   if (event.error) return <Notice tone="error">{errorMessage(event.error)}</Notice>;
   const e = event.data;
   if (!e) return null;
@@ -186,15 +196,7 @@ export function CalendarEventPage({ eventId }: { eventId: string }) {
     );
   };
 
-  return (
-    <>
-      <PageHeader
-        title={title}
-        description={`${dayLabel(e.start.slice(0, 10))} · ${when(e)} · ${e.calendar.name}${e.recurring ? ' · repeats' : ''}`}
-        actions={<RouterButtonLink to="/calendar" variant="quiet">Back to calendar</RouterButtonLink>}
-      />
-      {e.location ? <p className="m-0">{e.location}</p> : null}
-      {e.description ? <p className="m-0 whitespace-pre-line">{e.description}</p> : null}
+  const assignment = (
       <Section title="For" description="Shown on their cards and the wall display.">
         <List aria-label="Children">
           {kids.live.map((c) => (
@@ -219,7 +221,7 @@ export function CalendarEventPage({ eventId }: { eventId: string }) {
             <Button onClick={() => { setPicked(e.children); assign.reset(); }}>Change who it’s for</Button>
           ) : (
             <>
-              <Button onClick={() => { setPicked(null); }}>Cancel</Button>
+              <Button onClick={cancel}>Cancel</Button>
               <Button variant="primary" disabled={assign.isPending} onClick={() => { if (e.recurring) setAsking(true); else save('series'); }}>
                 Save
               </Button>
@@ -227,6 +229,16 @@ export function CalendarEventPage({ eventId }: { eventId: string }) {
           )}
         </div>
       </Section>
+  );
+  return (
+    <TwoColumns secondary={assignment}>
+      <PageHeader
+        title={title}
+        description={`${dayLabel(e.start.slice(0, 10))} · ${when(e)} · ${e.calendar.name}${e.recurring ? ' · repeats' : ''}`}
+        actions={<RouterButtonLink to="/calendar" variant="quiet">Back to calendar</RouterButtonLink>}
+      />
+      {e.location ? <p className="m-0">{e.location}</p> : null}
+      {e.description ? <p className="m-0 whitespace-pre-line">{e.description}</p> : null}
       <Sheet
         open={asking}
         onClose={() => { setAsking(false); }}
@@ -252,7 +264,7 @@ export function CalendarEventPage({ eventId }: { eventId: string }) {
           {assign.error && <Notice tone="error">{errorMessage(assign.error)}</Notice>}
         </div>
       </Sheet>
-    </>
+    </TwoColumns>
   );
 }
 
@@ -276,6 +288,7 @@ const syncedLabel = (s: CalendarSource) =>
 export function CalendarsPage({ google, connection }: { google?: GoogleOutcome | undefined; connection?: string | undefined } = {}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const select = useOpenEditor();
   const [outcome] = useState(google);
   const [choose, setChoose] = useState<string | null>(google === 'connected' ? (connection ?? null) : null);
   const connectGoogle = useConnectGoogle();
@@ -337,14 +350,14 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
   const saveError = add.error ?? addHouse.error ?? update.error;
 
   return (
-    <>
+    <ListDetail prompt="Choose a calendar to edit">
       <PageHeader
         title="Calendars"
         description="Choose which ones show on the wall display."
         actions={
           <>
-            <Button variant="primary" onClick={() => { open({ name: '', url: '', color: 'sky', showOnDisplay: true }); }}>Add a calendar link</Button>
-            <Button onClick={() => { open({ name: '', url: '', key: '', color: 'teal', showOnDisplay: true }); }}>Add one from home</Button>
+            <Button variant="primary" onClick={select(() => { open({ name: '', url: '', color: 'sky', showOnDisplay: true }); })}>Add a calendar link</Button>
+            <Button onClick={select(() => { open({ name: '', url: '', key: '', color: 'teal', showOnDisplay: true }); })}>Add one from home</Button>
             <RouterButtonLink to="/calendar" variant="quiet">Calendar</RouterButtonLink>
           </>
         }
@@ -361,7 +374,11 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
             {list.map((s) => (
               <ListRow
                 key={s.id}
-                stackOnNarrow
+                action={{
+                  label: `Edit ${s.name}`,
+                  current: form?.id === s.id,
+                  onClick: select(() => { open({ id: s.id, version: s.version, name: s.name, url: '', color: s.color, showOnDisplay: s.showOnDisplay }); }),
+                }}
                 leading={<ProfileAvatar name={s.name} color={s.color} size="small" aria-hidden="true" />}
                 title={s.name}
                 meta={
@@ -378,9 +395,6 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
                         Sign in again
                       </Button>
                     ) : null}
-                    <Button variant="quiet" aria-label={`Edit ${s.name}`} onClick={() => { open({ id: s.id, version: s.version, name: s.name, url: '', color: s.color, showOnDisplay: s.showOnDisplay }); }}>
-                      Edit
-                    </Button>
                   </>
                 }
               />
@@ -393,19 +407,20 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
       <GoogleAccounts choose={choose} onChoose={setChoose} usedColors={list.map((s) => s.color)} />
       {connectGoogle.error && <Notice tone="error">{errorMessage(connectGoogle.error)}</Notice>}
 
-      <Sheet
+      <EditSheet
+        key={form?.id ?? (form?.key === undefined ? 'link' : 'home')}
+        draft={form}
         open={form !== null}
         onClose={close}
         title={form?.id ? `Edit ${form.name}` : form?.key === undefined ? 'Add a calendar link' : 'Add a calendar from home'}
         description={form?.id ? undefined : form?.key === undefined ? 'Paste the private address from the calendar’s sharing settings. Events marked private there show as “Busy”.' : 'For a calendar only your home can read, such as iCloud. Something there sends its titles and times, with a key of its own from Connections.'}
-        footer={
-          <>
-            {form?.id && (
-              <Button variant="danger" onClick={() => { const s = list.find((x) => x.id === form.id); if (s) { close(); setRemoving(s); } }}>
+        destructive={form?.id && (
+              <Button variant="danger" onClick={() => { const s = list.find((x) => x.id === form.id); if (s) setRemoving(s); }}>
                 Remove…
               </Button>
-            )}
-            <Button onClick={close}>Cancel</Button>
+        )}
+        footer={
+          <>
             <Button variant="primary" type="submit" form="calendar-source" disabled={saving}>
               {form?.id ? 'Save' : 'Add calendar'}
             </Button>
@@ -450,7 +465,7 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
             {saveError && <Notice tone="error">{errorMessage(saveError)}</Notice>}
           </form>
         )}
-      </Sheet>
+      </EditSheet>
 
       <ConfirmDialog
         open={removing !== null}
@@ -465,10 +480,10 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
           if (!removing) return;
           remove.mutate(
             { params: { ...idempotencyKey(), path: { calendarId: removing.id }, query: { expectedVersion: removing.version } } },
-            { onSuccess: () => { setRemoving(null); } },
+            { onSuccess: () => { setRemoving(null); close(); } },
           );
         }}
       />
-    </>
+    </ListDetail>
   );
 }

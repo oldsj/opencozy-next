@@ -1,4 +1,4 @@
-import { List, ListRow, Notice, PageHeader, pointsLabel, Section, Tag } from '@app/design';
+import { List, ListRow, Notice, PageHeader, pointsLabel, Section, Tag, TwoColumns } from '@app/design';
 
 import { $api, errorMessage } from '../api/client';
 import type { components } from '../api/schema.gen';
@@ -18,7 +18,7 @@ export function exactTime(seconds: number): string {
 export function SinceSwitchPage() {
   const since = $api.useQuery('get', '/household/since-switch', {}, { retry: false });
   return (
-    <>
+    <TwoColumns secondary={since.data?.children.map((child) => <Child key={child.id} child={child} />)}>
       <PageHeader
         title="Changed since the switch"
         description="If you go back to the app you had before, enter this there by hand."
@@ -29,10 +29,9 @@ export function SinceSwitchPage() {
           <Notice title={`The first day here was ${dayLabel(since.data.firstDay)}.`}>
             Below is what was done in the last seven days, and everything that still waits for a parent. The points of what is marked “Paid” are in the numbers already, so don’t tick it again in the other app. What is marked “Not paid yet” isn’t in them: if it was done, add its points there too.
           </Notice>
-          {since.data.children.map((child) => <Child key={child.id} child={child} />)}
         </div>
       )}
-    </>
+    </TwoColumns>
   );
 }
 

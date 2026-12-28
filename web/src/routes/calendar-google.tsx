@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { Button, ConfirmDialog, List, ListRow, Notice, profileColors, Section, Sheet, Tag } from '@app/design';
+import { Button, ConfirmDialog, List, ListRow, Notice, profileColors, Section, Tag } from '@app/design';
 
 import { $api, errorMessage, idempotencyKey, meQuery, useAttempts } from '../api/client';
+import { EditSheet, useOpenEditor } from '../edits';
 import type { components } from '../api/schema.gen';
 
 type GoogleConnection = components['schemas']['GoogleConnection'];
@@ -43,6 +44,7 @@ const refreshKeys = [['get', '/calendars'], ['get', '/calendar'], ['get', '/cale
  * `choose` opens the picker for one account (after coming back from Google, the new one).
  */
 export function GoogleAccounts({ choose, onChoose, usedColors }: { choose: string | null; onChoose: (id: string | null) => void; usedColors: Color[] }) {
+  const select = useOpenEditor();
   const queryClient = useQueryClient();
   const refresh = () => Promise.all(refreshKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
   const accounts = $api.useQuery('get', '/calendar/google/connections');
@@ -77,7 +79,7 @@ export function GoogleAccounts({ choose, onChoose, usedColors }: { choose: strin
                         Sign in again
                       </Button>
                     ) : a.madeBy.id === me ? (
-                      <Button aria-label={`Choose calendars from ${a.email}`} onClick={() => { onChoose(a.id); }}>
+                      <Button aria-label={`Choose calendars from ${a.email}`} onClick={select(() => { onChoose(a.id); })}>
                         Choose calendars
                       </Button>
                     ) : null}
@@ -98,7 +100,7 @@ export function GoogleAccounts({ choose, onChoose, usedColors }: { choose: strin
         {connect.error && <Notice tone="error">{errorMessage(connect.error)}</Notice>}
       </Section>
 
-      {picking && <GoogleCalendarPicker account={picking} usedColors={usedColors} onClose={() => { onChoose(null); }} />}
+      {picking && <GoogleCalendarPicker key={picking.id} account={picking} usedColors={usedColors} onClose={() => { onChoose(null); }} />}
 
       <ConfirmDialog
         open={leaving !== null}
@@ -137,12 +139,12 @@ function GoogleCalendarPicker({ account, usedColors, onClose }: { account: Googl
   };
 
   return (
-    <Sheet
+    <EditSheet
+      cancelLabel="Done"
       open
       onClose={onClose}
       title="Choose calendars"
       description={`From ${account.email}. Followed calendars show on the wall display; change that from Edit. Events marked private show as “Busy”.`}
-      footer={<Button onClick={onClose}>Done</Button>}
     >
       {choices.error && <Notice tone="error">{errorMessage(choices.error)}</Notice>}
       {follow.error && <Notice tone="error">{errorMessage(follow.error)}</Notice>}
@@ -167,6 +169,6 @@ function GoogleCalendarPicker({ account, usedColors, onClose }: { account: Googl
           ))}
         </List>
       )}
-    </Sheet>
+    </EditSheet>
   );
 }

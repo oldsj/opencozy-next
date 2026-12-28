@@ -1,5 +1,5 @@
 // @dsCard group="Layout"
-import { pointsLabel, Button, ButtonLink, CheckCircle, ConfirmDialog, DayPicker, Countdown, QrCode, qrModulesFromRows, ChoiceGroup, Input, Notice, SegmentedControl, Tag, List, ListRow, ManageNav, ManageShell, PageHeader, ProfileAvatar, Section, Sheet, Textarea } from '../../src';
+import { pointsLabel, Button, ButtonLink, CheckCircle, ConfirmDialog, DayPicker, Countdown, QrCode, qrModulesFromRows, ChoiceGroup, Input, Notice, SegmentedControl, Tag, List, ListDetail, ListRow, ManageNav, ManageShell, PageHeader, ProfileAvatar, Section, Sheet, Textarea } from '../../src';
 import {
   calendarErrorText,
   calendars,
@@ -70,20 +70,10 @@ export function Chores() {
               {mine.map((c) => (
                 <ListRow
                   key={c.id}
-                  stackOnNarrow
                   leading={<ProfileAvatar name={kid.name} color={kid.color} size="small" aria-hidden="true" />}
                   title={c.title}
                   meta={`${pointsLabel(c.points)} · ${daysLabel(c.days)}`}
-                  trailing={
-                    <>
-                      <Button variant="quiet" aria-label={`Edit ${c.title}`}>
-                        Edit
-                      </Button>
-                      <Button variant="quiet" aria-label={`Archive ${c.title}`}>
-                        Archive…
-                      </Button>
-                    </>
-                  }
+                  action={{ label: `Edit ${c.title}`, onClick: noop }}
                 />
               ))}
             </List>
@@ -95,6 +85,22 @@ export function Chores() {
 }
 
 const noop = () => undefined;
+
+/** At regular width the open editor sits beside the list, with Menu for all other pages. */
+export function SplitChores() {
+  return (
+    <ManageShell
+      nav={<ManageNav groups={manageGroups('/manage/chores')} pinned={['/manage/inbox', '/manage/chores']} shortcut="/manage/inbox" />}
+    >
+      <ListDetail prompt="Choose a chore to edit">
+        <Section title="Chores"><List><ListRow title="Feed the cat" meta="4 points" /></List></Section>
+        <Sheet placement="detail" open title="Edit Feed the cat" onClose={noop} footer={<Button variant="primary">Save</Button>}>
+          <Input label="Chore" defaultValue="Feed the cat" />
+        </Sheet>
+      </ListDetail>
+    </ManageShell>
+  );
+}
 
 function InboxRow({ item, saving = false }: { item: InboxItem; saving?: boolean }) {
   const meta = [item.child.name, item.points === undefined ? null : pointsLabel(item.points), kindLabels[item.kind], item.submittedAt]

@@ -2,9 +2,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState, type SyntheticEvent } from 'react';
 import { Plug } from 'lucide-react';
 
-import { Button, CheckCircle, ConfirmDialog, EmptyState, Input, List, ListRow, Notice, PageHeader, ProfileAvatar, Section, SegmentedControl, Sheet } from '@app/design';
+import { Button, CheckCircle, ConfirmDialog, EmptyState, Input, List, ListRow, Notice, PageHeader, ProfileAvatar, Section, SegmentedControl, Sheet, ListDetail } from '@app/design';
 
 import { $api, errorMessage, idempotencyKey, isAnswer, useAttempts, type Child } from '../api/client';
+import { EditSheet, useOpenEditor } from '../edits';
 import type { components, paths } from '../api/schema.gen';
 import { useReauth } from './reauth';
 import { ruleMeta } from './learning';
@@ -62,6 +63,7 @@ function toggle(list: string[], id: string): string[] {
 
 // Manage: service and assistant credentials. Each sees only what it was given; revoking stops it at once.
 export function ConnectionsPage() {
+  const choose = useOpenEditor();
   const queryClient = useQueryClient();
   const credentials = $api.useQuery('get', '/credentials');
   const children = $api.useQuery('get', '/children');
@@ -139,11 +141,11 @@ export function ConnectionsPage() {
 
   const list = credentials.data?.items ?? [];
   return (
-    <>
+    <ListDetail prompt="Add a service to set its permissions">
       <PageHeader
         title="Connections"
         description="Home servers and learning services. Each has its own key and sees only what you allow."
-        actions={<Button variant="primary" onClick={() => { reauth.first(() => { setAdding(true); }); }}>Add a service</Button>}
+        actions={<Button variant="primary" onClick={choose(() => { reauth.first(() => { setAdding(true); }); })}>Add a service</Button>}
       />
       {list.length ? (
         <Section title="Connected" count={list.length}>
@@ -176,14 +178,14 @@ export function ConnectionsPage() {
         credentials.isSuccess && <EmptyState variant="surface" icon={Plug} title="Nothing connected yet" description="Add a home server or a learning service." />
       )}
 
-      <Sheet
+      <EditSheet
+        draft={{ name, scopes, all, childIds, ruleIds }}
         open={adding}
         onClose={close}
         title="Add a connection"
         description="You’ll see its key once, on the next screen."
         footer={
           <>
-            <Button onClick={close}>Cancel</Button>
             <Button variant="primary" type="submit" form="add-connection" disabled={create.isPending}>
               Create key
             </Button>
@@ -250,7 +252,7 @@ export function ConnectionsPage() {
           )}
           {create.error && !reauth.needsSignIn(create.error) && <Notice tone="error">{errorMessage(create.error)}</Notice>}
         </form>
-      </Sheet>
+      </EditSheet>
 
       <Sheet
         open={secret !== null}
@@ -288,6 +290,6 @@ export function ConnectionsPage() {
         }}
       />
       {reauth.dialog}
-    </>
+    </ListDetail>
   );
 }

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ConfirmDialog } from '@app/design';
 
 import { errorCode, meQuery } from '../api/client';
+import { useExit } from '../edits';
 import { signIn } from '../signin';
 
 // The server's limit is 10 minutes; asking a minute early leaves time to fill in the form.
@@ -16,6 +17,7 @@ const needsSignIn = (error: unknown) => errorCode(error) === 'reauthentication_r
 export function useReauth() {
   const signedInAt = useQuery(meQuery).data?.signedInAt;
   const [asking, setAsking] = useState(false);
+  const exit = useExit();
 
   /** Runs `open`, or asks for the sign-in first when it is too old: before a form, not after it. */
   const first = (open: () => void) => {
@@ -35,7 +37,7 @@ export function useReauth() {
       description="This needs a recent sign-in. You’ll come back to this page."
       confirmLabel="Sign in with Google"
       onCancel={() => { setAsking(false); }}
-      onConfirm={() => { signIn(window.location.pathname + window.location.search); }}
+      onConfirm={() => { exit(() => { signIn(window.location.pathname + window.location.search); }); }}
     />
   );
 

@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type SyntheticEvent } from 'react';
 
-import { Button, ButtonPrimary, Input, List, ListRow, Notice, PageHeader, Section, Sheet, Textarea } from '@app/design';
+import { Button, ButtonPrimary, Input, List, ListRow, Notice, PageHeader, Section, Textarea, ListDetail } from '@app/design';
 
 import { $api, errorMessage, idempotencyKey, type Meal, type MealSlot, type RecipeSummary } from '../api/client';
+import { EditSheet, useOpenEditor } from '../edits';
 import { RouterButtonLink } from '../link';
 
 export const slots: readonly MealSlot[] = ['breakfast', 'lunch', 'dinner'];
@@ -31,7 +32,7 @@ interface Editing {
 
 // Manage: the week's meal plan, every day and slot, empty slots ready to fill.
 export function MealsPage() {
-  const queryClient = useQueryClient();
+  const choose = useOpenEditor();
   const [week, setWeek] = useState<string | undefined>(undefined);
   const plan = $api.useQuery('get', '/meals', { params: { query: week ? { week } : {} } });
   const recipes = $api.useQuery('get', '/recipes', {});
@@ -39,15 +40,15 @@ export function MealsPage() {
   const start = plan.data?.weekStart;
 
   return (
-    <>
+    <ListDetail prompt="Choose a meal to edit">
       <PageHeader
         title="Meals this week"
         description={start ? `Week of ${dayLabel(start)}.` : undefined}
         actions={
           start && (
             <>
-              <Button onClick={() => { setWeek(shiftWeek(start, -1)); }}>Previous week</Button>
-              <Button onClick={() => { setWeek(shiftWeek(start, 1)); }}>Next week</Button>
+              <Button onClick={choose(() => { setWeek(shiftWeek(start, -1)); })}>Previous week</Button>
+              <Button onClick={choose(() => { setWeek(shiftWeek(start, 1)); })}>Next week</Button>
               <RouterButtonLink to="/recipes" variant="quiet">Recipes</RouterButtonLink>
             </>
           )
@@ -63,15 +64,10 @@ export function MealsPage() {
               return (
                 <ListRow
                   key={slot}
-                  stackOnNarrow
                   muted={meal === undefined}
                   title={meal?.title ?? 'Nothing planned'}
                   meta={[slotLabels[slot], meal?.note].filter(Boolean).join(' · ')}
-                  trailing={
-                    <Button variant="quiet" aria-label={meal ? `Change ${label}` : `Plan ${label}`} onClick={() => { setEditing({ date: day.date, slot, meal }); }}>
-                      {meal ? 'Change' : 'Plan'}
-                    </Button>
-                  }
+                  action={{ label: meal ? `Change ${label}` : `Plan ${label}`, current: editing?.date === day.date && editing.slot === slot, onClick: choose(() => { setEditing({ date: day.date, slot, meal }); }) }}
                 />
               );
             })}
@@ -83,13 +79,10 @@ export function MealsPage() {
           key={`${editing.date}-${editing.slot}`}
           editing={editing}
           recipes={recipes.data?.recipes ?? []}
-          onDone={() => {
-            setEditing(null);
-            void queryClient.invalidateQueries({ queryKey: ['get', '/meals'] });
-          }}
+          onDone={() => { setEditing(null); }}
         />
       )}
-    </>
+    </ListDetail>
   );
 }
 
@@ -97,8 +90,12 @@ function PlanSheet({ editing, recipes, onDone }: { editing: Editing; recipes: Re
   const { date, slot, meal } = editing;
   const [text, setText] = useState(meal?.title ?? '');
   const [note, setNote] = useState(meal?.note ?? '');
-  const set = $api.useMutation('put', '/meals/{date}/{slot}', { onSuccess: onDone });
-  const clear = $api.useMutation('delete', '/meals/{date}/{slot}', { onSuccess: onDone });
+  const queryClient = useQueryClient();
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['get', '/meals'] });
+  const set = $api.useMutation('put', '/meals/{date}/{slot}', { onSuccess: refresh });
+  const clear = $api.useMutation('delete', '/meals/{date}/{slot}', { onSuccess: refresh });
+  // Given with the change, not above: it doesn't run once another meal's form is open.
+  const done = { onSuccess: onDone };
   const path = { date, slot };
 
   const save = (e: SyntheticEvent) => {
@@ -114,31 +111,29 @@ function PlanSheet({ editing, recipes, onDone }: { editing: Editing; recipes: Re
         ...(trimmedNote ? { note: trimmedNote } : {}),
         expectedVersion: meal?.version ?? 0,
       },
-    });
+    }, done);
   };
   const error = set.error ?? clear.error;
 
   return (
-    <Sheet
+    <EditSheet
       open
       onClose={onDone}
       title={`Plan ${dayLabel(date, { weekday: 'long' })}’s ${slotLabels[slot].toLowerCase()}`}
+      draft={{ text, note }}
+      destructive={meal && (
+        <Button
+          variant="danger"
+          disabled={clear.isPending}
+          onClick={() => { clear.mutate({ params: { ...idempotencyKey(), path, query: { expectedVersion: meal.version } } }, done); }}
+        >
+          Clear
+        </Button>
+      )}
       footer={
-        <>
-          {meal && (
-            <Button
-              variant="danger"
-              disabled={clear.isPending}
-              onClick={() => { clear.mutate({ params: { ...idempotencyKey(), path, query: { expectedVersion: meal.version } } }); }}
-            >
-              Clear
-            </Button>
-          )}
-          <Button onClick={onDone}>Cancel</Button>
-          <ButtonPrimary type="submit" form="plan-meal" disabled={set.isPending || text.trim() === ''}>
-            Save
-          </ButtonPrimary>
-        </>
+        <ButtonPrimary type="submit" form="plan-meal" disabled={set.isPending || text.trim() === ''}>
+          Save
+        </ButtonPrimary>
       }
     >
       <form id="plan-meal" onSubmit={save} className="grid gap-4">
@@ -165,7 +160,7 @@ function PlanSheet({ editing, recipes, onDone }: { editing: Editing; recipes: Re
         />
         {error && <Notice tone="error">{errorMessage(error)}</Notice>}
       </form>
-    </Sheet>
+    </EditSheet>
   );
 }
 

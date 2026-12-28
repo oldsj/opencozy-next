@@ -27,6 +27,20 @@ The app uses it like this (`web/src/index.css`, then any route):
 import { Button, PageHeader, Section } from '@app/design';
 ```
 
+## Parent pages
+
+`ManageShell` uses its own width. Below 40rem it shows the top bar. From 40rem it shows
+`ManageNav`’s pinned links and Menu. From 64rem it shows all groups. Inside it use
+
+- `ListDetail` with a short `prompt` and `ListRow action` for one named target per editable row.
+- `TwoColumns secondary={…}` for two groups. The children come first on a phone.
+- Direct children for a single subject.
+
+Both patterns give `Sheet placement="detail"` a stable home. It docks at 40rem and stays a
+native modal below that. Keep the same form key through a resize. In the app use `EditSheet`
+with `draft` or `useDraft` for the controlled values and `useOpenEditor` for rows and Add.
+The shell asks before a switch, dismissal or navigation would lose changes.
+
 For client-side navigation, wrap the link components for the router once:
 
 ```tsx

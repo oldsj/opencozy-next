@@ -2,9 +2,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowUp, ListChecks, Users, X } from 'lucide-react';
 import { useState, type ReactNode, type SyntheticEvent } from 'react';
 
-import { Button, ButtonPrimary, ConfirmDialog, DayPicker, EmptyState, Input, List, ListRow, Notice, PageHeader, pointsLabel, ProfileAvatar, Section, Sheet } from '@app/design';
+import { Button, ButtonPrimary, ConfirmDialog, DayPicker, EmptyState, Input, List, ListRow, Notice, PageHeader, pointsLabel, ProfileAvatar, Section, ListDetail } from '@app/design';
 
 import { $api, errorMessage, useAttempts, type Child } from '../api/client';
+import { EditSheet, useOpenEditor, useDraft } from '../edits';
 import type { components } from '../api/schema.gen';
 import { RouterButtonLink } from '../link';
 import { schedule, WhoseControl } from './chores';
@@ -17,6 +18,7 @@ const MAX_STEPS = 20;
 
 // Manage: each child's routines: steps ticked one by one, approved and paid as one.
 export function RoutinesPage() {
+  const choose = useOpenEditor();
   const queryClient = useQueryClient();
   const children = $api.useQuery('get', '/children');
   const routines = $api.useQuery('get', '/routines');
@@ -45,10 +47,10 @@ export function RoutinesPage() {
     if (editing) edit.mutate({ params: { ...params, path: { routineId: editing.id } }, body: { ...body, expectedVersion: editing.version } }, done);
     else create.mutate({ params, body: { ...body, steps: body.steps.map((s) => s.title) } }, done);
   };
-  const add = <ButtonPrimary onClick={() => { show('new'); }}>Add routine</ButtonPrimary>;
+  const add = <ButtonPrimary onClick={choose(() => { show('new'); })}>Add routine</ButtonPrimary>;
 
   return (
-    <>
+    <ListDetail prompt="Choose a routine to edit">
       <PageHeader title="Routines" description="Steps a child ticks one by one, such as getting ready for school. You approve the whole routine once." actions={live.length > 0 && add} />
       {(routines.isError || children.isError) && <Notice tone="error">{errorMessage(routines.error ?? children.error)}</Notice>}
       {children.isSuccess && live.length === 0 ? (
@@ -71,7 +73,6 @@ export function RoutinesPage() {
                 {mine.map((r) => (
                   <ListRow
                     key={r.id}
-                    stackOnNarrow
                     leading={<ProfileAvatar name={kid.name} color={kid.color} size="small" aria-hidden="true" />}
                     title={r.title}
                     meta={
@@ -81,16 +82,7 @@ export function RoutinesPage() {
                         {r.steps.map((s) => s.title).join(', ')}
                       </>
                     }
-                    trailing={
-                      <>
-                        <Button variant="quiet" aria-label={`Edit ${r.title} (${kid.name})`} onClick={() => { show({ id: r.id }); }}>
-                          Edit
-                        </Button>
-                        <Button variant="quiet" aria-label={`Remove ${r.title} (${kid.name})`} onClick={() => { setRemoving(r); }}>
-                          Remove…
-                        </Button>
-                      </>
-                    }
+                    action={{ label: `Edit ${r.title} (${kid.name})`, current: editing?.id === r.id, onClick: choose(() => { show({ id: r.id }); }) }}
                   />
                 ))}
               </List>
@@ -98,24 +90,21 @@ export function RoutinesPage() {
           );
         })
       )}
-      <Sheet
+      <EditSheet
         open={open === 'new' || editing !== undefined}
+        key={editing?.id ?? 'new'}
+        destructive={editing && <Button variant="danger" onClick={() => { setRemoving(editing); }}>Remove…</Button>}
         onClose={close}
         title={editing ? `Edit ${editing.title}` : 'Add a routine'}
         description={editing ? 'Changes apply from today. Points already earned stay.' : 'It shows on the child’s list on the days you choose.'}
-        footer={
-          <>
-            <Button onClick={close}>Cancel</Button>
-            <ButtonPrimary type="submit" form="routine" disabled={create.isPending || edit.isPending}>{editing ? 'Save' : 'Add routine'}</ButtonPrimary>
-          </>
-        }
+        footer={<ButtonPrimary type="submit" form="routine" disabled={create.isPending || edit.isPending}>{editing ? 'Save' : 'Add routine'}</ButtonPrimary>}
       >
         {(editing ?? open === 'new') && (
           <RoutineForm key={editing ? `${editing.id}:${String(editing.version)}` : 'new'} routine={editing} kids={live} onSave={save}>
             <EditError error={edit.error ?? create.error} />
           </RoutineForm>
         )}
-      </Sheet>
+      </EditSheet>
       <ConfirmDialog
         open={removing !== null}
         title={removing ? `Remove ${removing.title}?` : ''}
@@ -130,11 +119,11 @@ export function RoutinesPage() {
           const attempt = `remove:${removing.id}`;
           archive.mutate(
             { params: { ...attempts.params(attempt), path: { routineId: removing.id } } },
-            { onSettled: attempts.settleIfAnswered(attempt), onSuccess: () => { setRemoving(null); } },
+            { onSettled: attempts.settleIfAnswered(attempt), onSuccess: () => { setRemoving(null); close(); } },
           );
         }}
       />
-    </>
+    </ListDetail>
   );
 }
 
@@ -148,6 +137,7 @@ function RoutineForm({ routine, kids, children, onSave }: { routine: Routine | u
   const [points, setPoints] = useState(String(routine?.points ?? 3));
   const [days, setDays] = useState<number[]>(routine?.days ?? []);
   const [steps, setSteps] = useState<StepDraft[]>(() => (routine?.steps ?? [{ title: '' }, { title: '' }]).map((s, key) => ({ ...s, key })));
+  useDraft({ childId, title, points, days, steps });
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     const kept = steps.map(({ id, title: t }) => ({ ...(id ? { id } : {}), title: t.trim() })).filter((s) => s.title);
