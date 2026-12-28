@@ -102,10 +102,9 @@ final class LiveTests: XCTestCase {
             app.secureTextFields["Confirm PIN"].tap(); app.typeText(pin)
             app.buttons["Save PIN"].tap()
         } else { // kept in the Keychain from an earlier run
-            app.secureTextFields["Parent PIN"].tap(); app.typeText(pin)
-            app.buttons["Unlock"].tap()
+            unlockIfAsked()
         }
-        XCTAssertTrue(app.buttons["Choose apps to lock…"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Open for 30 minutes"].waitForExistence(timeout: 10)) // its first row
     }
 
     /// The system's own picker. A tap on a row opens it, one on its circle chooses it.
@@ -154,8 +153,18 @@ final class LiveTests: XCTestCase {
         print("LIVE \(what): \(says.label)")
     }
 
+    /// Parent setup asks for the PIN again after five minutes, and the run takes longer.
+    private func unlockIfAsked() {
+        let field = app.secureTextFields["Parent PIN"]
+        guard field.exists else { return }
+        field.tap(); app.typeText(pin)
+        app.buttons["Unlock"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 10))
+    }
+
     /// Scrolls to a row of the form.
     private func find(_ element: XCUIElement, up: Bool = false) throws -> XCUIElement {
+        unlockIfAsked()
         for _ in 0..<6 where !element.isHittable { up ? app.swipeDown() : app.swipeUp() }
         for _ in 0..<6 where !element.isHittable { up ? app.swipeUp() : app.swipeDown() }
         XCTAssertTrue(element.exists, "\(element)")

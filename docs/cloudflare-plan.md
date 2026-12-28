@@ -81,7 +81,7 @@ rewrite, and the rewrite with [#98](https://github.com/oldsj/opencozy-next/pull/
 | **Celebration** | An offline tick says "Saved, will send". Points, sound and celebration wait for the server. *The sound and the celebration are not built yet* |
 | **Spending, starting time, approving** | Not possible offline. The button says why |
 | **iPad, time running** | Runs to the end the server already confirmed. If a parent ends it early and wants the unused time banked again, it is banked once the iPad confirms that it locked. Otherwise the child could use it twice |
-| **iPad, locked** | Stays locked |
+| **iPad, locked** | Stays locked, unless a parent beside it opens it for 30 minutes behind the PIN |
 | **TVs and games** | The house follows its own setting, and a parent at home can override it |
 | **Phones away from home** | Keep working when only the home's internet is down |
 

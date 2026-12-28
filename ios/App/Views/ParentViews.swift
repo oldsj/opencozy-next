@@ -5,7 +5,8 @@ import SwiftUI
 /// `RootView`), not in the sheet's own `@State`, so a sheet that gets rebuilt or
 /// re-presented doesn't throw away the unlock. It locks when the parent taps Done,
 /// when the app goes to the background (the camera or permission prompts only make
-/// it inactive), and on reopening more than `reopenGrace` after unlocking.
+/// it inactive), and by itself `reopenGrace` after unlocking, also while it is shown:
+/// next to another app the scene never reaches the background.
 @MainActor
 @Observable
 final class ParentGate {
@@ -13,6 +14,9 @@ final class ParentGate {
 
     var isPresented = false
     private(set) var unlockedAt: Date?
+    /// Apple's app picker, the scanner or the code entry is open, or a pairing is on its way. The
+    /// page waits for that and locks right after it.
+    @ObservationIgnored var isChoosing = false
     @ObservationIgnored private let now: () -> Date
 
     init(now: @escaping () -> Date = Date.init) { self.now = now }
@@ -20,8 +24,15 @@ final class ParentGate {
     var isUnlocked: Bool { unlockedAt != nil }
 
     func open() {
-        if let unlockedAt, now().timeIntervalSince(unlockedAt) > Self.reopenGrace { lock() }
+        isChoosing = false // whatever was open went with the sheet
+        lockIfDue()
         isPresented = true
+    }
+
+    /// Also when the clock was set back meanwhile.
+    func lockIfDue() {
+        guard let unlockedAt, !isChoosing else { return }
+        if !(0...Self.reopenGrace).contains(now().timeIntervalSince(unlockedAt)) { lock() }
     }
 
     func unlock() { unlockedAt = now() }
@@ -32,7 +43,10 @@ final class ParentGate {
         isPresented = false
     }
 
-    func lock() { unlockedAt = nil }
+    func lock() {
+        unlockedAt = nil
+        isChoosing = false
+    }
 
     func scenePhaseChanged(_ phase: ScenePhase) {
         if phase == .background { lock() }
@@ -66,6 +80,12 @@ struct ParentGateView: View {
         }
         // Only Done closes it (and locks); no swipe or tap-outside dismissal.
         .interactiveDismissDisabled()
+        .task(id: gate.isUnlocked) {
+            while gate.isUnlocked, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                gate.lockIfDue()
+            }
+        }
     }
 }
 
@@ -171,6 +191,7 @@ private struct ServerSection: View {
 
 struct ParentSetupView: View {
     @Environment(AppModel.self) private var model
+    @Environment(ParentGate.self) private var gate
     @State private var selection = FamilyActivitySelection(includeEntireCategory: true)
     @State private var showingPicker = false
     @State private var allowed = FamilyActivitySelection()
@@ -180,9 +201,11 @@ struct ParentSetupView: View {
     @State private var selfTestResult: String?
     @State private var selfTesting = false
     @State private var pairing = PairingFlow()
+    @State private var openError: String?
 
     var body: some View {
         Form {
+            openSection
             PairingSection(flow: pairing)
             if let other = model.otherConfig { ServerSection(other: other) }
             selectionSection
@@ -191,6 +214,9 @@ struct ParentSetupView: View {
         }
         .navigationTitle("Parent setup")
         .pairingPresentation(pairing, model: model)
+        .onChange(of: showingPicker || showingAllowedPicker || pairing.sheet != nil || pairing.working, initial: true) { _, choosing in
+            gate.isChoosing = choosing
+        }
         .onAppear {
             selection = model.lock.selection ?? FamilyActivitySelection(includeEntireCategory: true)
             allowed = model.lock.alwaysAllowedSelection
@@ -203,6 +229,59 @@ struct ParentSetupView: View {
         .onChange(of: showingAllowedPicker) { _, showing in
             if !showing { Task { selectionError = await model.saveAlwaysAllowed(allowed) } }
         }
+    }
+
+    /// For a parent beside the device, also without internet. Only here, behind the PIN.
+    private var openSection: some View {
+        Section {
+            if let until = model.openedByParentUntil {
+                // In the button's place, so that a second tap doesn't lock again.
+                Label("Open until \(time(until))", systemImage: "lock.open")
+                Button("Lock now") {
+                    model.closeForParent()
+                    openError = nil
+                    announceLock()
+                }
+            } else {
+                Button("Open for 30 minutes") {
+                    let problem = model.openForParent()
+                    openError = problem
+                    announceLock(problem)
+                }
+                .disabled(model.openingNeeds != nil)
+            }
+        } header: {
+            Text("Open the locked apps")
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                if let openError { Text(openError).foregroundStyle(.red) }
+                if let needs = model.openingNeeds {
+                    Text(needs)
+                } else if model.openedByParentUntil != nil {
+                    Text("The apps lock again by themselves, also without internet. Giving or ending time in OpenCozy doesn't change these 30 minutes.")
+                    if let own = model.childsTimeUntil {
+                        Text("Lock now ends only these 30 minutes. The child's own time runs until \(time(own)).")
+                    }
+                } else {
+                    if let own = model.childsTimeUntil {
+                        Text(model.lockOutcome == .shielded
+                            ? "The child has time until \(time(own)), but this device couldn't set when to lock again. It stays locked and tries again by itself."
+                            : "The child's own time is running, so the apps are open until \(time(own)).")
+                    }
+                    Text("Works without internet. The apps lock again by themselves. It takes nothing from the child's time, and the history in OpenCozy doesn't show it.")
+                }
+            }
+        }
+    }
+
+    private func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+
+    /// The row that was tapped is gone, so VoiceOver has to say what happened.
+    private func announceLock(_ problem: String? = nil) {
+        let says = problem ?? (model.lockOutcome == .shielded ? "Locked" : nil)
+            ?? model.openedByParentUntil.map { "Open until \(time($0))" }
+            ?? model.childsTimeUntil.map { "The child's own time runs until \(time($0))" } ?? "Locked"
+        AccessibilityNotification.Announcement(says).post()
     }
 
     private var selectionSection: some View {

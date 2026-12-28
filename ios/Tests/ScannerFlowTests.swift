@@ -56,6 +56,26 @@ struct ParentGateTests {
         gate.open()
         #expect(!gate.isUnlocked)
     }
+
+    /// Next to another app the scene stays in front, so nothing else locks it.
+    @Test(arguments: [301, -3600] as [TimeInterval])
+    func itLocksItselfWhileItIsShown(later: TimeInterval) {
+        let clock = Clock()
+        let gate = ParentGate(now: { clock.now })
+        gate.open()
+        gate.unlock()
+        clock.now += 60
+        gate.lockIfDue()
+        #expect(gate.isUnlocked)
+        clock.now += later
+        // Not in the middle of Apple's picker or the scanner, but right after it.
+        gate.isChoosing = true
+        gate.lockIfDue()
+        #expect(gate.isUnlocked)
+        gate.isChoosing = false
+        gate.lockIfDue()
+        #expect(!gate.isUnlocked && gate.isPresented, "the PIN is asked again")
+    }
 }
 
 @MainActor
