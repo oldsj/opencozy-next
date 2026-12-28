@@ -4,6 +4,7 @@
 use super::{
     Household,
     credentials::Caller,
+    ending::{self, Thing},
     inbox,
     jobs::Kind,
     live::Topic,
@@ -86,6 +87,8 @@ pub enum What {
     ParentAdded(Uuid),
     /// Google doesn't let us read the calendars of this account any more.
     GoogleRefused(Uuid),
+    /// This ends soon: of the phone or the child's device with this credential.
+    Ends(Thing, Uuid),
 }
 
 impl What {
@@ -94,7 +97,11 @@ impl What {
     const fn is_alarm(self) -> bool {
         matches!(
             self,
-            Self::HouseSilent | Self::WallMoved(_) | Self::BackupFailed | Self::ParentAdded(_)
+            Self::HouseSilent
+                | Self::WallMoved(_)
+                | Self::BackupFailed
+                | Self::ParentAdded(_)
+                | Self::Ends(Thing::ChildsApp, _)
         )
     }
 
@@ -139,18 +146,35 @@ struct Message {
 
 /// Tells every parent's phone. An alarm waits for the parents who have none.
 pub fn parents(change: &Change, what: What) -> Result<(), Fault> {
+    parents_at(change, what, change.now.at)
+}
+
+/// The same, as news of that time.
+pub fn parents_at(change: &Change, what: What, at: Moment) -> Result<(), Fault> {
     let phones: Vec<Uuid> = change.rows(
         "SELECT json_quote(credential) AS json FROM push_address
          JOIN credential ON credential.id = push_address.credential WHERE kind = 'phone'",
         json!({}),
     )?;
     for phone in phones {
-        send_later(change, phone, Some(what), change.now.at)?;
+        send_later(change, phone, Some(what), at)?;
     }
     if what.is_alarm() {
         hold(change, what)?;
     }
     Ok(())
+}
+
+/// Tells only this phone, as news of that time. Says whether it gets notifications.
+pub fn phone(change: &Change, phone: Uuid, what: What, at: Moment) -> Result<bool, Fault> {
+    let there: Option<bool> = change.one(
+        "SELECT 'true' AS json FROM push_address WHERE credential = ?1->>'phone'",
+        json!({"phone": phone}),
+    )?;
+    if there.is_some() {
+        send_later(change, phone, Some(what), at)?;
+    }
+    Ok(there.is_some())
 }
 
 /// Keeps an alarm for every parent without a phone that gets notifications, until `register`.
@@ -182,17 +206,21 @@ fn send_later(change: &Change, to: Uuid, what: Option<What>, at: Moment) -> Resu
 
 /// What a notification says, if a person sees it; what it replaces; and what the app knows it by, which it
 /// reads under `opencozy`.
-type Words = (Option<[&'static str; 2]>, String, Value);
+type Words = (Option<[String; 2]>, String, Value);
 
-fn words(what: Option<What>) -> Words {
-    let notice = |title, text, replaces| {
+/// `when` is for what ends: `Ending::when`.
+fn words(what: Option<What>, when: &str) -> Words {
+    let notice = |title: &str, text: &str, replaces| {
         let app = json!({"type": "notice"});
-        (Some([title, text]), replaces, app)
+        (Some([title.into(), text.into()]), replaces, app)
     };
     match what {
         None => (None, "sync".into(), json!({"type": "sync"})),
         Some(What::Asked(item)) => (
-            Some(["Something needs your OK", "Open OpenCozy to see it."]),
+            Some([
+                "Something needs your OK".into(),
+                "Open OpenCozy to see it.".into(),
+            ]),
             item.to_string(),
             json!({"type": "approval.pending", "itemId": item}),
         ),
@@ -236,6 +264,23 @@ fn words(what: Option<What>) -> Words {
             "Until then its calendars don’t update. Open Calendars in OpenCozy.",
             format!("google/{account}"),
         ),
+        Some(What::Ends(Thing::SignIn, phone)) => notice(
+            "This phone’s sign-in ends soon",
+            &format!(
+                "It ends {when}, and with it these notifications. Open OpenCozy, tap the bell and sign in again."
+            ),
+            format!("sign-in/{phone}"),
+        ),
+        Some(What::Ends(Thing::PhonesApp, phone)) => notice(
+            "OpenCozy on this phone ends soon",
+            &format!("The app stops opening {when}. Install it again before then."),
+            format!("app/{phone}"),
+        ),
+        Some(What::Ends(Thing::ChildsApp, device)) => notice(
+            "OpenCozy on a child’s iPad ends soon",
+            &format!("The app stops opening {when}. Install it again before then."),
+            format!("app/{device}"),
+        ),
     }
 }
 
@@ -267,6 +312,7 @@ pub async fn send(household: &Household, key: &str) -> Result<(), Fault> {
             )?;
             match message.what {
                 Some(what) if what.is_alarm() => hold(change, what),
+                Some(What::Ends(thing, id)) => ending::unheard(change, thing, id),
                 _ => Ok(()),
             }
         }),
@@ -296,7 +342,7 @@ impl Message {
     fn ready(&self, household: &Household) -> Result<Option<(Address, Notification)>, Fault> {
         let now = household.now()?;
         let look = Look::new(&household.store, &now);
-        let until = self.at + if self.what.is_some() { NEWS_S } else { WAKE_S };
+        let mut until = self.at + if self.what.is_some() { NEWS_S } else { WAKE_S };
         if now.at.0 >= until {
             return Ok(None);
         }
@@ -309,16 +355,32 @@ impl Message {
              WHERE credential.id = ?1->>'to' AND (credential.until IS NULL OR credential.until > ?1->>'now')",
             json!({"to": self.to, "now": now.at.0}),
         )?;
-        let (words, replaces, mut app) = words(self.what);
         let Some(address) = address else {
             return Ok(None);
         };
+        let ends = match self.what {
+            Some(What::Ends(thing, id)) => match ending::of(&look, thing, id)? {
+                None => return Ok(None),
+                ends => ends,
+            },
+            _ => None,
+        };
+        let when = ends.as_ref().map_or("", |ends| ends.when(now.at));
+        let (words, replaces, mut app) = words(self.what, when);
         if let Some(what) = self.what.filter(|_| words.is_some()) {
             if !what.still_true(&look)? {
                 return Ok(None);
             }
-            if let Some(end) = address.muted {
-                if what.is_alarm() {
+            let mut muted = address.muted;
+            if let Some(ends) = &ends {
+                until = until.min(ends.at);
+                // A mute that lasts longer than the thing itself doesn't keep this back on the last day.
+                muted = muted
+                    .map(|end| if end < ends.at { end } else { ends.last_day() })
+                    .filter(|end| *end > now.at.0);
+            }
+            if let Some(end) = muted {
+                if what.is_alarm() || ends.is_some() {
                     household.change(&now, |change| {
                         send_later(change, self.to, self.what, Moment(end))
                     })?;
@@ -326,6 +388,7 @@ impl Message {
                 return Ok(None);
             }
         }
+        let shown = words.is_some();
         let mut aps = match words {
             Some([title, body]) => {
                 json!({"alert": {"title": title, "body": body}, "sound": "default"})
@@ -335,7 +398,7 @@ impl Message {
         if let Some(What::Asked(item) | What::Answered(item)) = self.what {
             let waiting = inbox::asked(&look)?;
             // It may have been tried before, and answered since. Then it must not come back.
-            if words.is_some() {
+            if shown {
                 if !waiting.contains(&item) {
                     return Ok(None);
                 }
@@ -346,7 +409,7 @@ impl Message {
             must(app.as_object_mut())?.insert("pendingCount".into(), waiting.len().into());
         }
         let notification = Notification {
-            shown: words.is_some(),
+            shown,
             replaces,
             until,
             payload: json!({"aps": aps, "opencozy": app}),
@@ -386,10 +449,13 @@ pub fn register(
 ) -> Result<Answer, Fault> {
     let token = body.token.to_ascii_lowercase();
     let hash = hash(format!("push:{token}"));
-    change.run(
-        "DELETE FROM push_address WHERE hash = ?1->>'hash'",
+    let before: Vec<Uuid> = change.returning(
+        "DELETE FROM push_address WHERE hash = ?1->>'hash' RETURNING json_quote(credential) AS json",
         json!({"hash": hash}),
     )?;
+    for other in before.into_iter().filter(|before| *before != caller.id) {
+        ending::forget(change, other)?;
+    }
     let seal = change.seal("push")?;
     change.run(
         "INSERT INTO push_address (credential, token, hash, environment, registered)
@@ -401,6 +467,7 @@ pub fn register(
             "environment": body.environment, "now": change.now.at.0,
         }),
     )?;
+    ending::heard(change, caller, body.app_ends_at)?;
     // What this parent couldn't hear before. Whether it is still true is asked when it goes out.
     let held: Vec<What> = change.returning(
         "DELETE FROM push_held WHERE adult = ?1->>'adult' RETURNING what AS json",

@@ -69,6 +69,13 @@ targets:
           - webcredentials:$(OPENCOZY_WEB_HOST)?mode=developer
         com.apple.security.application-groups:
           - $(OPENCOZY_APP_GROUP)
+    # When the build was made, for `AppEnd`: a TestFlight build says nowhere when it ends.
+    postBuildScripts:
+      - name: Build date
+        script: date -u +%Y-%m-%dT%H:%M:%SZ > "$SCRIPT_OUTPUT_FILE_0"
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BuildDate.txt
+        basedOnDependencyAnalysis: false
     dependencies:
       - target: OpenCozyMonitor
       - target: OpenCozyShieldConfiguration

@@ -365,6 +365,7 @@ struct ParentHomeView: View {
 struct ParentNotificationsView: View {
     @Environment(ParentModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.webAuthenticationSession) private var sheet
     /// Old server only: asks for this phone's session with the web view's sign-in.
     var turnOn: () async -> ParentModel.WebHandoff
     @State private var working = false
@@ -403,6 +404,21 @@ struct ParentNotificationsView: View {
                 Text("Removes this phone's notification session. It doesn't sign you out of the web app, and signing in there again won't turn notifications back on. Turn them on here instead.")
             }
         case .new:
+            Section {
+                Button {
+                    guard let origin = model.origin else { return }
+                    working = true
+                    Task {
+                        if await model.signIn(at: origin, sheet: sheet.signIn) { AppDelegate.registerForPush() }
+                        working = false
+                    }
+                } label: {
+                    HStack { Text("Sign in again"); if working { Spacer(); ProgressView() } }
+                }
+                .disabled(working)
+            } footer: {
+                Text("Starts a new session on this phone, before this one expires.")
+            }
             Section {
                 Button("Sign out", role: .destructive) {
                     dismiss()

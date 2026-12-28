@@ -21,6 +21,7 @@ const NOT_MOVED = {
   credential: "everybody signs in and pairs again",
   device: "paired again",
   door_change: "what the Directory hasn't heard yet",
+  ending: "an app says it again when it registers",
   google_account: "a parent connects it again",
   google_calendar: "comes with its account",
   google_leave: "a permission that Google hears is over",

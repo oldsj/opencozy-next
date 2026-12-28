@@ -881,6 +881,14 @@ pub enum DecisionState {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct Device {
+    /// When the app on it stops opening, if that is less than 30 days away or over
+    #[serde(
+        rename = "appEndsAt",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub app_ends_at: Option<Timestamp>,
     #[serde(deserialize_with = "or_null")]
     pub child: Option<DeviceChild>,
     pub id: Uuid,
@@ -2733,6 +2741,14 @@ pub enum PushRegisteredEnvironment {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct PushRegistration {
+    /// When this install of the app stops opening, if the app knows: its provisioning profile ends, or its TestFlight build does. Left out, or a time that can't be right, means that nobody is warned.
+    #[serde(
+        rename = "appEndsAt",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub app_ends_at: Option<Timestamp>,
     /// The APNs environment the app was built for
     pub environment: PushRegistrationEnvironment,
     /// The APNs device token in hex

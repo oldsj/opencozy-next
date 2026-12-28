@@ -6884,6 +6884,10 @@ components:
         lastSeenAt:
           type: string
           format: date-time
+        appEndsAt:
+          description: When the app on it stops opening, if that is less than 30 days away or over
+          type: string
+          format: date-time
     LockMessage:
       type: string
       minLength: 1
@@ -7021,6 +7025,11 @@ components:
           enum:
             - development
             - production
+        appEndsAt:
+          description: |
+            When this install of the app stops opening, if the app knows: its provisioning profile ends, or its TestFlight build does. Left out, or a time that can't be right, means that nobody is warned.
+          type: string
+          format: date-time
     PushRegistered:
       type: object
       required:

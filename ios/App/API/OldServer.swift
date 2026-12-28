@@ -39,7 +39,7 @@ struct OldOpenCozyAPI: OpenCozyAPI {
     }
 
     func registerPushToken(_ request: PushTokenRequest) async throws {
-        _ = try await http.put("v1/device/push-token", body: request, as: PushTokenResponse.self)
+        _ = try await http.put("v1/device/push-token", body: request.forOldServer, as: PushTokenResponse.self)
     }
 }
 
@@ -166,7 +166,7 @@ struct OldParentAPI: ParentAPI {
     }
 
     func registerPushToken(_ request: PushTokenRequest) async throws {
-        _ = try await http.put("v1/parent/push-token", body: request, as: PushTokenResponse.self)
+        _ = try await http.put("v1/parent/push-token", body: request.forOldServer, as: PushTokenResponse.self)
     }
 
     func unregisterPushToken() async throws { try await http.delete("v1/parent/push-token") }

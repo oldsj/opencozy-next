@@ -2670,6 +2670,11 @@ export interface components {
             pairedAt: string;
             /** Format: date-time */
             lastSeenAt?: string;
+            /**
+             * Format: date-time
+             * @description When the app on it stops opening, if that is less than 30 days away or over
+             */
+            appEndsAt?: string;
         };
         /** @description Shown on a locked device's shield */
         LockMessage: string;
@@ -2726,6 +2731,11 @@ export interface components {
              * @enum {string}
              */
             environment: "development" | "production";
+            /**
+             * Format: date-time
+             * @description When this install of the app stops opening, if the app knows: its provisioning profile ends, or its TestFlight build does. Left out, or a time that can't be right, means that nobody is warned.
+             */
+            appEndsAt?: string;
         };
         PushRegistered: {
             /** @enum {string} */

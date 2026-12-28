@@ -429,6 +429,12 @@ schemas:
         description: The APNs environment the app was built for
         type: string
         enum: [development, production]
+      appEndsAt:
+        description: >
+          When this install of the app stops opening, if the app knows: its provisioning profile ends, or its
+          TestFlight build does. Left out, or a time that can't be right, means that nobody is warned.
+        type: string
+        format: date-time
   PushRegistered:
     type: object
     required: [environment, registeredAt]
