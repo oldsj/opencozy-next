@@ -88,7 +88,7 @@ export function LearningPage() {
       const id = editing.id;
       void rules.refetch().then((r) => {
         const fresh = r.data?.rules.find((x) => x.id === id);
-        if (fresh) setEditing(formOf(fresh));
+        if (fresh) setEditing((now) => (now?.id === id ? formOf(fresh) : now));
       });
     }
   };
@@ -192,7 +192,7 @@ export function LearningPage() {
         open={editing !== null}
         draft={editing}
         destructive={editing?.id && !archivedMeanwhile && (
-          <Button variant="danger" onClick={() => { setArchiving(live.find((r) => r.id === editing.id) ?? null); }}>Archive…</Button>
+          <Button variant="danger" onClick={() => { updateRule.reset(); setArchiving(live.find((r) => r.id === editing.id) ?? null); }}>Archive…</Button>
         )}
         onClose={() => { setEditing(null); }}
         title={editing?.id ? 'Edit rule' : 'Add a rule'}

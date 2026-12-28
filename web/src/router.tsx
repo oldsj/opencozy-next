@@ -9,6 +9,7 @@ import {
   useMatches,
   useRouter,
   type RouterHistory,
+  useParams,
 } from '@tanstack/react-router';
 
 import { meQuery, onSignedOut } from './api/client';
@@ -35,7 +36,7 @@ import { DisplaysPage } from './routes/displays';
 import { ViewsPage } from './routes/views';
 import { DeviceExpiredPage, KidPage } from './routes/kid';
 import { MealsPage } from './routes/meals';
-import { RecipePage, RecipesPage } from './routes/recipes';
+import { RecipesPage } from './routes/recipes';
 import { CalendarEventPage, CalendarPage, CalendarsPage } from './routes/calendar';
 import { googleOutcomes, type GoogleOutcome } from './routes/calendar-google';
 import { ConnectionsPage } from './routes/connections';
@@ -208,18 +209,16 @@ const recipesRoute = createRoute({
   path: '/recipes',
   staticData: { title: 'Recipes' },
   beforeLoad: signedIn,
-  component: RecipesPage,
+  component: function Recipes() {
+    return <RecipesPage selected={useParams({ strict: false }).recipeId} />;
+  },
 });
 
+// One recipe, beside the list, which its parent draws.
 const recipeRoute = createRoute({
-  getParentRoute: () => pageRoute,
-  path: '/recipes/$recipeId',
+  getParentRoute: () => recipesRoute,
+  path: '$recipeId',
   staticData: { title: 'Recipe' },
-  beforeLoad: signedIn,
-  component: function Recipe() {
-    const { recipeId } = recipeRoute.useParams();
-    return <RecipePage key={recipeId} recipeId={recipeId} />;
-  },
 });
 
 // Manage: rewards.
@@ -376,7 +375,7 @@ const displayRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
-  pageRoute.addChildren([homeRoute, loginRoute, displaysRoute, viewsRoute, childrenRoute, choresRoute, routinesRoute, inboxRoute, pointsRoute, mealsRoute, recipesRoute, recipeRoute, rewardsRoute, calendarRoute, calendarEventRoute, calendarsRoute, connectionsRoute, learningRoute, devicesRoute, redemptionsRoute, screenTimeRoute, parentsRoute, householdRoute, sinceSwitchRoute, tvsRoute, homeTilesRoute]),
+  pageRoute.addChildren([homeRoute, loginRoute, displaysRoute, viewsRoute, childrenRoute, choresRoute, routinesRoute, inboxRoute, pointsRoute, mealsRoute, recipesRoute.addChildren([recipeRoute]), rewardsRoute, calendarRoute, calendarEventRoute, calendarsRoute, connectionsRoute, learningRoute, devicesRoute, redemptionsRoute, screenTimeRoute, parentsRoute, householdRoute, sinceSwitchRoute, tvsRoute, homeTilesRoute]),
   displayRoute,
   kidRoute,
   deviceExpiredRoute,
