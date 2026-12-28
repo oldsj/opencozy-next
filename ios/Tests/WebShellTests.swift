@@ -4,7 +4,7 @@ import Testing
 @testable import OpenCozy
 
 // Phase 2.5: the app is a web view around the web app. Navigation stays on the
-// canonical origin, the bridge is one message, and the kid device signs its web
+// canonical origin, the bridge is limited to the main frame, and the kid device signs its web
 // view in with a signed one-time exchange.
 
 struct WebPolicyTests {
@@ -69,12 +69,48 @@ struct WebPolicyTests {
 }
 
 struct ShellMessageTests {
-    @Test func onlyScreenTimeChangedCrossesTheBridge() {
+    let origin = URL(string: "https://opencozy.example.test")!
+
+    private func parse(_ body: Any) -> ShellMessage? {
+        ShellMessage(body: body, source: origin, isMainFrame: true, origin: origin)
+    }
+
+    @Test func onlyKnownMessagesFromTheMainFrame() {
         #expect(ShellMessage.handlerName == "opencozy")
-        #expect(ShellMessage(body: ["type": "screenTimeChanged"]) == .screenTimeChanged)
-        #expect(ShellMessage(body: ["type": "openSettings"]) == nil)
-        #expect(ShellMessage(body: "screenTimeChanged") == nil)
-        #expect(ShellMessage(body: ["kind": "screenTimeChanged"]) == nil)
+        #expect(parse(["type": "screenTimeChanged"]) == .screenTimeChanged)
+        #expect(parse(["type": "openNotifications"]) == .openNotifications)
+        #expect(parse(["type": "openMore", "action": "signOut"]) == .openMore)
+        #expect(parse(["type": "openSettings"]) == nil)
+        #expect(parse(["type": "signOut"]) == nil)
+        #expect(parse("screenTimeChanged") == nil)
+        #expect(parse(["kind": "screenTimeChanged"]) == nil)
+        #expect(parse(["type": 1]) == nil)
+        for type in ["openMore", "openNotifications", "navigation", "screenTimeChanged"] {
+            let body: [String: Any] = ["type": type, "count": 4, "rail": true]
+            #expect(ShellMessage(body: body, source: origin, isMainFrame: false, origin: origin) == nil)
+            for other in ["https://other.example.test", "https://opencozy.example.test:8443", "http://opencozy.example.test"] {
+                #expect(ShellMessage(body: body, source: URL(string: other), isMainFrame: true, origin: origin) == nil)
+            }
+        }
+    }
+
+    @Test func navigationUsesBoundedIntegersAndRealBooleans() {
+        let valid: [String: Any] = ["type": "navigation", "count": 4, "rail": true]
+        #expect(parse(valid) == .navigation(PageNavigation(count: 4, rail: true)))
+        #expect(parse(["type": "navigation", "count": 0, "rail": false, "active": false] as [String: Any]) == .navigation(nil))
+        #expect(parse(["type": "navigation"]) == nil)
+        for value: Any in [-1, 10_000, 1.5, true, "4", NSNull()] as [Any] {
+            var body = valid
+            body["count"] = value
+            #expect(parse(body) == nil)
+        }
+        for key in ["rail", "active"] {
+            for value: Any in [0, 1, "true", NSNull()] as [Any] {
+                var body = valid
+                body[key] = value
+                #expect(parse(body) == nil)
+            }
+        }
     }
 }
 

@@ -10,8 +10,7 @@ import WebKit
 /// - Navigation stays on the origin (`WebPolicy`); other links open in Safari.
 /// - A load that can't reach the server shows the offline state instead of a
 ///   blank page; pull to refresh retries.
-/// - The page may post `{type: "screenTimeChanged"}` to `opencozy` (main frame,
-///   canonical origin only); nothing else crosses the bridge.
+/// - Only ShellMessage values from this origin's main frame reach the app.
 @MainActor
 @Observable
 final class WebShell: NSObject {
@@ -26,6 +25,22 @@ final class WebShell: NSObject {
     let origin: URL
     let side: ServerSide
     private(set) var state: State = .idle
+
+    /// Belongs to one document. A page without a bridge keeps the native fallback.
+    private(set) var navigation: PageNavigation?
+
+    enum Command: String {
+        case toolbar, rail, openInbox, openMenu
+    }
+
+    func send(_ command: Command) {
+        guard let webView = webViewStorage, let url = webView.url,
+              WebPolicy.isSameOrigin(url, origin), navigation != nil, state == .ready else { return }
+        webView.callAsyncJavaScript(
+            "window.dispatchEvent(new CustomEvent('opencozy', {detail: command}))",
+            arguments: ["command": command.rawValue], in: nil, in: .page
+        )
+    }
 
     /// A bridge message from the page.
     @ObservationIgnored var onMessage: (ShellMessage) -> Void = { _ in }
@@ -91,7 +106,7 @@ final class WebShell: NSObject {
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        webView.allowsBackForwardNavigationGestures = true
+        webView.allowsBackForwardNavigationGestures = false
         webView.isOpaque = false
         webView.backgroundColor = .systemBackground
         // Opt-in only (not every Debug build): household installs come from Xcode.
@@ -132,17 +147,15 @@ final class WebShell: NSObject {
     }
 
     fileprivate func receive(_ message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, isOwnOrigin(message.frameInfo.securityOrigin),
-              let parsed = ShellMessage(body: message.body) else { return }
-        onMessage(parsed)
-    }
-
-    private func isOwnOrigin(_ securityOrigin: WKSecurityOrigin) -> Bool {
+        let securityOrigin = message.frameInfo.securityOrigin
         var components = URLComponents()
         components.scheme = securityOrigin.protocol
         components.host = securityOrigin.host
         if securityOrigin.port != 0 { components.port = securityOrigin.port }
-        return components.url.map { WebPolicy.isSameOrigin($0, origin) } ?? false
+        guard let parsed = ShellMessage(body: message.body, source: components.url,
+                                        isMainFrame: message.frameInfo.isMainFrame, origin: origin) else { return }
+        if case .navigation(let page) = parsed { navigation = page }
+        onMessage(parsed)
     }
 
     /// Cancellations (ours, or a newer navigation replacing this one) aren't failures.
@@ -190,6 +203,10 @@ extension WebShell: WKNavigationDelegate {
         return .allow
     }
 
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        self.navigation = nil
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         state = .ready
         endRefreshing()
@@ -211,10 +228,12 @@ extension WebShell: WKNavigationDelegate {
             if state == .loading { state = .idle }
             return
         }
+        navigation = nil
         state = .unreachable
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        navigation = nil
         reload()
     }
 }
@@ -288,7 +307,7 @@ struct WebShellView: View {
     var body: some View {
         ZStack {
             WebViewHost(webView: shell.webView)
-                .ignoresSafeArea(edges: .bottom)
+                .ignoresSafeArea(.container)
                 .opacity(shell.state == .ready ? 1 : 0)
             switch shell.state {
             case .idle, .loading:

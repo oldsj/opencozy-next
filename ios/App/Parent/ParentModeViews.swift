@@ -12,11 +12,9 @@ struct ParentRootView: View {
     var body: some View {
         Group {
             if let origin = model.origin {
-                if model.side == .new, !model.isSignedIn {
-                    NavigationStack { ParentSignInView(origin: origin) }
-                } else {
-                    ParentHomeView(origin: origin, side: model.side).id("\(model.side) \(origin)")
-                }
+                let needsSignIn = model.side == .new && !model.isSignedIn
+                ParentHomeView(origin: origin, side: model.side, needsSignIn: needsSignIn)
+                    .id("\(model.side) \(origin) \(needsSignIn)")
             } else {
                 NavigationStack { ParentConnectView() }
             }
@@ -136,13 +134,16 @@ private struct PhoneNameSection: View {
     }
 }
 
-/// The web app, with a slim native bar for notifications and the server.
+/// Keep the same shell in one stack as the system moves or hides the toolbar.
 struct ParentHomeView: View {
     @Environment(ParentModel.self) private var model
     @Environment(RoleStore.self) private var roles
     @Environment(\.webAuthenticationSession) private var sheet
     let origin: URL
     let side: ServerSide
+    let needsSignIn: Bool
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var showingMore = false
     @State private var shell: WebShell?
     /// New server only: the web view's session, made from this phone's.
     @State private var session: WebSession?
@@ -154,23 +155,56 @@ struct ParentHomeView: View {
     /// The inbox is a parent phone's home.
     private var home: URL { origin.appending(path: side == .new ? "inbox" : "manage/inbox") }
 
+    private enum Bar: Equatable {
+        case fallback
+        case toolbar(Int)
+        case rail
+    }
+
+    private var bar: Bar {
+        guard session == nil || session?.state == .signedIn,
+              let shell, shell.state == .ready, let page = shell.navigation else { return .fallback }
+        return width == .regular && page.rail ? .rail : .toolbar(page.count)
+    }
+
     var body: some View {
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaInset(edge: .top, spacing: 0) { bar }
-            .sheet(isPresented: $showingNotifications) {
-                NavigationStack { ParentNotificationsView(turnOn: handOff) }
+        NavigationStack {
+            Group {
+                if needsSignIn { ParentSignInView(origin: origin) } else { content }
             }
-            .sheet(isPresented: $addingNew) {
-                NavigationStack {
-                    ParentConnectView {
-                        addingNew = false
-                        if model.otherSide == .new { note = "Signed in to the new OpenCozy. This phone changes to it when it starts." }
-                    }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden()
+            .toolbarVisibility(bar == .rail ? .hidden : .visible, for: .navigationBar)
+            .toolbar { controls }
+        }
+        .onChange(of: bar) { _, next in
+            // Acknowledge the page only after it has announced its own controls.
+            switch next {
+            case .fallback: break
+            case .toolbar: shell?.send(.toolbar)
+            case .rail: shell?.send(.rail)
+            }
+        }
+        .confirmationDialog("More", isPresented: $showingMore) { moreActions }
+        .confirmationDialog("Use the \(side.other.rawValue) OpenCozy now?", isPresented: $confirmingChange, titleVisibility: .visible) {
+            Button("Use the \(side.other.rawValue) one") { Task { await model.follow(side.other) } }
+        } message: {
+            Text("This phone changes by itself when the new OpenCozy starts. The two don't share points or screen time.")
+        }
+        .sheet(isPresented: $showingNotifications) {
+            NavigationStack { ParentNotificationsView(turnOn: handOff) }
+        }
+        .sheet(isPresented: $addingNew) {
+            NavigationStack {
+                ParentConnectView {
+                    addingNew = false
+                    if model.otherSide == .new { note = "Signed in to the new OpenCozy. This phone changes to it when it starts." }
                 }
             }
-            .alert(note ?? "", isPresented: Binding { note != nil } set: { if !$0 { note = nil } }) { Button("OK") {} }
-            .task { if shell == nil { await start() } }
+        }
+        .alert(note ?? "", isPresented: Binding { note != nil } set: { if !$0 { note = nil } }) { Button("OK") {} }
+        .task { if !needsSignIn, shell == nil { await start() } }
     }
 
     @ViewBuilder
@@ -197,6 +231,14 @@ struct ParentHomeView: View {
         // Wipe web data a kid session (or another server) left behind first.
         await WebDataGate.shared.prepare(for: .parent(origin: model.webDataOwner ?? origin))
         let made = WebShell(origin: origin, side: side)
+        made.onMessage = { [weak made, notifications = $showingNotifications, more = $showingMore] message in
+            guard made?.navigation != nil else { return }
+            switch message {
+            case .openNotifications: notifications.wrappedValue = true
+            case .openMore: more.wrappedValue = true
+            case .screenTimeChanged, .navigation: break
+            }
+        }
         shell = made
         switch side {
         case .old:
@@ -254,44 +296,62 @@ struct ParentHomeView: View {
         return result
     }
 
-    private var bar: some View {
-        HStack(spacing: 4) {
-            Spacer(minLength: 0)
-            Button {
-                showingNotifications = true
-            } label: {
-                Image(systemName: model.isSignedIn ? "bell.badge" : "bell.slash")
-                    .frame(minWidth: 44, minHeight: 44)
+    @ToolbarContentBuilder
+    private var controls: some ToolbarContent {
+        if case .toolbar(let count) = bar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { shell?.send(.openInbox) } label: {
+                    Image(systemName: "tray")
+                        .overlay(alignment: .topTrailing) {
+                            if count > 0 {
+                                Text(count > 99 ? "99+" : String(count))
+                                    .font(.caption2.bold())
+                                    .dynamicTypeSize(...DynamicTypeSize.large)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 4)
+                                    .frame(minWidth: 16, minHeight: 16)
+                                    .background(.red, in: Capsule())
+                                    .fixedSize()
+                                    .offset(x: 9, y: -7)
+                            }
+                        }
+                }
+                .accessibilityLabel("Inbox")
+                .accessibilityValue("\(count) waiting")
             }
-            .accessibilityLabel(model.isSignedIn ? "Notifications on" : "Turn on notifications")
-            Menu {
-                Button("Reload", systemImage: "arrow.clockwise") { shell?.reload() }
-                if side == .old, !model.isSignedIn(on: .new) {
-                    Button("Connect the new OpenCozy…", systemImage: "plus") { addingNew = true }
-                }
-                if let other = model.otherSide {
-                    Button("Use the \(other.rawValue) OpenCozy…", systemImage: "arrow.left.arrow.right") { confirmingChange = true }
-                }
-                Button("Change server", systemImage: "server.rack") { Task { await model.disconnect() } }
-                Button("This is a child's device", systemImage: "figure.child") {
-                    Task {
-                        await model.disconnect()
-                        roles.role = nil
-                    }
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
-            }
-            .accessibilityLabel("More")
-            .confirmationDialog("Use the \(side.other.rawValue) OpenCozy now?", isPresented: $confirmingChange, titleVisibility: .visible) {
-                Button("Use the \(side.other.rawValue) one") { Task { await model.follow(side.other) } }
-            } message: {
-                Text("This phone changes by itself when the new OpenCozy starts. The two don't share points or screen time.")
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Menu", systemImage: "line.3.horizontal") { shell?.send(.openMenu) }
             }
         }
-        .font(.title3)
-        .padding(.horizontal, 8)
-        .background(.bar)
+        if bar != .rail {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Notifications", systemImage: model.isSignedIn ? "bell.badge" : "bell.slash") {
+                    showingNotifications = true
+                }
+                .accessibilityLabel(model.isSignedIn ? "Notifications on" : "Turn on notifications")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("More", systemImage: "ellipsis.circle") { showingMore = true }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var moreActions: some View {
+        if let shell { Button("Reload", systemImage: "arrow.clockwise") { shell.reload() } }
+        if side == .old, !model.isSignedIn(on: .new) {
+            Button("Connect the new OpenCozy…", systemImage: "plus") { addingNew = true }
+        }
+        if let other = model.otherSide {
+            Button("Use the \(other.rawValue) OpenCozy…", systemImage: "arrow.left.arrow.right") { confirmingChange = true }
+        }
+        Button("Change server", systemImage: "server.rack") { Task { await model.disconnect() } }
+        Button("This is a child's device", systemImage: "figure.child") {
+            Task {
+                await model.disconnect()
+                roles.role = nil
+            }
+        }
     }
 }
 
@@ -350,6 +410,14 @@ struct ParentNotificationsView: View {
 
     @ViewBuilder
     private var signedOut: some View {
+        if model.side == .new {
+            Text("Sign in to OpenCozy to turn on notifications.")
+        } else {
+            turnOnSection
+        }
+    }
+
+    private var turnOnSection: some View {
         Section {
             Button {
                 working = true
