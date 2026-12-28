@@ -111,7 +111,7 @@ final class WebShell: NSObject {
         configuration.applicationNameForUserAgent = "OpenCozy-iOS"
         configuration.allowsInlineMediaPlayback = true
         configuration.userContentController.add(MessageProxy(self), contentWorld: .page, name: ShellMessage.handlerName)
-        let webView = WKWebView(frame: .zero, configuration: configuration)
+        let webView = ShellWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -133,6 +133,8 @@ final class WebShell: NSObject {
             }
         }
         let refresh = UIRefreshControl()
+        refresh.layer.zPosition = 1
+        refresh.tintColor = .systemBlue
         refresh.addAction(UIAction { [weak self] _ in self?.refresh() }, for: .valueChanged)
         webView.scrollView.refreshControl = refresh
         return webView
@@ -344,6 +346,15 @@ struct UnreachableView: View {
         } actions: {
             Button("Try again", action: retry).buttonStyle(.borderedProminent)
         }
+    }
+}
+
+/// UIKit pins the refresh control to the scroll view's top. Move the spinner
+/// below the system bar without adding an inset to the page itself.
+private final class ShellWebView: WKWebView {
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        scrollView.refreshControl?.layer.sublayerTransform = CATransform3DMakeTranslation(0, safeAreaInsets.top, 0)
     }
 }
 
