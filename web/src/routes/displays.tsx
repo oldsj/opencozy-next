@@ -3,9 +3,10 @@ import { useState, type SyntheticEvent } from 'react';
 
 import { MonitorSmartphone } from 'lucide-react';
 
-import { Button, ButtonPrimary, Checkbox, CheckboxGroup, CodeInput, ConfirmDialog, EmptyState, Field, Input, List, ListRow, Notice, PageHeader, Section, Sheet } from '@app/design';
+import { Button, ButtonPrimary, Checkbox, CheckboxGroup, CodeInput, ConfirmDialog, EmptyState, Field, Input, List, ListRow, Notice, PageHeader, Section, ListDetail } from '@app/design';
 
 import { $api, errorMessage, idempotencyKey, useAttempts, type Display, type DisplayScope } from '../api/client';
+import { EditSheet, useOpenEditor } from '../edits';
 import { RouterButtonLink } from '../link';
 import { useReauth } from './reauth';
 import { missingCards, type View } from './views';
@@ -21,6 +22,7 @@ const scopeLabels: Record<DisplayScope, string> = {
 
 // Manage: pair a wall display by its code, see the paired ones, unpair one.
 export function DisplaysPage() {
+  const choose = useOpenEditor();
   const queryClient = useQueryClient();
   const displays = $api.useQuery('get', '/displays');
   const views = $api.useQuery('get', '/views');
@@ -52,16 +54,16 @@ export function DisplaysPage() {
     pair({ code, name, scopes });
   };
 
-  const openPair = () => { reauth.first(() => { create.reset(); setPairing(true); }); };
+  const openPair = () => { reauth.first(() => { create.reset(); setName(''); setCode(''); setScopes(['today']); setPairing(true); }); };
 
   return (
-    <>
+    <ListDetail prompt="Choose a display to set its view">
       <PageHeader
         title="Displays"
         description="Wall displays show the family’s day. Pair one with the code it shows."
         actions={
           <>
-            <ButtonPrimary onClick={openPair}>Pair a display</ButtonPrimary>
+            <ButtonPrimary onClick={choose(openPair)}>Pair a display</ButtonPrimary>
             <RouterButtonLink to="/views" variant="quiet">Views</RouterButtonLink>
           </>
         }
@@ -75,18 +77,8 @@ export function DisplaysPage() {
                 key={d.id}
                 leading={<MonitorSmartphone aria-hidden="true" size={22} />}
                 title={d.name}
-                stackOnNarrow
                 meta={`${views.data?.views.find((v) => v.id === d.viewId)?.name ?? 'Standard wall'} · may show ${d.scopes.map((s) => scopeLabels[s]).join(', ')}${d.madeBy ? ` · paired by ${d.madeBy.name}` : ''}`}
-                trailing={
-                  <>
-                    <Button variant="quiet" aria-label={`Choose the view for ${d.name}`} onClick={() => { setChoosing(d); }}>
-                      Choose view
-                    </Button>
-                    <Button variant="quiet" aria-label={`Unpair ${d.name}`} onClick={() => { setUnpairing(d); }}>
-                      Unpair…
-                    </Button>
-                  </>
-                }
+                action={{ label: `Choose the view for ${d.name}`, current: choosing?.id === d.id, onClick: choose(() => { setChoosing(d); }) }}
               />
             ))}
           </List>
@@ -98,21 +90,17 @@ export function DisplaysPage() {
             icon={MonitorSmartphone}
             title="No displays yet"
             description="Open this app’s /display page on the wall display: it shows a code to pair it with."
-            action={<ButtonPrimary onClick={openPair}>Pair a display</ButtonPrimary>}
+            action={<ButtonPrimary onClick={choose(openPair)}>Pair a display</ButtonPrimary>}
           />
         )
       )}
-      <Sheet
+      <EditSheet
+        draft={{ name, code, scopes }}
         open={pairing}
         onClose={() => { setPairing(false); }}
         title="Pair a display"
         description="Open /display on the wall display; it shows a six-letter code."
-        footer={
-          <>
-            <Button onClick={() => { setPairing(false); }}>Cancel</Button>
-            <ButtonPrimary type="submit" form="display-pair" disabled={create.isPending || scopes.length === 0}>Pair display</ButtonPrimary>
-          </>
-        }
+        footer={<ButtonPrimary type="submit" form="display-pair" disabled={create.isPending || scopes.length === 0}>Pair display</ButtonPrimary>}
       >
         <form id="display-pair" onSubmit={submit} className="grid gap-5" aria-label="Pair a display">
           {create.error && !reauth.needsSignIn(create.error) && <Notice tone="error">{errorMessage(create.error)}</Notice>}
@@ -131,8 +119,8 @@ export function DisplaysPage() {
             ))}
           </CheckboxGroup>
         </form>
-      </Sheet>
-      {choosing && <ChooseView display={choosing} views={views.data?.views ?? []} onClose={() => { setChoosing(null); }} />}
+      </EditSheet>
+      {choosing && <ChooseView key={choosing.id} onUnpair={() => { setUnpairing(choosing); }} display={choosing} views={views.data?.views ?? []} onClose={() => { setChoosing(null); }} />}
       <ConfirmDialog
         open={unpairing !== null}
         title={unpairing ? `Unpair ${unpairing.name}?` : ''}
@@ -144,16 +132,16 @@ export function DisplaysPage() {
         onCancel={() => { setUnpairing(null); revoke.reset(); }}
         onConfirm={() => {
           if (!unpairing) return;
-          revoke.mutate({ params: { ...idempotencyKey(), path: { displayId: unpairing.id } } }, { onSuccess: () => { setUnpairing(null); } });
+          revoke.mutate({ params: { ...idempotencyKey(), path: { displayId: unpairing.id } } }, { onSuccess: () => { setUnpairing(null); setChoosing(null); } });
         }}
       />
       {reauth.dialog}
-    </>
+    </ListDetail>
   );
 }
 
 /** What one display shows: a view, or the standard wall. */
-function ChooseView({ display, views, onClose }: { display: Display; views: View[]; onClose: () => void }) {
+function ChooseView({ display, views, onClose, onUnpair }: { onUnpair: () => void; display: Display; views: View[]; onClose: () => void }) {
   const queryClient = useQueryClient();
   const save = $api.useMutation('put', '/displays/{displayId}/view', { onSuccess: () => queryClient.invalidateQueries({ queryKey: ['get', '/displays'] }) });
   const attempts = useAttempts();
@@ -167,16 +155,13 @@ function ChooseView({ display, views, onClose }: { display: Display; views: View
     );
   };
   return (
-    <Sheet
+    <EditSheet
       open
+      draft={viewId}
+      destructive={<Button variant="danger" onClick={onUnpair}>Unpair…</Button>}
       onClose={onClose}
       title={`What ${display.name} shows`}
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <ButtonPrimary type="submit" form="display-view" disabled={save.isPending}>Save</ButtonPrimary>
-        </>
-      }
+      footer={<ButtonPrimary type="submit" form="display-view" disabled={save.isPending}>Save</ButtonPrimary>}
     >
       <form id="display-view" onSubmit={submit} className="grid gap-5" aria-label={`View for ${display.name}`}>
         {save.error && <Notice tone="error">{errorMessage(save.error)}</Notice>}
@@ -194,6 +179,6 @@ function ChooseView({ display, views, onClose }: { display: Display; views: View
           </Notice>
         )}
       </form>
-    </Sheet>
+    </EditSheet>
   );
 }

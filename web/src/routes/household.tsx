@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode, type SyntheticEvent } from 'react';
 
-import { Button, ButtonPrimary, Input, Notice, PageHeader, Panel } from '@app/design';
+import { Button, ButtonPrimary, Input, Notice, PageHeader, Panel, TwoColumns } from '@app/design';
 
 import { $api, errorMessage, useAttempts } from '../api/client';
+import { useDraft } from '../edits';
 import type { components } from '../api/schema.gen';
 import { RouterButtonLink } from '../link';
 import { EditError } from './edit-error';
@@ -34,7 +35,7 @@ export function HouseholdPage() {
   };
 
   return (
-    <>
+    <TwoColumns secondary={<><Export /><SinceSwitch /></>}>
       <PageHeader title="Household" description="The name everyone sees, and the time zone the household’s day follows." />
       {household.data && (
         <HouseholdForm key={household.data.version} household={household.data} pending={save.isPending} onSave={(body) => { submit(household.data, body); }}>
@@ -42,9 +43,7 @@ export function HouseholdPage() {
           {saved && !save.error && <Notice tone="success">Saved.</Notice>}
         </HouseholdForm>
       )}
-      <Export />
-      <SinceSwitch />
-    </>
+    </TwoColumns>
   );
 }
 
@@ -90,6 +89,7 @@ function SinceSwitch() {
 function HouseholdForm({ household, pending, onSave, children }: { household: Household; pending: boolean; onSave: (body: { name: string; timeZone: string }) => void; children: ReactNode }) {
   const [name, setName] = useState(household.name);
   const [timeZone, setTimeZone] = useState(household.timeZone);
+  useDraft({ name, timeZone });
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     onSave({ name, timeZone });

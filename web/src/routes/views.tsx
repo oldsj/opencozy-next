@@ -2,9 +2,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, LayoutDashboard, X } from 'lucide-react';
 import { useState, type ReactNode, type SyntheticEvent } from 'react';
 
-import { Button, ButtonPrimary, ConfirmDialog, EmptyState, Input, List, ListRow, Notice, PageHeader, Section, SegmentedControl, Sheet } from '@app/design';
+import { Button, ButtonPrimary, ConfirmDialog, EmptyState, Input, List, ListRow, Notice, PageHeader, Section, SegmentedControl, ListDetail } from '@app/design';
 
 import { $api, errorMessage, idempotencyKey, useAttempts, type Display } from '../api/client';
+import { EditSheet, useOpenEditor, useDraft } from '../edits';
 import type { components } from '../api/schema.gen';
 import { RouterButtonLink } from '../link';
 import { EditError } from './edit-error';
@@ -21,6 +22,7 @@ export function missingCards(view: View | undefined, display: Display): CardKind
 
 // Manage: the household's views. Each is a list of the wall's cards; Displays says which one shows where.
 export function ViewsPage() {
+  const choose = useOpenEditor();
   const queryClient = useQueryClient();
   const views = $api.useQuery('get', '/views');
   const displays = $api.useQuery('get', '/displays');
@@ -49,13 +51,13 @@ export function ViewsPage() {
   };
 
   return (
-    <>
+    <ListDetail prompt="Choose a view to edit">
       <PageHeader
         title="Views"
         description="Which cards a wall display shows, and in what order. Choose the view for each display under Displays."
         actions={
           <>
-            <ButtonPrimary onClick={() => { show('new'); }}>Add a view</ButtonPrimary>
+            <ButtonPrimary onClick={choose(() => { show('new'); })}>Add a view</ButtonPrimary>
             <RouterButtonLink to="/displays" variant="quiet">Displays</RouterButtonLink>
           </>
         }
@@ -67,43 +69,34 @@ export function ViewsPage() {
             {list.map((v) => (
               <ListRow
                 key={v.id}
-                stackOnNarrow
                 leading={<LayoutDashboard aria-hidden="true" size={22} />}
                 title={v.name}
                 meta={[v.cards.map((c) => cardLabels[c.kind].title).join(', '), shownOn(v).length ? `on ${shownOn(v).join(', ')}` : 'not on a display'].join(' · ')}
-                trailing={
-                  <>
-                    <Button variant="quiet" aria-label={`Edit ${v.name}`} onClick={() => { show({ id: v.id }); }}>Edit</Button>
-                    <Button variant="quiet" aria-label={`Remove ${v.name}`} onClick={() => { setRemoving(v); }}>Remove…</Button>
-                  </>
-                }
+                action={{ label: `Edit ${v.name}`, current: editing?.id === v.id, onClick: choose(() => { show({ id: v.id }); }) }}
               />
             ))}
           </List>
         </Section>
       ) : (
         views.isSuccess && (
-          <EmptyState variant="surface" icon={LayoutDashboard} title="No views yet" description="Every display shows the standard wall: the children’s day, then everything else it may show." action={<ButtonPrimary onClick={() => { show('new'); }}>Add a view</ButtonPrimary>} />
+          <EmptyState variant="surface" icon={LayoutDashboard} title="No views yet" description="Every display shows the standard wall: the children’s day, then everything else it may show." action={<ButtonPrimary onClick={choose(() => { show('new'); })}>Add a view</ButtonPrimary>} />
         )
       )}
-      <Sheet
+      <EditSheet
         open={open === 'new' || editing !== undefined}
+        key={editing?.id ?? 'new'}
+        destructive={editing && <Button variant="danger" onClick={() => { setRemoving(editing); }}>Remove…</Button>}
         onClose={close}
         title={editing ? `Edit ${editing.name}` : 'Add a view'}
         description="From top to bottom. Two halves in a row sit side by side."
-        footer={
-          <>
-            <Button onClick={close}>Cancel</Button>
-            <ButtonPrimary type="submit" form="view" disabled={add.isPending || edit.isPending}>{editing ? 'Save' : 'Add view'}</ButtonPrimary>
-          </>
-        }
+        footer={<ButtonPrimary type="submit" form="view" disabled={add.isPending || edit.isPending}>{editing ? 'Save' : 'Add view'}</ButtonPrimary>}
       >
         {(open === 'new' || editing) && (
           <ViewForm key={editing ? `${editing.id}:${String(editing.version)}` : 'new'} view={editing} onSave={save}>
             <EditError error={editing ? edit.error : add.error} />
           </ViewForm>
         )}
-      </Sheet>
+      </EditSheet>
       <ConfirmDialog
         open={removing !== null}
         title={removing ? `Remove ${removing.name}?` : ''}
@@ -115,10 +108,10 @@ export function ViewsPage() {
         onCancel={() => { setRemoving(null); remove.reset(); }}
         onConfirm={() => {
           if (!removing) return;
-          remove.mutate({ params: { ...idempotencyKey(), path: { viewId: removing.id } } }, { onSuccess: () => { setRemoving(null); } });
+          remove.mutate({ params: { ...idempotencyKey(), path: { viewId: removing.id } } }, { onSuccess: () => { setRemoving(null); close(); } });
         }}
       />
-    </>
+    </ListDetail>
   );
 }
 
@@ -126,6 +119,7 @@ export function ViewsPage() {
 function ViewForm({ view, children, onSave }: { view: View | undefined; children: ReactNode; onSave: (body: ViewBody) => void }) {
   const [name, setName] = useState(view?.name ?? '');
   const [cards, setCards] = useState<ViewCard[]>(view?.cards ?? [{ kind: 'today', size: 'full' }]);
+  useDraft({ name, cards });
   const left = cardKinds.filter((k) => !cards.some((c) => c.kind === k));
   const move = (i: number, by: -1 | 1) => {
     setCards((old) => {
