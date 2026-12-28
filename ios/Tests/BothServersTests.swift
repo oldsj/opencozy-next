@@ -140,16 +140,18 @@ struct BothServersTests {
         #expect(model.side == .old && model.unlockedUntil != nil)
     }
 
-    /// The change itself takes no time away: it runs on until the new server says otherwise.
+    /// The change itself takes none of the child's time away: it runs on until the new server says otherwise.
     @Test func runningTimeSurvivesTheChange() async throws {
         let old = StandInServer(Self.old(minutes: 45)), new = StandInServer(Self.new(started: Self.started(false)))
         let model = try iPad(old: old, new: new)
         await model.refresh()
         let until = model.unlockedUntil
+        OpenedByParent.start(store: model.lock.store, clock: .now())
         new.answer { $0.path == "/api/started" ? Self.started(true) : nil }
         await model.refresh()
         #expect(model.side == .new)
         #expect(until != nil && model.unlockedUntil == until)
+        #expect(model.lock.openedByParent() == nil, "what a parent opened on the iPad isn't the child's time")
     }
 
     @Test func aChoiceByHandHoldsUntilTheServerSaysSomethingNew() async throws {

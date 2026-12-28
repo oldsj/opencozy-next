@@ -105,7 +105,7 @@ final class LiveTests: XCTestCase {
             app.secureTextFields["Parent PIN"].tap(); app.typeText(pin)
             app.buttons["Unlock"].tap()
         }
-        XCTAssertTrue(app.buttons["Choose apps to lock…"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Open for 30 minutes"].waitForExistence(timeout: 10)) // its first row
     }
 
     /// The system's own picker. A tap on a row opens it, one on its circle chooses it.

@@ -21,6 +21,10 @@ final class AppModel {
     private(set) var device: DeviceInfo?
     private(set) var unlockedUntil: Date?
     private(set) var lockOutcome: ScreenTimeLock.Outcome?
+    /// Until when a parent opened this device behind the PIN, and until when the child's own time
+    /// runs, while they do.
+    private(set) var openedByParentUntil: Date?
+    private(set) var childsTimeUntil: Date?
     private(set) var isRefreshing = false
     private var refreshQueued = false
     private(set) var lastSync: Date?
@@ -123,13 +127,14 @@ final class AppModel {
     }
 
     /// Starts over with the other server: the web view, the push token and what the last one said
-    /// about this device. Time that is running stays until the other server has answered.
+    /// about this device. The child's time that is running stays until the other server has answered.
     private func sideChanged() async {
         pairingRevision += 1
         device = nil
         accessProblem = nil
         errorMessage = nil
         registeredPushToken = nil
+        lock.store.openedByParent = nil
         await sync()
     }
 
@@ -210,11 +215,7 @@ final class AppModel {
     /// If a sync is already running, another pass is queued rather than dropped:
     /// the running pass may have read screen time before a redemption existed.
     private func sync() async {
-        if !isPreview {
-            lockOutcome = lock.reconcile()
-            unlockedUntil = currentStoredWindow()
-            scheduleRelock()
-        }
+        if !isPreview { apply(lock.reconcile()) }
         guard !isRefreshing else {
             refreshQueued = true
             return
@@ -346,7 +347,8 @@ final class AppModel {
     private func childChanged(to childId: String) {
         unlockedUntil = nil
         lock.store.oneMoreMinute = nil
-        lockOutcome = lock.update(unlockedUntil: nil)
+        lock.store.openedByParent = nil
+        show(lock.update(unlockedUntil: nil))
         OneMoreMinute.startOver(store: lock.store)
         // What the previous child did on the shield isn't the new child's to send.
         lock.store.pendingEvents = []
@@ -382,10 +384,8 @@ final class AppModel {
         guard error as? SetupError == .noChild || (error as? APIError)?.isRefusal == true else { return }
         accessProblem = Self.reconnectMessage
         unlockedUntil = nil
-        if !isPreview {
-            lockOutcome = lock.lockNow()
-            WebDataGate.shared.reset()
-        }
+        show(lock.lockNow())
+        if !isPreview { WebDataGate.shared.reset() }
     }
 
     /// Stores and enforces when this device locks. Returns whether it now follows `screen`.
@@ -404,11 +404,10 @@ final class AppModel {
         // The lists first: the reconcile in update applies them.
         if let webFilter = screen.webFilter { lock.store.webFilterLists = webFilter }
         // A parent ended time: "one more minute" ends with it, or the device would stay open for it.
+        // What a parent opened on the device itself runs on: none of it is the child's.
         if screen.ending != nil { lock.store.oneMoreMinute = nil }
         let outcome = lock.update(unlockedUntil: local)
-        lockOutcome = outcome
-        unlockedUntil = currentStoredWindow()
-        scheduleRelock()
+        apply(outcome)
         storeShieldContent(screen, receivedAt: receivedAt)
         // Without a readable selection nothing is locked, whatever was stored.
         return mine && outcome != .noSelection
@@ -427,6 +426,20 @@ final class AppModel {
             ask: screen.timeRequest.flatMap { $0.state == .pending ? .pending : $0.state == .declined ? .declined : nil })
     }
 
+    /// What the screens say about the lock.
+    private func show(_ outcome: ScreenTimeLock.Outcome) {
+        lockOutcome = outcome
+        openedByParentUntil = lock.openedByParent()
+        childsTimeUntil = lock.childsTime()
+    }
+
+    /// The same, and comes back when that ends.
+    private func apply(_ outcome: ScreenTimeLock.Outcome) {
+        show(outcome)
+        unlockedUntil = currentStoredWindow()
+        scheduleRelock()
+    }
+
     /// The window only counts as open if the shield is actually lifted.
     private func currentStoredWindow() -> Date? {
         if case .unlocked(let until) = lockOutcome { return until }
@@ -434,11 +447,12 @@ final class AppModel {
     }
 
     /// While the app runs, reconciles (and re-syncs) a second after the window
-    /// ends: the shield comes back on time even if no monitor callback arrives.
+    /// ends: the shield comes back on time even if no monitor callback arrives. Also when only what a
+    /// parent opened ends, so that Parent setup says so.
     private func scheduleRelock() {
         relockTask?.cancel()
         relockTask = nil
-        guard let until = unlockedUntil else { return }
+        guard let until = openedByParentUntil ?? unlockedUntil else { return }
         let delay = until.timeIntervalSinceNow + 1
         relockTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(1, delay)))
@@ -487,6 +501,7 @@ final class AppModel {
     /// the scanned token or typed code. The previous pairing with that server (if any) is
     /// replaced only once the server accepts the new key. The other server's stays.
     func pair(_ input: PairingInput, deviceName: String, pairing: any DevicePairingAPI = HTTPDevicePairingAPI()) async throws -> PairedDevice {
+        let serverBefore = self.config.baseURL
         let (key, blob) = try pairings.keys.generate()
         let name = String(deviceName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
         var request = DevicePairRequest(publicKey: key.publicKeyX963.base64EncodedString(),
@@ -507,6 +522,8 @@ final class AppModel {
         if paired.side == .new { config.inCharge.forgetAnswer() }
         cachedSigners = [:]
         pairingRevision += 1
+        // On another server now.
+        if let serverBefore, self.config.baseURL != serverBefore { lock.store.openedByParent = nil }
         // What the server in use said still holds when the other one was paired beside it.
         if paired.side == side {
             // At once: the next request may get lost.
@@ -528,7 +545,7 @@ final class AppModel {
         cachedSigners = [:]
         pairingRevision += 1
         device = nil
-        lockOutcome = lock.lockNow()
+        show(lock.lockNow())
         OneMoreMinute.startOver(store: lock.store)
         unlockedUntil = nil
         if !isPreview { WebDataGate.shared.reset() }
@@ -558,6 +575,27 @@ final class AppModel {
         await refresh()
         return problem
     }
+
+    /// Why a parent can't open this device here now, and what to do about it.
+    var openingNeeds: String? {
+        if authorizationStatus != .approved { return "Screen Time permission is missing. Request it under Status." }
+        if lock.selection?.isEmpty ?? true { return "No apps are chosen yet. Choose apps to lock first." }
+        // The next sync would lock it again.
+        if isPaired, accessProblem != nil { return "OpenCozy refused this device, so it stays locked. Pair it again first." }
+        return nil
+    }
+
+    /// Opens the locked apps for 30 minutes, without asking a server. Only the page behind the PIN
+    /// calls this. Returns a message if they didn't open.
+    func openForParent() -> String? {
+        if let openingNeeds { return openingNeeds }
+        apply(lock.openForParent())
+        return openedByParentUntil != nil ? nil
+            : "This device couldn't set the time to lock again, so the 30 minutes didn't start. Try again in a minute."
+    }
+
+    /// "Lock now", behind the PIN: ends those 30 minutes. The child's own time runs on.
+    func closeForParent() { apply(lock.closeForParent()) }
 
     /// Checks that the monitor extension runs and shares the App Group.
     func runSelfTest() async -> String {

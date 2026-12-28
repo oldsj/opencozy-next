@@ -21,6 +21,17 @@ extension DeviceActivityName {
     static var selfTest: Self { Self("org.opencozy.self-test") }
 }
 
+/// What the lock needs of `DeviceActivityCenter`. Tests have one of their own.
+protocol LockSchedules {
+    var activities: [DeviceActivityName] { get }
+    func schedule(for activity: DeviceActivityName) -> DeviceActivitySchedule?
+    func startMonitoring(_ activity: DeviceActivityName, during schedule: DeviceActivitySchedule,
+                         events: [DeviceActivityEvent.Name: DeviceActivityEvent]) throws
+    func stopMonitoring(_ activities: [DeviceActivityName])
+}
+
+extension DeviceActivityCenter: LockSchedules {}
+
 /// What a reconcile should do, decided from stored state and clocks alone.
 public enum LockDecision: Equatable, Sendable {
     /// Apply the shield.
@@ -50,15 +61,15 @@ public enum LockDecision: Equatable, Sendable {
     /// just replaced, not from the new one.
     public static let supersededCallbackWindow: TimeInterval = 10
 
-    /// The window left: the server's, or "one more minute" (`bonus`), whichever ends later.
-    public static func remaining(state: UnlockState?, bonus: UnlockState?, clock: ClockReading) -> TimeInterval? {
-        let times = [UnlockPolicy.remaining(state, clock: clock), UnlockPolicy.remaining(bonus, clock: clock)].compactMap { $0 }
-        return times.max()
+    /// The window left: the server's, "one more minute" (`bonus`) or what a parent opened behind the
+    /// PIN (`parent`), whichever ends last.
+    public static func remaining(state: UnlockState?, bonus: UnlockState?, parent: UnlockState? = nil, clock: ClockReading) -> TimeInterval? {
+        [state, bonus, parent].compactMap { UnlockPolicy.remaining($0, clock: clock) }.max()
     }
 
-    public static func decide(state: UnlockState?, bonus: UnlockState? = nil, clock: ClockReading, context: Context,
-                              armedAtMonotonic: TimeInterval?) -> LockDecision {
-        guard let remaining = remaining(state: state, bonus: bonus, clock: clock) else { return .shield }
+    public static func decide(state: UnlockState?, bonus: UnlockState? = nil, parent: UnlockState? = nil, clock: ClockReading,
+                              context: Context, armedAtMonotonic: TimeInterval?) -> LockDecision {
+        guard let remaining = remaining(state: state, bonus: bonus, parent: parent, clock: clock) else { return .shield }
         let lockAt = clock.wall.addingTimeInterval(remaining)
         switch context {
         case .ordinary: return .keepArmed(lockAt: lockAt)
@@ -118,6 +129,23 @@ public enum OneMoreMinute {
     }
 }
 
+/// "Open for 30 minutes": a parent beside the device lifts the shield behind the PIN, without a
+/// server. It stands beside the server's window and "one more minute" and changes neither. Like
+/// them it's over after a restart or a change of the clock (`UnlockPolicy.remaining`).
+public enum OpenedByParent {
+    public static let duration: TimeInterval = 30 * 60
+
+    /// 30 minutes from now, whatever is left of the ones before.
+    public static func start(store: SharedStore, clock: ClockReading) {
+        store.openedByParent = UnlockState(unlockedUntil: clock.wall.addingTimeInterval(duration), synced: clock)
+    }
+
+    /// What is over stays over, also when a changed clock is put right again.
+    public static func dropIfOver(store: SharedStore, clock: ClockReading) {
+        if let opened = store.openedByParent, !UnlockPolicy.isUnlocked(opened, clock: clock) { store.openedByParent = nil }
+    }
+}
+
 /// Applies or lifts the shield and keeps the DeviceActivity schedule in step with
 /// the stored unlock window. Used by the app and the DeviceActivityMonitor extension.
 public struct ScreenTimeLock {
@@ -128,11 +156,17 @@ public struct ScreenTimeLock {
     }
 
     public let store: SharedStore
+    private let schedules: () -> any LockSchedules
     private let settings = ManagedSettingsStore(named: .openCozy)
     private let webFilter = ManagedSettingsStore(named: .webFilter)
 
     public init(store: SharedStore = SharedStore()) {
+        self.init(store: store, schedules: { DeviceActivityCenter() })
+    }
+
+    init(store: SharedStore, schedules: @escaping () -> any LockSchedules) {
         self.store = store
+        self.schedules = schedules
     }
 
     /// Whether the App Group container is reachable. If not, nothing can be shared
@@ -233,27 +267,36 @@ public struct ScreenTimeLock {
         // or a selection format change after an OS update.)
         guard let selection, !selection.isEmpty else { return .noSelection }
 
+        // Not in the monitor: its callback can run just while the app stores new ones.
+        if context == .ordinary { OpenedByParent.dropIfOver(store: store, clock: clock) }
+
         // The schedules that bring the shield back follow the wall clock. Turned back while nothing
-        // of ours runs, they would come late, so the clock can't be set by hand. Unpaired, no time
-        // can run, and the rule goes.
+        // of ours runs, they would come late, so the clock can't be set by hand. Once no time
+        // can run, as when unpaired, the rule goes.
         let automaticClock: Bool? = store.followsServerTime ? true : nil
         if settings.dateAndTime.requireAutomaticDateAndTime != automaticClock { settings.dateAndTime.requireAutomaticDateAndTime = automaticClock }
 
         let state = store.unlockState
-        let decision = LockDecision.decide(state: state, bonus: store.oneMoreMinute, clock: clock, context: context,
-                                           armedAtMonotonic: store.armedAtMonotonic)
+        let decision = LockDecision.decide(state: state, bonus: store.oneMoreMinute, parent: store.openedByParent, clock: clock,
+                                           context: context, armedAtMonotonic: store.armedAtMonotonic)
         switch decision {
         case .shield:
             shieldAfterWindow(selection)
             return .shielded
         case .unchanged:
-            return .unlocked(until: clock.wall.addingTimeInterval(LockDecision.remaining(state: state, bonus: store.oneMoreMinute, clock: clock) ?? 0))
+            let left = LockDecision.remaining(state: state, bonus: store.oneMoreMinute, parent: store.openedByParent, clock: clock)
+            return .unlocked(until: clock.wall.addingTimeInterval(left ?? 0))
         case .keepArmed(let lockAt), .rearm(let lockAt):
             // Only lift the shield while a schedule exists that will put it back. If the
             // system refuses one, forget the window so every process agrees it's locked
             // (fail closed); the next server sync tries again.
             let force = if case .rearm = decision { true } else { false }
             guard ensureMonitoring(lockAt: lockAt, clock: clock, force: force) else {
+                // What a parent opened goes first. The child's own time gets a try of its own.
+                if store.openedByParent != nil {
+                    store.openedByParent = nil
+                    return reconcileShield(clock: clock, context: context)
+                }
                 if let state { store.unlockState = UnlockState(unlockedUntil: nil, synced: state.synced) }
                 store.oneMoreMinute = nil
                 shieldAfterWindow(selection)
@@ -281,6 +324,32 @@ public struct ScreenTimeLock {
         return reconcile(clock: clock)
     }
 
+    /// Lifts the shield for 30 minutes, for a parent beside the device: only the page behind the PIN
+    /// calls this. It didn't open if `openedByParent` is nil afterwards: no apps are chosen, or the
+    /// system refused the schedule that brings the shield back.
+    @discardableResult
+    public func openForParent(clock: ClockReading = .now()) -> Outcome {
+        if selection?.isEmpty == false { OpenedByParent.start(store: store, clock: clock) }
+        return reconcile(clock: clock)
+    }
+
+    /// Ends those 30 minutes and nothing else: the child's own time runs on.
+    @discardableResult
+    public func closeForParent(clock: ClockReading = .now()) -> Outcome {
+        store.openedByParent = nil
+        return reconcile(clock: clock)
+    }
+
+    /// Until when a parent opened it, while that lasts.
+    public func openedByParent(clock: ClockReading = .now()) -> Date? {
+        UnlockPolicy.remaining(store.openedByParent, clock: clock).map(clock.wall.addingTimeInterval)
+    }
+
+    /// Until when the child's own time runs, if it does: the server's window or "one more minute".
+    public func childsTime(clock: ClockReading = .now()) -> Date? {
+        LockDecision.remaining(state: store.unlockState, bonus: store.oneMoreMinute, clock: clock).map(clock.wall.addingTimeInterval)
+    }
+
     /// Records a fresh server window (already in local time) and reconciles.
     @discardableResult
     public func update(unlockedUntil: Date?, clock: ClockReading = .now()) -> Outcome {
@@ -294,7 +363,8 @@ public struct ScreenTimeLock {
     public func lockNow() -> Outcome {
         store.unlockState = nil
         store.oneMoreMinute = nil
-        let center = DeviceActivityCenter()
+        store.openedByParent = nil
+        let center = schedules()
         let ours = center.activities.filter { $0 == .grant || $0 == .backstop }
         if !ours.isEmpty { center.stopMonitoring(ours) }
         store.scheduledLockAt = nil
@@ -331,7 +401,7 @@ public struct ScreenTimeLock {
     /// warns about when an app restarts monitoring repeatedly. "Unchanged" is checked
     /// against the system's own record (`schedule(for:)`), not just what was stored.
     private func ensureMonitoring(lockAt: Date, clock: ClockReading, force: Bool) -> Bool {
-        let center = DeviceActivityCenter()
+        let center = schedules()
         if !force, let armed = store.scheduledLockAt, abs(armed.timeIntervalSince(lockAt)) < 2,
            let end = store.scheduledEnd, end > clock.wall, Self.isArmed(center, .grant, end: end),
            center.activities.contains(.backstop) {
@@ -348,19 +418,19 @@ public struct ScreenTimeLock {
         store.scheduledEnd = plan.end
         do {
             try center.startMonitoring(.grant, during: DeviceActivitySchedule(
-                intervalStart: plan.startComponents(), intervalEnd: plan.endComponents(), repeats: false, warningTime: plan.warningComponents))
+                intervalStart: plan.startComponents(), intervalEnd: plan.endComponents(), repeats: false, warningTime: plan.warningComponents), events: [:])
         } catch {
             (store.scheduledLockAt, store.scheduledEnd, store.armedAtMonotonic) = (nil, nil, previous.2)
             return false
         }
         // The backstop is best effort: the grant schedule alone is enough to lift.
         try? center.startMonitoring(.backstop, during: DeviceActivitySchedule(
-            intervalStart: backstop.startComponents(), intervalEnd: backstop.endComponents(), repeats: false))
+            intervalStart: backstop.startComponents(), intervalEnd: backstop.endComponents(), repeats: false), events: [:])
         return true
     }
 
     /// Whether the system still holds a schedule for `activity` ending at `end`.
-    static func isArmed(_ center: DeviceActivityCenter, _ activity: DeviceActivityName, end: Date) -> Bool {
+    static func isArmed(_ center: any LockSchedules, _ activity: DeviceActivityName, end: Date) -> Bool {
         guard center.activities.contains(activity), let schedule = center.schedule(for: activity),
               let scheduledEnd = Calendar.current.date(from: schedule.intervalEnd) else { return false }
         return abs(scheduledEnd.timeIntervalSince(end)) < 2

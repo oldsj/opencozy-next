@@ -180,9 +180,11 @@ struct ParentSetupView: View {
     @State private var selfTestResult: String?
     @State private var selfTesting = false
     @State private var pairing = PairingFlow()
+    @State private var openError: String?
 
     var body: some View {
         Form {
+            openSection
             PairingSection(flow: pairing)
             if let other = model.otherConfig { ServerSection(other: other) }
             selectionSection
@@ -203,6 +205,56 @@ struct ParentSetupView: View {
         .onChange(of: showingAllowedPicker) { _, showing in
             if !showing { Task { selectionError = await model.saveAlwaysAllowed(allowed) } }
         }
+    }
+
+    /// For a parent beside the device, also without internet. Only here, behind the PIN.
+    private var openSection: some View {
+        Section {
+            if let until = model.openedByParentUntil {
+                // In the button's place, so that a second tap doesn't lock again.
+                Label("Open until \(time(until))", systemImage: "lock.open")
+                Button("Lock now") {
+                    model.closeForParent()
+                    openError = nil
+                    announceLock()
+                }
+            } else {
+                Button("Open for 30 minutes") {
+                    let problem = model.openForParent()
+                    openError = problem
+                    announceLock(problem)
+                }
+                .disabled(model.openingNeeds != nil)
+            }
+        } header: {
+            Text("Open the locked apps")
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                if let openError { Text(openError).foregroundStyle(.red) }
+                if let needs = model.openingNeeds {
+                    Text(needs)
+                } else if model.openedByParentUntil != nil {
+                    Text("The apps lock again by themselves, also without internet. Giving or ending time in OpenCozy doesn't change these 30 minutes.")
+                    if let own = model.childsTimeUntil {
+                        Text("Lock now ends only these 30 minutes. The child's own time runs until \(time(own)).")
+                    }
+                } else {
+                    if let own = model.childsTimeUntil {
+                        Text("The child's own time is running, so the apps are open until \(time(own)).")
+                    }
+                    Text("Works without internet. The apps lock again by themselves. It takes nothing from the child's time, and the history in OpenCozy doesn't show it.")
+                }
+            }
+        }
+    }
+
+    private func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+
+    /// The row that was tapped is gone, so VoiceOver has to say what happened.
+    private func announceLock(_ problem: String? = nil) {
+        let says = problem ?? model.openedByParentUntil.map { "Open until \(time($0))" }
+            ?? model.childsTimeUntil.map { "The child's own time runs until \(time($0))" } ?? "Locked"
+        AccessibilityNotification.Announcement(says).post()
     }
 
     private var selectionSection: some View {

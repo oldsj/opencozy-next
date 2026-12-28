@@ -173,6 +173,7 @@ public struct SharedStore: Sendable {
     private static let shieldContentKey = "shieldContent.v1"
     private static let scheduledEndKey = "scheduledEnd.v1"
     private static let oneMoreMinuteKey = "oneMoreMinute.v1"
+    private static let openedByParentKey = "openedByParent.v1"
     private static let oneMoreMinuteEpochKey = "oneMoreMinuteEpoch.v1"
     private static let lockEpochKey = "lockEpoch.v1"
     private static let serverWindowSeenKey = "serverWindowSeen.v1"
@@ -229,9 +230,9 @@ public struct SharedStore: Sendable {
         nonmutating set { defaults?.set(newValue, forKey: Self.childKey) }
     }
 
-    /// Whether time can be running here: a server has said until when (or that it's locked), or
-    /// "one more minute" is on. Not once the device is unpaired or refused (`lockNow`).
-    public var followsServerTime: Bool { unlockState != nil || oneMoreMinute != nil }
+    /// Whether time can be running here: a server has said until when (or that it's locked),
+    /// "one more minute" is on, or a parent opened it. Not once the device is unpaired or refused (`lockNow`).
+    public var followsServerTime: Bool { unlockState != nil || oneMoreMinute != nil || openedByParent != nil }
 
     /// The window end the current DeviceActivity schedule was armed for.
     public var scheduledLockAt: Date? {
@@ -267,6 +268,12 @@ public struct SharedStore: Sendable {
     public var oneMoreMinute: UnlockState? {
         get { decode(UnlockState.self, Self.oneMoreMinuteKey) }
         nonmutating set { encode(newValue, Self.oneMoreMinuteKey) }
+    }
+
+    /// The 30 minutes that a parent opened behind the PIN, while they last (`OpenedByParent`).
+    public var openedByParent: UnlockState? {
+        get { decode(UnlockState.self, Self.openedByParentKey) }
+        nonmutating set { encode(newValue, Self.openedByParentKey) }
     }
 
     /// Counts locks that followed a server window. "One more minute" is available
