@@ -57,6 +57,7 @@ pub enum Operation {
     CreateCredential,
     RevokeCredential,
     GetDevice,
+    ReportDeviceLock,
     PairDevice,
     RegisterDevicePush,
     UnregisterDevicePush,
@@ -209,6 +210,7 @@ impl Operation {
         Self::CreateCredential,
         Self::RevokeCredential,
         Self::GetDevice,
+        Self::ReportDeviceLock,
         Self::PairDevice,
         Self::RegisterDevicePush,
         Self::UnregisterDevicePush,
@@ -944,6 +946,19 @@ impl Operation {
                 command: false,
                 recorded: false,
                 body_limit: 65536,
+            },
+            Self::ReportDeviceLock => &Rule {
+                id: "reportDeviceLock",
+                method: "PUT",
+                path: "/device/lock",
+                actors: &[Kind::Device],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
+                body_limit: 512,
             },
             Self::PairDevice => &Rule {
                 id: "pairDevice",
@@ -2504,6 +2519,9 @@ pub enum DevicesRead {
 /// `devices`, every other method.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DevicesChange {
+    ReportDeviceLock {
+        body: DeviceLockReport,
+    },
     PairDevice {
         body: DevicePairRequest,
     },
@@ -3051,6 +3069,9 @@ pub fn read(
             })
         }
         Operation::GetDevice => Request::DevicesRead(DevicesRead::GetDevice),
+        Operation::ReportDeviceLock => Request::DevicesChange(DevicesChange::ReportDeviceLock {
+            body: from_body(body)?,
+        }),
         Operation::PairDevice => Request::DevicesChange(DevicesChange::PairDevice {
             body: from_body(body)?,
         }),

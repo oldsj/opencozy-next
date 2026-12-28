@@ -1,0 +1,124 @@
+import DeviceActivity
+import FamilyControls
+import Foundation
+import Testing
+@testable import OpenCozy
+
+/// The ways to a device that is open with no time left: each is closed, or parents hear of it.
+struct OpenWithoutTimeTests {
+    private static let start = ClockReading(wall: Date(timeIntervalSince1970: 1_800_000_000), monotonic: 5_000, bootSession: "boot-a", timeZone: "UTC")
+    private static func at(_ minutes: Double) -> ClockReading { start.advanced(by: minutes * 60) }
+
+    private let system = StandInSystem()
+    private let lock: ScreenTimeLock
+
+    init() throws { lock = try system.lock() }
+
+    /// Every callback of the window is lost, and the app is closed.
+    @Test func anHourlyRoundLocksWhatNothingElseDid() {
+        lock.update(unlockedUntil: Self.at(20).wall, clock: Self.at(0))
+        #expect(lock.reconcile(clock: Self.at(10), context: .intervalStart) == .unlocked(until: Self.at(20).wall), "it leaves running time alone")
+        #expect(lock.store.openUntil == Self.at(20).wall)
+        #expect(lock.reconcile(clock: Self.at(60), context: .intervalStart) == .shielded)
+        #expect(lock.store.openUntil == nil)
+    }
+
+    @Test func theRoundsCallEveryHourOfEveryDay() {
+        lock.reconcile(clock: Self.at(0))
+        let rounds = DeviceActivityName.rounds.compactMap { system.schedules[$0] }
+        #expect(!rounds.contains { !$0.repeats })
+        #expect(rounds.flatMap { [$0.intervalStart.hour!, $0.intervalEnd.hour!] }.sorted() == Array(0..<24))
+        // With a window, its backstop and the self-test it stays under Apple's 20.
+        #expect(rounds.count + 3 <= 20)
+        // The system lost one: the next look puts it back.
+        system.schedules[DeviceActivityName.rounds[3]] = nil
+        lock.reconcile(clock: Self.at(1))
+        #expect(Set(system.activities).isSuperset(of: DeviceActivityName.rounds))
+    }
+
+    /// More single apps than one store takes.
+    @Test func manyAppsAreSpreadAndNoneIsLeftOut() {
+        let apps = Set((0..<120).map { String($0) })
+        let plan = ShieldPlan.make(applications: apps, categories: Set<Int>(), alwaysAllowed: ["7"])
+        let groups = plan.groups { $0 }
+        #expect(groups.map(\.count) == [50, 50, 19])
+        #expect(groups.reduce(into: Set()) { $0.formUnion($1) } == apps.subtracting(["7"]))
+        #expect(plan.groups { $0 } == groups)
+        #expect(ShieldPlan.make(applications: [], categories: [1], alwaysAllowed: apps).categoryExceptions.count == 50)
+    }
+
+    @Test func itKnowsSinceWhenItWasOpenTooLong() {
+        lock.update(unlockedUntil: Self.at(20).wall, clock: Self.at(0))
+        #expect(lock.openTooLongSince(clock: Self.at(19)) == nil)
+        #expect(lock.openTooLongSince(clock: Self.at(24)) == nil, "a callback may take a moment")
+        #expect(lock.openTooLongSince(clock: Self.at(60)) == Self.at(20).wall)
+        // Off since before the end, and on again for ten minutes.
+        var restarted = Self.at(300)
+        (restarted.bootSession, restarted.monotonic) = ("boot-b", 600)
+        #expect(lock.openTooLongSince(clock: restarted) == Self.at(290).wall)
+        lock.reconcile(clock: Self.at(60))
+        #expect(lock.openTooLongSince(clock: Self.at(90)) == nil, "it is locked")
+    }
+
+    @Test func afterThePermissionWasGoneTheAppsHaveToBeChosenAgain() throws {
+        #expect(!lock.needsApps)
+        lock.permissionLost()
+        #expect(lock.needsApps)
+        try lock.saveSelection(#require(lock.selection))
+        #expect(!lock.needsApps)
+    }
+
+    @Test func theReportSaysWhyItIsOpen() {
+        let report = { (minute: Double) in DeviceLockReport(lock, permitted: true, clock: Self.at(minute)) }
+        lock.reconcile(clock: Self.at(0))
+        #expect(report(0).state == .locked)
+        lock.update(unlockedUntil: Self.at(20).wall, clock: Self.at(0))
+        #expect(report(5).state == .open && report(5).openSeconds == 900 && report(5).byParent == nil)
+        #expect(report(6).isOldNews(after: report(5), seconds: 60))
+        lock.openForParent(clock: Self.at(6))
+        #expect(report(6).openSeconds == 1800 && report(6).byParent == true)
+        #expect(!report(6).isOldNews(after: report(5), seconds: 60))
+        #expect(DeviceLockReport(lock, permitted: false, clock: Self.at(6)).state == .noPermission)
+    }
+}
+
+/// What reaches the server.
+@MainActor
+@Suite(.serialized)
+struct LockReportTests {
+    actor Heard { var reports: [DeviceLockReport] = []; func add(_ report: DeviceLockReport) { reports.append(report) } }
+    struct API: OpenCozyAPI {
+        let heard: Heard
+        var fails = false
+        func device() async throws -> DeviceInfo { try await FixtureAPI().device() }
+        func screenTime(childId: String) async throws -> (ScreenTime, receivedAt: Date) { try await FixtureAPI().screenTime(childId: childId) }
+        func reportLock(_ report: DeviceLockReport) async throws {
+            await heard.add(report)
+            if fails { throw APIError.notConfigured }
+        }
+    }
+
+    @Test func aMissingPermissionIsHeardOnceAlthoughNothingElseIsSynced() async throws {
+        let heard = Heard(), lock = try StandInSystem().lock()
+        let model = AppModel(preview: API(heard: heard), lock: lock, authorization: .denied)
+        model.permissionDelay = .zero
+        await model.refresh()
+        await model.refresh()
+        #expect(await heard.reports.map(\.state) == [.noPermission])
+        #expect(lock.needsApps)
+        #expect(model.lastSync == nil)
+    }
+
+    @Test func aLateLockIsKeptUntilItWasHeard() async throws {
+        let heard = Heard(), lock = try StandInSystem().lock()
+        lock.store.openUntil = Date.now.addingTimeInterval(-3600)
+        await AppModel(preview: API(heard: heard, fails: true), lock: lock).refresh()
+        #expect(lock.store.lateLock != nil)
+        let model = AppModel(preview: API(heard: heard), lock: lock)
+        await model.refresh()
+        #expect(lock.store.lateLock == nil)
+        let late = await heard.reports.compactMap(\.late)
+        #expect(late.count == 2 && late[0].overSecondsAgo - late[0].lockedSecondsAgo > 3500)
+        #expect(!model.syncFailed)
+    }
+}

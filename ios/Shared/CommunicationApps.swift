@@ -41,10 +41,22 @@ public struct ShieldPlan<App: Hashable, Category: Hashable>: Equatable {
     /// Apps exempt from the category shield.
     public var categoryExceptions: Set<App>
 
+    /// Apple's limit for the exceptions of a category shield. For single apps it documents none, but
+    /// developers report that a store with more than 50 locks none of them.
+    public static var limit: Int { 50 }
+
     public static func make(applications: Set<App>, categories: Set<Category>, alwaysAllowed: Set<App>) -> ShieldPlan {
         let locked = applications.subtracting(alwaysAllowed)
         return ShieldPlan(applications: locked.isEmpty ? nil : locked,
                           categories: categories.isEmpty ? nil : categories,
-                          categoryExceptions: categories.isEmpty ? [] : alwaysAllowed)
+                          // One too many could undo the whole shield. Better that one app too many is locked.
+                          categoryExceptions: categories.isEmpty ? [] : Set(alwaysAllowed.prefix(limit)))
+    }
+
+    /// The single apps in groups that one store takes, in the same order each time, so that an app
+    /// doesn't move to another store while the shield is made again.
+    public func groups(by key: (App) -> String) -> [Set<App>] {
+        let sorted = (applications ?? []).map { (key($0), $0) }.sorted { $0.0 < $1.0 }.map(\.1)
+        return stride(from: 0, to: sorted.count, by: Self.limit).map { Set(sorted[$0..<min($0 + Self.limit, sorted.count)]) }
     }
 }

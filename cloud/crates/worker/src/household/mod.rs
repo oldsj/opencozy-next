@@ -23,6 +23,7 @@ mod learning;
 mod live;
 #[cfg(feature = "local")]
 mod local;
+mod locks;
 mod meals;
 mod operator;
 mod people;
@@ -86,6 +87,7 @@ const AREAS: &[Area] = &[
     ("learning", learning::STEPS),
     #[cfg(feature = "local")]
     ("local", local::STEPS),
+    ("locks", locks::STEPS),
     ("meals", meals::STEPS),
     ("people", people::STEPS),
     ("points", points::STEPS),

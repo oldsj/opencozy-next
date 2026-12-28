@@ -77,6 +77,10 @@ pub enum What {
     Answered(Uuid),
     /// This child's device hasn't been heard from for days.
     DeviceSilent(Uuid),
+    /// Nothing is locked on this child's device: a parent has to do something on it.
+    NotLocked(Uuid),
+    /// This child's device locked only a while after its time was over.
+    LockedLate(Uuid),
     /// The house stopped asking who may watch, and asks again.
     HouseSilent,
     HouseBack,
@@ -101,6 +105,7 @@ impl What {
                 | Self::WallMoved(_)
                 | Self::BackupFailed
                 | Self::ParentAdded(_)
+                | Self::NotLocked(_)
                 | Self::Ends(Thing::ChildsApp, _)
         )
     }
@@ -125,6 +130,10 @@ impl What {
             Self::ParentAdded(parent) => (
                 "SELECT 'true' AS json FROM adult WHERE id = ?1->>'id' AND removed IS NULL",
                 Some(parent),
+            ),
+            Self::NotLocked(device) => (
+                "SELECT 'true' AS json FROM device_lock WHERE device = ?1->>'id' AND state IN ('no_permission', 'needs_apps')",
+                Some(device),
             ),
             _ => return Ok(true),
         };
@@ -233,6 +242,16 @@ fn words(what: Option<What>, when: &str) -> Words {
             "A child’s iPad has gone quiet",
             "It hasn’t been in touch for three days. Check that it is on and online.",
             format!("device/{device}"),
+        ),
+        Some(What::NotLocked(device)) => notice(
+            "A child’s iPad isn’t locked",
+            "Its apps are open, also without time. Devices in OpenCozy says what to do.",
+            format!("lock/{device}"),
+        ),
+        Some(What::LockedLate(device)) => notice(
+            "A child’s iPad locked too late",
+            "Its time was over, and its apps may have stayed open. Devices in OpenCozy says since when.",
+            format!("late/{device}"),
         ),
         Some(What::HouseSilent) => notice(
             "Your home has lost touch with OpenCozy",

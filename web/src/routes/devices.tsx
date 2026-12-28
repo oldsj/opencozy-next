@@ -18,6 +18,7 @@ import {
   QrCode,
   qrModulesFromRows,
   Section,
+  Tag,
   Textarea,
   ListDetail,
 } from '@app/design';
@@ -25,6 +26,8 @@ import {
 import { $api, errorMessage, useAttempts, type Child, type Device, type DevicePairingOffer } from '../api/client';
 import { EditSheet, useOpenEditor, useChanged } from '../edits';
 import { useFamilyTime } from '../offline/clock';
+import { lockWords } from './device-lock';
+import { LockNotice } from './device-lock-notice';
 import { Phones } from './phones';
 import { useReauth } from './reauth';
 
@@ -135,6 +138,7 @@ export function DevicesPage() {
         }
       />
       {paired && <Notice tone="success">{paired} is paired.</Notice>}
+      {list.map((d) => <LockNotice key={d.id} device={d} />)}
       {offer.error && !reauth.needsSignIn(offer.error) && !pairing && <Notice tone="error">{errorMessage(offer.error)}</Notice>}
       <Section title="Paired" count={list.length}>
         {list.length === 0 ? (
@@ -154,6 +158,7 @@ export function DevicesPage() {
                   d.lastSeenAt ? `seen ${time(d.lastSeenAt)}` : 'not seen yet',
                   ...(d.appEndsAt ? [`app ends ${date(d.appEndsAt)}, install it again`] : []),
                 ].join(' · ')}
+                trailing={d.lock && <Tag tone={lockWords(d.lock, time).tone}>{lockWords(d.lock, time).tag}</Tag>}
                 action={{ label: `Rename ${d.name}`, current: renaming?.id === d.id || reassigning?.id === d.id, onClick: choose(() => { update.reset(); setNewName(d.name); setRenaming(d); }) }}
               />
             ))}

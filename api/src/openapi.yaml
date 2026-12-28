@@ -149,6 +149,8 @@ paths:
     $ref: devices.yaml#/device
   /device:
     $ref: devices.yaml#/self
+  /device/lock:
+    $ref: devices.yaml#/lock
   /device/pair:
     $ref: devices.yaml#/pair
   /device/web-session:

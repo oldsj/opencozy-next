@@ -547,6 +547,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/device/lock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say whether this device's apps are locked
+         * @description Sent after a sync when it isn't what the device said last, also when it can't lock anything. `openSeconds` comes with `open`, and only then: it locks by itself after that, whatever it hears. `late` is sent until it is answered, and may arrive twice.
+         */
+        put: operations["reportDeviceLock"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/device/pair": {
         parameters: {
             query?: never;
@@ -2659,6 +2679,27 @@ export interface components {
             name: string;
             color: components["schemas"]["ProfileColor"];
         };
+        DeviceLock: {
+            /**
+             * @description What the device last said, seen from here. `open`: the child has time. `open_by_parent`: a parent opened it on the device, behind the PIN. `open_without_time`: it is open for longer than the child has time. `unheard`: its time is over, when it locks by itself, but it hasn't said so. `no_permission` and `needs_apps`: nothing is locked, until a parent gives the Screen Time permission on it, or chooses the apps to lock
+             * @enum {string}
+             */
+            state: "locked" | "open" | "open_by_parent" | "open_without_time" | "unheard" | "no_permission" | "needs_apps";
+            /** Format: date-time */
+            since: string;
+            /**
+             * Format: date-time
+             * @description When it locks by itself, or should have
+             */
+            until?: string;
+            /** @description In the last seven days its time was over, and the apps locked only later */
+            late?: {
+                /** Format: date-time */
+                overAt: string;
+                /** Format: date-time */
+                lockedAt: string;
+            };
+        };
         /** @description `child` is null when the device's child was archived. Such a device can't act (its signed requests get 401) until an adult gives it to another child. */
         Device: {
             id: components["schemas"]["Id"];
@@ -2675,6 +2716,8 @@ export interface components {
              * @description When the app on it stops opening, if that is less than 30 days away or over
              */
             appEndsAt?: string;
+            /** @description Only in the list, and only once the device has said it */
+            lock?: components["schemas"]["DeviceLock"];
         };
         /** @description Shown on a locked device's shield */
         LockMessage: string;
@@ -2713,6 +2756,21 @@ export interface components {
             household: components["schemas"]["DeviceHousehold"];
             /** Format: date-time */
             serverTime: string;
+        };
+        DeviceLockReport: {
+            /**
+             * @description `no_permission`: it may not lock anything, because the Screen Time permission is missing. `needs_apps`: it doesn't know which apps to lock, and a parent has to choose them on it
+             * @enum {string}
+             */
+            state: "locked" | "open" | "no_permission" | "needs_apps";
+            openSeconds?: number;
+            /** @description It is open that long because a parent opened it on the device, behind the PIN */
+            byParent?: boolean;
+            /** @description The time was over, and the apps locked only later */
+            late?: {
+                overSecondsAgo: number;
+                lockedSecondsAgo: number;
+            };
         };
         DevicePairRequest: {
             token?: string;
@@ -5294,6 +5352,46 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            default: components["responses"]["Error"];
+        };
+    };
+    reportDeviceLock: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "state": "open",
+                 *       "openSeconds": 1800
+                 *     }
+                 */
+                "application/json": components["schemas"]["DeviceLockReport"];
+            };
+        };
+        responses: {
+            /** @description Heard */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
             default: components["responses"]["Error"];
         };
     };

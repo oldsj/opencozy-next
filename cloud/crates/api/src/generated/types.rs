@@ -899,6 +899,13 @@ pub struct Device {
         skip_serializing_if = "Option::is_none"
     )]
     pub last_seen_at: Option<Timestamp>,
+    /// Only in the list, and only once the device has said it
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub lock: Option<DeviceLock>,
     #[serde(
         rename = "madeBy",
         default,
@@ -947,6 +954,128 @@ impl Limits for DeviceHousehold {
         length("lockMessage", &self.lock_message, 1, 200)?;
         Ok(())
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceLock {
+    /// In the last seven days its time was over, and the apps locked only later
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub late: Option<DeviceLockLate>,
+    pub since: Timestamp,
+    /// What the device last said, seen from here. `open`: the child has time. `open_by_parent`: a parent opened it on the device, behind the PIN. `open_without_time`: it is open for longer than the child has time. `unheard`: its time is over, when it locks by itself, but it hasn't said so. `no_permission` and `needs_apps`: nothing is locked, until a parent gives the Screen Time permission on it, or chooses the apps to lock
+    pub state: DeviceLockState,
+    /// When it locks by itself, or should have
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub until: Option<Timestamp>,
+}
+
+/// In the last seven days its time was over, and the apps locked only later
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceLockLate {
+    #[serde(rename = "lockedAt")]
+    pub locked_at: Timestamp,
+    #[serde(rename = "overAt")]
+    pub over_at: Timestamp,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct DeviceLockReport {
+    /// It is open that long because a parent opened it on the device, behind the PIN
+    #[serde(
+        rename = "byParent",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub by_parent: Option<bool>,
+    /// The time was over, and the apps locked only later
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub late: Option<DeviceLockReportLate>,
+    #[serde(
+        rename = "openSeconds",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub open_seconds: Option<i64>,
+    /// `no_permission`: it may not lock anything, because the Screen Time permission is missing. `needs_apps`: it doesn't know which apps to lock, and a parent has to choose them on it
+    pub state: DeviceLockReportState,
+}
+
+limited!(DeviceLockReport);
+impl Limits for DeviceLockReport {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.open_seconds {
+            whole("openSeconds", one, 1, 2592000)?;
+        }
+        Ok(())
+    }
+}
+
+/// The time was over, and the apps locked only later
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct DeviceLockReportLate {
+    #[serde(rename = "lockedSecondsAgo")]
+    pub locked_seconds_ago: i64,
+    #[serde(rename = "overSecondsAgo")]
+    pub over_seconds_ago: i64,
+}
+
+limited!(DeviceLockReportLate);
+impl Limits for DeviceLockReportLate {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("lockedSecondsAgo", &self.locked_seconds_ago, 0, 2592000)?;
+        whole("overSecondsAgo", &self.over_seconds_ago, 0, 2592000)?;
+        Ok(())
+    }
+}
+
+/// `no_permission`: it may not lock anything, because the Screen Time permission is missing. `needs_apps`: it doesn't know which apps to lock, and a parent has to choose them on it
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DeviceLockReportState {
+    #[serde(rename = "locked")]
+    Locked,
+    #[serde(rename = "open")]
+    Open,
+    #[serde(rename = "no_permission")]
+    NoPermission,
+    #[serde(rename = "needs_apps")]
+    NeedsApps,
+}
+
+/// What the device last said, seen from here. `open`: the child has time. `open_by_parent`: a parent opened it on the device, behind the PIN. `open_without_time`: it is open for longer than the child has time. `unheard`: its time is over, when it locks by itself, but it hasn't said so. `no_permission` and `needs_apps`: nothing is locked, until a parent gives the Screen Time permission on it, or chooses the apps to lock
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DeviceLockState {
+    #[serde(rename = "locked")]
+    Locked,
+    #[serde(rename = "open")]
+    Open,
+    #[serde(rename = "open_by_parent")]
+    OpenByParent,
+    #[serde(rename = "open_without_time")]
+    OpenWithoutTime,
+    #[serde(rename = "unheard")]
+    Unheard,
+    #[serde(rename = "no_permission")]
+    NoPermission,
+    #[serde(rename = "needs_apps")]
+    NeedsApps,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

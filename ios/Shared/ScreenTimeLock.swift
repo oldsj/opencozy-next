@@ -17,6 +17,9 @@ extension DeviceActivityName {
     /// A second, independent schedule ending a minute after the window, so one
     /// lost callback can't leave the shield off (see `ScreenTimeLock.ensureMonitoring`).
     static var backstop: Self { Self("org.opencozy.backstop") }
+    /// Hourly rounds: they lock when every callback of a window was lost, for example because the device was
+    /// off or restarting at its end. Apple's callbacks do get lost, and nothing else runs while the app is closed.
+    static var rounds: [Self] { MonitorPlan.roundHours.map { Self("org.opencozy.round.\($0)") } }
     /// Setup self-test: proves the monitor extension runs and shares the App Group.
     static var selfTest: Self { Self("org.opencozy.self-test") }
 }
@@ -47,8 +50,8 @@ public enum LockDecision: Equatable, Sendable {
     public enum Context: Equatable, Sendable {
         /// The app, or the shield-action extension.
         case ordinary
-        /// `intervalDidStart` in the extension. It shields an expired window but never
-        /// arms: arming from here raced the app, which records the schedule as it arms it.
+        /// `intervalDidStart` in the extension, and an hourly round. It shields an expired window but
+        /// never arms: arming from here raced the app, which records the schedule as it arms it.
         case intervalStart
         /// `intervalWillEndWarning` / `intervalDidEnd` in the extension.
         case intervalEnd
@@ -198,6 +201,7 @@ public struct ScreenTimeLock {
     /// that picker are ignored) and re-applies the shield without them.
     public func saveAlwaysAllowed(_ selection: FamilyActivitySelection) throws {
         guard store.isAvailable else { throw SelectionError.sharedStorageUnavailable }
+        guard selection.applicationTokens.count <= ShieldPlan<ApplicationToken, ActivityCategoryToken>.limit else { throw SelectionError.tooManyAllowed }
         store.alwaysAllowedData = try JSONEncoder().encode(selection.applicationTokens)
         if settings.shield.applications != nil || settings.shield.applicationCategories != nil, let current = self.selection {
             shield(current)
@@ -209,10 +213,13 @@ public struct ScreenTimeLock {
     public func exemptCommunicationApp(_ token: ApplicationToken) {
         var detected = store.detectedCommunicationData.flatMap { try? JSONDecoder().decode(Set<ApplicationToken>.self, from: $0) } ?? []
         if detected.insert(token).inserted { store.detectedCommunicationData = try? JSONEncoder().encode(detected) }
-        if var apps = settings.shield.applications, apps.remove(token) != nil {
-            settings.shield.applications = apps.isEmpty ? nil : apps
+        for settings in shieldStores(store.shieldStores) {
+            if var apps = settings.shield.applications, apps.remove(token) != nil {
+                settings.shield.applications = apps.isEmpty ? nil : apps
+            }
         }
-        if case .specific(let categories, let except) = settings.shield.applicationCategories, !except.contains(token) {
+        if case .specific(let categories, let except) = settings.shield.applicationCategories, !except.contains(token),
+           except.count < ShieldPlan<ApplicationToken, ActivityCategoryToken>.limit {
             settings.shield.applicationCategories = .specific(categories, except: except.union([token]))
         }
     }
@@ -220,6 +227,7 @@ public struct ScreenTimeLock {
     public enum SelectionError: LocalizedError, Equatable {
         case sharedStorageUnavailable
         case empty
+        case tooManyAllowed
 
         public var errorDescription: String? {
             switch self {
@@ -227,6 +235,8 @@ public struct ScreenTimeLock {
                 "The App Group isn't available, so the lock can't be shared with the monitor extension. Check the App Groups capability on the app and the monitor."
             case .empty:
                 "Choose at least one app or category. Websites aren't locked. To stop locking, remove OpenCozy's Screen Time access instead."
+            case .tooManyAllowed:
+                "At most 50 apps can always be allowed. Nothing was changed."
             }
         }
     }
@@ -237,7 +247,29 @@ public struct ScreenTimeLock {
         guard store.isAvailable else { throw SelectionError.sharedStorageUnavailable }
         guard !selection.isEmpty else { throw SelectionError.empty }
         store.selectionData = try JSONEncoder().encode(selection)
+        store.tokensVoid = false
     }
+
+    /// Whether a parent has to choose the apps on this device before anything is locked for sure: none are
+    /// chosen, what was stored can't be read, or the permission was gone since.
+    public var needsApps: Bool { selection?.isEmpty ?? true || store.tokensVoid }
+
+    /// The Screen Time permission is gone, and with it every shield.
+    public func permissionLost() {
+        if store.selectionData != nil, !store.tokensVoid { store.tokensVoid = true }
+    }
+
+    /// Since when this device has been open without time, if nothing has locked it yet. Not counted: the
+    /// time before a restart, when it may have been off, and a few minutes, which a callback may take.
+    public func openTooLongSince(clock: ClockReading = .now()) -> Date? {
+        guard let openUntil = store.openUntil,
+              LockDecision.remaining(state: store.unlockState, bonus: store.oneMoreMinute, parent: store.openedByParent, clock: clock) == nil
+        else { return nil }
+        let since = max(openUntil, clock.wall.addingTimeInterval(-clock.monotonic))
+        return clock.wall.timeIntervalSince(since) >= Self.lateMargin ? since : nil
+    }
+
+    static let lateMargin: TimeInterval = 5 * 60
 
     /// Re-derives the shield from the stored window. Called on app launch,
     /// foreground, after each server sync, from every monitor callback and from the
@@ -287,7 +319,10 @@ public struct ScreenTimeLock {
         guard let selection, !selection.isEmpty else { return .noSelection }
 
         // Not in the monitor: its callback can run just while the app stores new ones.
-        if context == .ordinary { OpenedByParent.dropIfOver(store: store, clock: clock) }
+        if context == .ordinary {
+            OpenedByParent.dropIfOver(store: store, clock: clock)
+            keepRounds()
+        }
 
         let state = store.unlockState
         let decision = LockDecision.decide(state: state, bonus: store.oneMoreMinute, parent: store.openedByParent, clock: clock,
@@ -316,6 +351,7 @@ public struct ScreenTimeLock {
                 return .shielded
             }
             if UnlockPolicy.remaining(state, clock: clock) != nil { OneMoreMinute.serverWindowOpened(store: store) }
+            store.openUntil = lockAt
             unshield()
             return .unlocked(until: lockAt)
         }
@@ -326,6 +362,18 @@ public struct ScreenTimeLock {
     private func shieldAfterWindow(_ selection: FamilyActivitySelection) {
         OneMoreMinute.shielded(store: store)
         shield(selection)
+        store.openUntil = nil
+    }
+
+    /// Has the monitor called every hour. The system keeps these schedules, so most of the time there is
+    /// nothing to do. One that is refused is tried again at the next reconcile.
+    private func keepRounds() {
+        let center = schedules(), there = Set(center.activities)
+        for (round, hour) in zip(DeviceActivityName.rounds, MonitorPlan.roundHours) where !there.contains(round) {
+            guard (try? center.startMonitoring(round, during: DeviceActivitySchedule(
+                intervalStart: DateComponents(hour: hour, minute: 0), intervalEnd: DateComponents(hour: hour + 1, minute: 0), repeats: true), events: [:])) != nil
+            else { return }
+        }
     }
 
     /// The shield's "One more minute" button: lifts the shield for 60 seconds if
@@ -396,7 +444,13 @@ public struct ScreenTimeLock {
         // Communication and other always-allowed apps are taken out of the app
         // list and exempted from the category shield.
         let plan = ShieldPlan.make(applications: selection.applicationTokens, categories: selection.categoryTokens, alwaysAllowed: alwaysAllowed)
-        settings.shield.applications = plan.applications
+        let groups = plan.groups { (try? JSONEncoder().encode($0))?.base64EncodedString() ?? "" }
+        let before = store.shieldStores, stores = shieldStores(max(before, groups.count))
+        if groups.count > before { store.shieldStores = stores.count } // first, or a lost count would keep some locked
+        for (index, settings) in stores.enumerated() {
+            settings.shield.applications = index < groups.count ? groups[index] : nil
+        }
+        if groups.count < before { store.shieldStores = max(1, groups.count) }
         settings.shield.applicationCategories = plan.categories.map { .specific($0, except: plan.categoryExceptions) }
         // Websites are never shielded: browsers stay open (Wikipedia, school sites).
         // Picked categories would otherwise block every site in them, in every
@@ -405,8 +459,13 @@ public struct ScreenTimeLock {
         settings.shield.webDomainCategories = nil
     }
 
+    /// The stores that hold the single apps: the lock's own, and more of them when there are many apps.
+    private func shieldStores(_ count: Int) -> [ManagedSettingsStore] {
+        [settings] + (1..<max(1, count)).map { ManagedSettingsStore(named: .init("org.opencozy.screen-time.\($0 + 1)")) }
+    }
+
     private func unshield() {
-        settings.shield.applications = nil
+        for settings in shieldStores(store.shieldStores) { settings.shield.applications = nil }
         settings.shield.applicationCategories = nil
         settings.shield.webDomains = nil
         settings.shield.webDomainCategories = nil

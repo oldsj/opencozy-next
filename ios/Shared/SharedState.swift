@@ -147,6 +147,12 @@ public struct ScreenTimeEvent: Codable, Equatable, Sendable {
     }
 }
 
+/// The device should have locked at `over`, and did so only at `locked`.
+public struct LateLock: Codable, Equatable, Sendable {
+    public var over: Date
+    public var locked: Date
+}
+
 /// "Ask for more time", pressed on the shield. `requestId` is the server
 /// command's replay key, so the request is created once however often it's sent.
 public struct QueuedTimeRequest: Codable, Equatable, Sendable {
@@ -180,6 +186,10 @@ public struct SharedStore: Sendable {
     private static let eventsKey = "pendingEvents.v1"
     private static let timeRequestKey = "timeRequest.v1"
     private static let webFilterKey = "webFilter.v1"
+    private static let openUntilKey = "openUntil.v1"
+    private static let lateLockKey = "lateLock.v1"
+    private static let tokensVoidKey = "tokensVoid.v1"
+    private static let shieldStoresKey = "shieldStores.v1"
 
     private let suiteName: String?
 
@@ -258,6 +268,31 @@ public struct SharedStore: Sendable {
     public var scheduledEnd: Date? {
         get { decode(Date.self, Self.scheduledEndKey) }
         nonmutating set { encode(newValue, Self.scheduledEndKey) }
+    }
+
+    /// While the shield is lifted: when it has to be back. Gone once it is.
+    public var openUntil: Date? {
+        get { decode(Date.self, Self.openUntilKey) }
+        nonmutating set { encode(newValue, Self.openUntilKey) }
+    }
+
+    /// The device was open after its time, until a server that wants to know has heard it.
+    public var lateLock: LateLock? {
+        get { decode(LateLock.self, Self.lateLockKey) }
+        nonmutating set { encode(newValue, Self.lateLockKey) }
+    }
+
+    /// The Screen Time permission was gone since the apps were chosen. Apple voids the tokens then, so
+    /// a shield made of them may cover nothing.
+    public var tokensVoid: Bool {
+        get { decode(Bool.self, Self.tokensVoidKey) ?? false }
+        nonmutating set { encode(newValue ? true : nil, Self.tokensVoidKey) }
+    }
+
+    /// How many settings stores the shield is spread over (`ScreenTimeLock.shield`).
+    public var shieldStores: Int {
+        get { decode(Int.self, Self.shieldStoresKey) ?? 1 }
+        nonmutating set { encode(newValue, Self.shieldStoresKey) }
     }
 
     /// "One more minute", while it lasts: a 60-second window from the shield button.

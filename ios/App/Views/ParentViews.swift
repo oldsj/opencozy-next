@@ -268,7 +268,7 @@ struct ParentSetupView: View {
                             ? "The child has time until \(time(own)), but this device couldn't set when to lock again. It stays locked and tries again by itself."
                             : "The child's own time is running, so the apps are open until \(time(own)).")
                     }
-                    Text("Works without internet. The apps lock again by themselves. It takes nothing from the child's time, and the history in OpenCozy doesn't show it.")
+                    Text("Works without internet. The apps lock again by themselves. It takes nothing from the child's time. Parents see it in OpenCozy under Devices while it is open. The child's history doesn't show it.")
                 }
             }
         }
@@ -298,6 +298,9 @@ struct ParentSetupView: View {
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 if let selectionError { Text(selectionError).foregroundStyle(.red) }
+                if model.lock.store.tokensVoid {
+                    Text("The Screen Time permission was gone for a while, so these apps may not lock any more. Choose them again.").foregroundStyle(.red)
+                }
                 Text(CommunicationApps.pickerNote)
                 Text("To make sure, add Messages, FaceTime, Phone and Contacts under Always allowed: they're never locked, even inside a locked category.")
                 Text("These apps stay locked except while screen time is running. Don't include OpenCozy itself, or a category that contains it.")
@@ -356,7 +359,7 @@ struct ParentSetupView: View {
 
     private var shieldDescription: String {
         switch model.lockOutcome {
-        case .shielded: "Locked"
+        case .shielded: model.lock.needsApps ? "Choose the apps again" : "Locked"
         case .unlocked(let until): "Unlocked until \(until.formatted(date: .omitted, time: .shortened))"
         case .noSelection: "No apps chosen"
         case nil: "Unknown"

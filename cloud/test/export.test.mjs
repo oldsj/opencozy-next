@@ -24,6 +24,7 @@ const LEFT_OUT = {
   "credential.door": "a hash of what opens the door",
   "credential.public_key": "a device's key",
   "device.silent": "whether parents were told that it is silent",
+  device_lock: "what a device said last about its lock",
   door_change: "what the Directory hasn't heard yet",
   brought: "what each child had at the move: their points and time from before are listed",
   ending: "when an app or a phone's sign-in ends, and whether parents were told",

@@ -57,6 +57,8 @@ protocol OpenCozyAPI: Sendable {
     func askForTime(childId: String, requestId: String) async throws -> TimeRequestStatus
     /// Registers this install's APNs token for the device's child.
     func registerPushToken(_ request: PushTokenRequest) async throws
+    /// Tells the server whether anything is locked here, for the parents. The old one doesn't ask.
+    func reportLock(_ report: DeviceLockReport) async throws
 }
 
 extension OpenCozyAPI {
@@ -65,6 +67,7 @@ extension OpenCozyAPI {
     func confirmLocked(window: String) async throws { throw APIError.notConfigured }
     func askForTime(childId: String, requestId: String) async throws -> TimeRequestStatus { TimeRequestStatus(id: requestId, state: .pending) }
     func registerPushToken(_ request: PushTokenRequest) async throws {}
+    func reportLock(_ report: DeviceLockReport) async throws {}
 }
 
 /// The kid device client: every request is signed by the device key.
@@ -115,6 +118,55 @@ struct HTTPOpenCozyAPI: OpenCozyAPI {
 
     func registerPushToken(_ request: PushTokenRequest) async throws {
         _ = try await http.put("device/push", body: request, headers: ["Idempotency-Key": UUID().uuidString.lowercased()], as: PushTokenResponse.self)
+    }
+
+    func reportLock(_ report: DeviceLockReport) async throws {
+        _ = try await http.send("PUT", "device/lock", body: report, headers: ["Idempotency-Key": UUID().uuidString.lowercased()])
+    }
+}
+
+/// `PUT /api/device/lock` → 204.
+struct DeviceLockReport: Encodable, Equatable, Sendable {
+    enum State: String, Encodable, Sendable {
+        case locked, open
+        case noPermission = "no_permission"
+        case needsApps = "needs_apps"
+    }
+
+    struct Late: Encodable, Equatable, Sendable {
+        var overSecondsAgo: Int
+        var lockedSecondsAgo: Int
+    }
+
+    var state: State
+    /// How long it stays open by itself; only with `open`.
+    var openSeconds: Int?
+    var byParent: Bool?
+    var late: Late?
+
+    /// The most the server takes.
+    private static let longest = 30 * 24 * 60 * 60
+
+    init(_ lock: ScreenTimeLock, permitted: Bool, clock: ClockReading = .now()) {
+        state = !permitted ? .noPermission : lock.needsApps ? .needsApps : .locked
+        if state == .locked, let left = LockDecision.remaining(state: lock.store.unlockState, bonus: lock.store.oneMoreMinute,
+                                                               parent: lock.store.openedByParent, clock: clock), lock.store.openUntil != nil {
+            state = .open
+            openSeconds = min(max(1, Int(left.rounded(.up))), Self.longest)
+            // Whoever's time ends last is why it is open that long.
+            let own = lock.childsTime(clock: clock), parents = lock.openedByParent(clock: clock)
+            if let parents, own.map({ $0 < parents }) ?? true { byParent = true }
+        }
+        late = lock.store.lateLock.map { late in
+            let ago = { (date: Date) in min(max(0, Int(clock.wall.timeIntervalSince(date).rounded())), Self.longest) }
+            return Late(overSecondsAgo: ago(late.over), lockedSecondsAgo: ago(late.locked))
+        }
+    }
+
+    /// Whether the server knows this already, if `other` was sent `seconds` ago. Clocks and requests take a moment.
+    func isOldNews(after other: DeviceLockReport, seconds: TimeInterval) -> Bool {
+        guard late == nil, state == other.state, byParent == other.byParent else { return false }
+        return abs(Double(openSeconds ?? 0) - (Double(other.openSeconds ?? 0) - (openSeconds == nil ? 0 : seconds))) < 5
     }
 }
 
