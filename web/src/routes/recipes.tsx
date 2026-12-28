@@ -1,12 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { useState, type SyntheticEvent } from 'react';
 import { BookOpen } from 'lucide-react';
 
-import { Button, ButtonPrimary, EmptyState, Input, List, ListRow, Notice, PageHeader, Section, Textarea } from '@app/design';
+import { Button, ButtonPrimary, EmptyState, Input, List, ListRow, Notice, PageHeader, Section, Textarea, ListDetail, Sheet } from '@app/design';
 
 import { $api, errorMessage, idempotencyKey, type Recipe } from '../api/client';
-import { RouterButtonLink } from '../link';
+import { EditSheet } from '../edits';
 import { RECIPE_TITLE_MAX } from './meals';
 
 const INGREDIENT_MAX = 200;
@@ -15,17 +15,26 @@ const ITEMS_MAX = 40;
 
 // Manage: the household's recipes, by title.
 export function RecipesPage() {
+  return <RecipeBook />;
+}
+
+export function RecipePage({ recipeId }: { recipeId: string }) {
+  return <RecipeBook selected={recipeId} />;
+}
+
+function RecipeBook({ selected }: { selected?: string }) {
+  const navigate = useNavigate();
   const [archived, setArchived] = useState(false);
   const recipes = $api.useQuery('get', '/recipes', { params: { query: archived ? { archived: true } : {} } });
   const list = recipes.data?.recipes ?? [];
   return (
-    <>
+    <ListDetail prompt="Choose a recipe to see how to make it">
       <PageHeader
         title="Recipes"
         description="What the family cooks."
         actions={
           <>
-            <RouterButtonLink to="/recipes/$recipeId" params={{ recipeId: 'new' }} variant="primary">Add recipe</RouterButtonLink>
+            <ButtonPrimary onClick={() => { void navigate({ to: '/recipes/$recipeId', params: { recipeId: 'new' } }); }}>Add recipe</ButtonPrimary>
             <Button variant="quiet" onClick={() => { setArchived(!archived); }}>
               {archived ? 'Hide archived' : 'Show archived'}
             </Button>
@@ -39,15 +48,14 @@ export function RecipesPage() {
             {list.map((r) => (
               <ListRow
                 key={r.id}
-                stackOnNarrow
                 muted={r.archived}
                 title={r.title}
                 meta={[`Serves ${String(r.servings)}`, r.archived && 'Archived'].filter(Boolean).join(' · ')}
-                trailing={
-                  <Link to="/recipes/$recipeId" params={{ recipeId: r.id }} aria-label={`Open ${r.title}`}>
-                    Open
-                  </Link>
-                }
+                action={{
+                  label: `Open ${r.title}`,
+                  current: r.id === selected,
+                  onClick: () => { void navigate({ to: '/recipes/$recipeId', params: { recipeId: r.id } }); },
+                }}
               />
             ))}
           </List>
@@ -55,33 +63,30 @@ export function RecipesPage() {
       ) : (
         recipes.isSuccess && <EmptyState variant="surface" icon={BookOpen} title="No recipes yet" description="Add the family’s favorites to plan meals with them." />
       )}
-    </>
+      {selected && <RecipeDetail recipeId={selected} onClose={() => { void navigate({ to: '/recipes', ignoreBlocker: true }); }} />}
+    </ListDetail>
   );
 }
 
-// One recipe: the cook-from view, or the editor ("new" adds one).
-export function RecipePage({ recipeId }: { recipeId: string }) {
+function RecipeDetail({ recipeId, onClose }: { recipeId: string; onClose: () => void }) {
   const isNew = recipeId === 'new';
   const recipe = $api.useQuery('get', '/recipes/{recipeId}', { params: { path: { recipeId } } }, { enabled: !isNew });
   const [editing, setEditing] = useState(false);
 
-  if (isNew) return <RecipeForm />;
-  if (recipe.error) return <Notice tone="error">{errorMessage(recipe.error)}</Notice>;
+  if (isNew) return <RecipeForm onDone={onClose} />;
+  if (recipe.error) return <Sheet open placement="detail" title="Recipe" onClose={onClose}><Notice tone="error">{errorMessage(recipe.error)}</Notice></Sheet>;
   if (!recipe.data) return null;
   const r = recipe.data;
   if (editing) return <RecipeForm recipe={r} onDone={() => { setEditing(false); }} />;
   return (
-    <>
-      <PageHeader
-        title={r.title}
-        description={[`Serves ${String(r.servings)}`, r.archived && 'Archived'].filter(Boolean).join(' · ')}
-        actions={
-          <>
-            <RouterButtonLink to="/recipes" variant="quiet">All recipes</RouterButtonLink>
-            <Button onClick={() => { setEditing(true); }}>Edit</Button>
-          </>
-        }
-      />
+    <Sheet
+      open
+      placement="detail"
+      title={r.title}
+      onClose={onClose}
+      description={[`Serves ${String(r.servings)}`, r.archived && 'Archived'].filter(Boolean).join(' · ')}
+      footer={<Button onClick={() => { setEditing(true); }}>Edit</Button>}
+    >
       <Section title="Ingredients" count={r.ingredients.length}>
         <ul className="grid gap-2">
           {r.ingredients.map((x, i) => (
@@ -96,11 +101,11 @@ export function RecipePage({ recipeId }: { recipeId: string }) {
           ))}
         </ol>
       </Section>
-    </>
+    </Sheet>
   );
 }
 
-function RecipeForm({ recipe, onDone }: { recipe?: Recipe; onDone?: () => void }) {
+function RecipeForm({ recipe, onDone }: { recipe?: Recipe; onDone: () => void }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [title, setTitle] = useState(recipe?.title ?? '');
@@ -109,14 +114,14 @@ function RecipeForm({ recipe, onDone }: { recipe?: Recipe; onDone?: () => void }
   const [steps, setSteps] = useState<string[]>(recipe?.steps.length ? recipe.steps : ['']);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['get', '/recipes'] });
   const create = $api.useMutation('post', '/recipes', {
-    onSuccess: (r) => { void refresh(); void navigate({ to: '/recipes/$recipeId', params: { recipeId: r.id } }); },
+    onSuccess: (r) => { void refresh(); void navigate({ to: '/recipes/$recipeId', params: { recipeId: r.id }, ignoreBlocker: true }); },
   });
   const update = $api.useMutation('put', '/recipes/{recipeId}', {
     onSuccess: (r) => {
       queryClient.setQueryData(['get', '/recipes/{recipeId}', { params: { path: { recipeId: r.id } } }], r);
       void refresh();
       void queryClient.invalidateQueries({ queryKey: ['get', '/meals'] });
-      onDone?.();
+      onDone();
     },
   });
 
@@ -140,9 +145,19 @@ function RecipeForm({ recipe, onDone }: { recipe?: Recipe; onDone?: () => void }
   const pending = create.isPending || update.isPending;
 
   return (
-    <>
-      <PageHeader title={recipe ? 'Edit recipe' : 'Add recipe'} />
-      <form onSubmit={save(recipe?.archived ?? false)} className="grid gap-6" aria-label={recipe ? 'Edit recipe' : 'Add recipe'}>
+    <EditSheet
+      open
+      onClose={onDone}
+      draft={{ title, servings, ingredients, steps }}
+      title={recipe ? 'Edit recipe' : 'Add recipe'}
+      footer={<ButtonPrimary form="recipe" type="submit" disabled={pending || title.trim() === '' || lines > ITEMS_MAX}>Save recipe</ButtonPrimary>}
+      destructive={recipe && (
+        <Button variant={recipe.archived ? 'secondary' : 'danger'} onClick={save(!recipe.archived)} disabled={pending}>
+          {recipe.archived ? 'Restore' : 'Archive'}
+        </Button>
+      )}
+    >
+      <form id="recipe" onSubmit={save(recipe?.archived ?? false)} className="grid gap-6" aria-label={recipe ? 'Edit recipe' : 'Add recipe'}>
         <Input label="Name" value={title} onChange={(e) => { setTitle(e.target.value); }} maxLength={RECIPE_TITLE_MAX} required />
         <Input label="Serves" type="number" inputMode="numeric" min={1} max={100} value={servings} onChange={(e) => { setServings(e.target.value); }} required />
         <Textarea
@@ -178,16 +193,7 @@ function RecipeForm({ recipe, onDone }: { recipe?: Recipe; onDone?: () => void }
           <Button onClick={() => { setSteps([...steps, '']); }} disabled={steps.length >= ITEMS_MAX}>Add a step</Button>
         </div>
         {error && <Notice tone="error">{errorMessage(error)}</Notice>}
-        <div className="flex flex-wrap gap-3">
-          <ButtonPrimary type="submit" disabled={pending || title.trim() === '' || lines > ITEMS_MAX}>Save recipe</ButtonPrimary>
-          {recipe && (
-            <Button variant={recipe.archived ? 'secondary' : 'danger'} onClick={save(!recipe.archived)} disabled={pending}>
-              {recipe.archived ? 'Restore' : 'Archive'}
-            </Button>
-          )}
-          {recipe ? <Button onClick={onDone}>Cancel</Button> : <RouterButtonLink to="/recipes">Cancel</RouterButtonLink>}
-        </div>
       </form>
-    </>
+    </EditSheet>
   );
 }

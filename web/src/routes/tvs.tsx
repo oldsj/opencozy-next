@@ -20,11 +20,12 @@ import {
   ProfileAvatar,
   Section,
   SegmentedControl,
-  Sheet,
+  TwoColumns,
   Tag,
 } from '@app/design';
 
 import { $api, errorMessage, useAttempts } from '../api/client';
+import { EditSheet, useOpenEditor } from '../edits';
 import { useFamilyTime } from '../offline/clock';
 import { EditError } from './edit-error';
 import { BankedTime, GiveTime } from './screen-time';
@@ -169,6 +170,7 @@ const durations: { value: OpenDuration; label: string }[] = [
 // Manage: the household's TVs. Each row says what the TV is doing now and offers the one thing to
 // do about it; set-up (open hours, the key for the house) is behind Edit.
 export function TvsPage() {
+  const choose = useOpenEditor();
   const time = useFamilyTime();
   const queryClient = useQueryClient();
   const { tvs, skew } = useTvs();
@@ -281,45 +283,8 @@ export function TvsPage() {
     return { meta: tv.power === 'on' ? 'On, offline' : 'Offline until someone is watching' };
   };
 
-  return (
+  const activity = (
     <>
-      <PageHeader
-        title="TVs"
-        description="A TV goes online when someone is watching: a parent, or a child spending their TV time."
-        actions={list.length > 0 && <Button variant="primary" onClick={showOpen}>Open TVs…</Button>}
-      />
-      {rowError && <Notice tone="error">{errorMessage(rowError)}</Notice>}
-
-      <Section title="Now" count={list.length} actions={<Button onClick={() => { startEdit(emptyTv); }}>Add a TV</Button>}>
-        {list.length ? (
-          <List aria-label="TVs">
-            {list.map((tv) => {
-              const s = status(tv);
-              return (
-                <ListRow
-                  key={tv.id}
-                  stackOnNarrow
-                  title={tvTitle(tv)}
-                  meta={s.meta}
-                  trailing={
-                    <>
-                      {s.trailing}
-                      <Button variant="quiet" aria-label={`Edit ${tv.name}`} onClick={() => { startEdit(formOf(tv)); }}>
-                        Edit
-                      </Button>
-                    </>
-                  }
-                >
-                  {s.body}
-                </ListRow>
-              );
-            })}
-          </List>
-        ) : (
-          tvs.isSuccess && <EmptyState variant="surface" icon={Tv} title="No TVs yet" description="Add a TV, then give its key to your router, so that it stays offline until someone is watching." />
-        )}
-      </Section>
-
       {kids.length > 0 && list.length > 0 && (
         <Section title="TV time" description="Earned with rewards, or given here.">
           {kids.map((k) => (
@@ -342,15 +307,49 @@ export function TvsPage() {
           </List>
         </Section>
       )}
+    </>
+  );
+  return (
+    <TwoColumns secondary={activity}>
+      <PageHeader
+        title="TVs"
+        description="A TV goes online when someone is watching: a parent, or a child spending their TV time."
+        actions={list.length > 0 && <Button variant="primary" onClick={choose(showOpen)}>Open TVs…</Button>}
+      />
+      {rowError && <Notice tone="error">{errorMessage(rowError)}</Notice>}
 
-      <Sheet
+      <Section title="Now" count={list.length} actions={<Button onClick={choose(() => { startEdit(emptyTv); })}>Add a TV</Button>}>
+        {list.length ? (
+          <List aria-label="TVs">
+            {list.map((tv) => {
+              const s = status(tv);
+              return (
+                <ListRow
+                  key={tv.id}
+                  stackOnNarrow
+                  title={tvTitle(tv)}
+                  meta={s.meta}
+                  action={{ label: `Edit ${tv.name}`, current: editing?.id === tv.id, onClick: choose(() => { startEdit(formOf(tv)); }) }}
+                  trailing={s.trailing}
+                >
+                  {s.body}
+                </ListRow>
+              );
+            })}
+          </List>
+        ) : (
+          tvs.isSuccess && <EmptyState variant="surface" icon={Tv} title="No TVs yet" description="Add a TV, then give its key to your router, so that it stays offline until someone is watching." />
+        )}
+      </Section>
+
+      <EditSheet
+        draft={{ picked, duration }}
         open={opening}
         onClose={() => { setOpening(false); }}
         title="Open TVs"
         description="Simply online until then: nobody is asked who’s watching and nobody is charged."
         footer={
           <>
-            <Button onClick={() => { setOpening(false); }}>Cancel</Button>
             <Button
               variant="primary"
               disabled={open.isPending || picked.length === 0}
@@ -384,20 +383,21 @@ export function TvsPage() {
             </Notice>
           ))}
         </div>
-      </Sheet>
+      </EditSheet>
 
-      <Sheet
+      <EditSheet
+        key={editing?.id ?? 'new'}
+        draft={editing}
         open={editing !== null}
         onClose={() => { setEditing(null); }}
         title={editing?.id ? `Edit ${editing.name}` : 'Add a TV'}
-        footer={
-          <>
-            {editing?.id && (
+        destructive={editing?.id && (
               <Button variant="danger" className="mr-auto" onClick={() => { setRemoving(list.find((t) => t.id === editing.id) ?? null); }}>
                 Remove…
               </Button>
-            )}
-            <Button onClick={() => { setEditing(null); }}>Cancel</Button>
+        )}
+        footer={
+          <>
             <Button variant="primary" type="submit" form="tv-form" disabled={create.isPending || update.isPending}>
               Save
             </Button>
@@ -439,7 +439,7 @@ export function TvsPage() {
             )}
           </form>
         )}
-      </Sheet>
+      </EditSheet>
 
       <ConfirmDialog
         open={removing !== null}
@@ -456,7 +456,7 @@ export function TvsPage() {
           remove.mutate({ params: { ...k.params, path: { tvId: removing.id } } }, { onSuccess: () => { setRemoving(null); setEditing(null); }, ...k.settled });
         }}
       />
-    </>
+    </TwoColumns>
   );
 }
 
@@ -470,6 +470,7 @@ function ChildTvTime({ child }: { child: TvChild }) {
   const grant = $api.useMutation('post', '/children/{childId}/screen-time/grant', { onSettled: refresh });
   const forfeit = $api.useMutation('post', '/children/{childId}/tv/credits/{creditId}/forfeit', { onSettled: refresh });
   const attempts = useAttempts();
+  const choose = useOpenEditor();
   const [giving, setGiving] = useState(false);
 
   const give = (minutes: number) => {
@@ -499,7 +500,7 @@ function ChildTvTime({ child }: { child: TvChild }) {
         {child.hours && !child.hours.open && child.hours.opensAt && <p className="m-0 text-muted-foreground">Screen time starts at {time(child.hours.opensAt)}</p>}
         {query.isError && <Notice tone="error">{errorMessage(query.error)}</Notice>}
         <div>
-          <Button aria-label={`Give ${child.name} TV time`} onClick={() => { grant.reset(); setGiving(true); }}>Give time…</Button>
+          <Button aria-label={`Give ${child.name} TV time`} onClick={choose(() => { grant.reset(); setGiving(true); })}>Give time…</Button>
         </div>
         <BankedTime
           name={child.name}
@@ -509,7 +510,7 @@ function ChildTvTime({ child }: { child: TvChild }) {
           onTakeBack={takeBack}
         />
       </div>
-      <GiveTime open={giving} tv name={child.name} pending={grant.isPending} error={grant.error} onClose={() => { setGiving(false); }} onGive={give} />
+      {giving && <GiveTime open={giving} tv name={child.name} pending={grant.isPending} error={grant.error} onClose={() => { setGiving(false); }} onGive={give} />}
     </Panel>
   );
 }
