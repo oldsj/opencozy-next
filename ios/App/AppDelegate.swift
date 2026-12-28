@@ -50,6 +50,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUser
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
         // Kid pushes: sync, so a parent's yes lifts the shields at once.
         if roles.role == .kid {
+            // The permission may have gone while the app was closed. Nothing tells it.
+            kid.refreshAuthorizationStatus()
             await kid.refresh()
             return .newData
         }

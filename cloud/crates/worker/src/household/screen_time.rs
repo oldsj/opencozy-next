@@ -331,6 +331,13 @@ pub fn ending(look: &Look, child: Uuid) -> Result<Option<Moment>, Fault> {
     Ok(waiting.map(|waiting| waiting.until))
 }
 
+/// Until when this child's devices may be open, also for time that a parent ended and that still runs on one.
+pub fn open_until(look: &Look, child: Uuid) -> Result<Option<Moment>, Fault> {
+    let ipad = load(look, child, None)?;
+    let ending = ipad.waiting(look.now).map(|waiting| waiting.until);
+    Ok(ipad.unlocked_until(look.now).max(ending))
+}
+
 fn grant(
     change: &Change,
     caller: &Caller,

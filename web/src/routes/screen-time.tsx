@@ -28,6 +28,8 @@ import { EditSheet, useOpenEditor, useDraft } from '../edits';
 import { RouterButtonLink } from '../link';
 import type { components } from '../api/schema.gen';
 import { clockLabel, useFamilyTime } from '../offline/clock';
+import { lockWords } from './device-lock';
+import { LockNotice } from './device-lock-notice';
 import { EditError } from './edit-error';
 import {
   comesBack,
@@ -72,6 +74,9 @@ function ChildScreenTime({ child }: { child: Child }) {
   const path = { params: { path: { childId: child.id } } };
   const query = $api.useQuery('get', '/children/{childId}/screen-time', path, { refetchInterval: 30_000 });
   const now = useServerNow(query.data?.serverTime, query.dataUpdatedAt);
+  const all = $api.useQuery('get', '/devices', {}, { refetchInterval: 30_000 });
+  const devices = all.data?.devices.filter((d) => d.child?.id === child.id) ?? [];
+  const withoutTime = devices.some((d) => d.lock && lockWords(d.lock, time).withoutTime);
   // Every change answers with the new screen time: show it at once, then let others refetch.
   const put = (st: ScreenTime) => {
     queryClient.setQueryData(['get', '/children/{childId}/screen-time', path], st);
@@ -112,6 +117,8 @@ function ChildScreenTime({ child }: { child: Child }) {
     </Tag>
   ) : st?.ending ? (
     <Tag tone="attention">Waiting for the iPad</Tag>
+  ) : withoutTime ? (
+    <Tag tone="attention">Open without time</Tag>
   ) : (
     <Tag tone="neutral">Locked</Tag>
   );
@@ -148,6 +155,7 @@ function ChildScreenTime({ child }: { child: Child }) {
               {[`Waiting for ${child.name}’s iPad to lock, at the latest at ${time(st.ending.until)}`, comesBack(st.ending)].filter(Boolean).join('. ')}.
             </Notice>
           )}
+          {devices.map((d) => <LockNotice key={d.id} device={d} />)}
           <div className="flex flex-wrap gap-3">
             <ButtonPrimary onClick={choose(() => { grant.reset(); setGiving(true); })}>Give time…</ButtonPrimary>
             {s.runningSeconds > 0 && (

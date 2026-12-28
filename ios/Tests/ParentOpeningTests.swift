@@ -1,3 +1,4 @@
+import DeviceActivity
 import Foundation
 import Testing
 @testable import OpenCozy
@@ -136,7 +137,8 @@ struct ParentOpeningTests {
     @Test func aRefusalEndsIt() {
         lock.openForParent(clock: Self.at(0))
         lock.lockNow()
-        #expect(store.openedByParent == nil && system.schedules.isEmpty)
+        #expect(store.openedByParent == nil)
+        #expect(Set(system.activities) == Set(DeviceActivityName.rounds), "only the rounds go on: they lock")
         #expect(lock.reconcile(clock: Self.at(1)) == .shielded)
     }
 

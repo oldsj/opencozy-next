@@ -20,6 +20,7 @@ const NOT_MOVED = {
   command: "answers to requests, thrown away after a week",
   credential: "everybody signs in and pairs again",
   device: "paired again",
+  device_lock: "a device says it again",
   door_change: "what the Directory hasn't heard yet",
   ending: "an app says it again when it registers",
   google_account: "a parent connects it again",

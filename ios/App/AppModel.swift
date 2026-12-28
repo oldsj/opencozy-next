@@ -40,6 +40,10 @@ final class AppModel {
     @ObservationIgnored private var relockTask: Task<Void, Never>?
     /// Between tries to tell the server that ended time no longer counts (`confirmLocked`).
     @ObservationIgnored var confirmRetryDelay: Duration = .seconds(2)
+    /// What the server last heard about the lock, and when (`reportLock`).
+    @ObservationIgnored private var reported: (report: DeviceLockReport, at: ClockReading)?
+    /// Right after a start the system can say for a moment that there is no permission.
+    @ObservationIgnored var permissionDelay: Duration = .seconds(10)
     var errorMessage: String?
 
     /// The child this device belongs to, as the server last said.
@@ -82,14 +86,15 @@ final class AppModel {
 
     /// SwiftUI previews and tests: no Family Controls calls. `api` stands in for the server.
     /// Without it, the app's own clients use `session`. With a `lock`, everything goes through that.
-    init(preview api: (any OpenCozyAPI)?, config: AppConfig = AppConfig(), session: URLSession = .shared, lock: ScreenTimeLock? = nil) {
+    init(preview api: (any OpenCozyAPI)?, config: AppConfig = AppConfig(), session: URLSession = .shared, lock: ScreenTimeLock? = nil,
+         authorization: AuthorizationStatus = .approved) {
         self.pairings = config
         self.lock = lock ?? ScreenTimeLock(store: SharedStore(suiteName: "preview.\(UUID().uuidString)"))
         self.isPreview = true
         self.enforces = lock != nil
         self.preview = api
         self.session = session
-        self.authorizationStatus = .approved
+        self.authorizationStatus = authorization
     }
 
     // MARK: Which server
@@ -138,6 +143,7 @@ final class AppModel {
         accessProblem = nil
         errorMessage = nil
         registeredPushToken = nil
+        reported = nil
         lock.store.openedByParent = nil
         await sync()
     }
@@ -219,7 +225,10 @@ final class AppModel {
     /// If a sync is already running, another pass is queued rather than dropped:
     /// the running pass may have read screen time before a redemption existed.
     private func sync() async {
-        if enforces { apply(lock.reconcile()) }
+        if enforces {
+            noteLateLock()
+            apply(lock.reconcile())
+        }
         guard !isRefreshing else {
             refreshQueued = true
             return
@@ -233,7 +242,9 @@ final class AppModel {
     }
 
     private func syncOnce() async {
-        guard phase == .ready, let api else { return }
+        guard let api else { return }
+        // Nothing is locked, and nothing else is worth asking. But parents have to hear it.
+        guard phase == .ready else { return await reportLock(api: api) }
         let pairing = pairingRevision
         do {
             // The server owns which child this device belongs to.
@@ -253,6 +264,8 @@ final class AppModel {
                 ended = try await fetchScreenTime(api: api, childId: childId)
             }
             guard pairing == pairingRevision else { return }
+            await reportLock(api: api)
+            guard pairing == pairingRevision else { return }
             try await uploadShieldEvents(api: api)
             let asked = try await sendQueuedTimeRequest(api: api, childId: childId)
             await registerPushTokenIfNeeded()
@@ -271,6 +284,37 @@ final class AppModel {
             handleRejection(error)
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Before the lock is put right: it should have been back a while ago. Only while the device is in use, or
+    /// unlocked behind another app. One that lay asleep was open for nobody.
+    private func noteLateLock() {
+        let clock = ClockReading.now()
+        guard UIApplication.shared.isProtectedDataAvailable, let since = lock.openTooLongSince(clock: clock) else { return }
+        lock.store.lateLock = LateLock(over: since, locked: clock.wall)
+    }
+
+    /// Tells the server whether anything is locked here, if that is news. A failure is tried again at the
+    /// next sync, and never keeps the rest of it back.
+    private func reportLock(api: any OpenCozyAPI) async {
+        guard enforces else { return }
+        let pairing = pairingRevision
+        if authorizationStatus != .approved, reported?.report.state != .noPermission {
+            try? await Task.sleep(for: permissionDelay)
+            refreshAuthorizationStatus()
+            // Then the sync that was queued when it came back says more.
+            guard authorizationStatus != .approved, pairing == pairingRevision else { return }
+            lock.permissionLost()
+        }
+        let clock = ClockReading.now(), late = lock.store.lateLock
+        let report = DeviceLockReport(lock, permitted: authorizationStatus == .approved, clock: clock)
+        if let reported, report.isOldNews(after: reported.report, seconds: clock.monotonic - reported.at.monotonic) { return }
+        do {
+            try await api.reportLock(report)
+            guard pairing == pairingRevision else { return }
+            reported = (report, clock)
+            if lock.store.lateLock == late { lock.store.lateLock = nil }
+        } catch {}
     }
 
     /// Sends "one more minute" uses recorded on the shield, then forgets the ones
@@ -528,6 +572,7 @@ final class AppModel {
         pairingRevision += 1
         // On another server now.
         if let serverBefore, self.config.baseURL != serverBefore { lock.store.openedByParent = nil }
+        reported = nil
         // What the server in use said still holds when the other one was paired beside it.
         if paired.side == side {
             // At once: the next request may get lost.

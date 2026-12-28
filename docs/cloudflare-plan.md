@@ -197,6 +197,7 @@ Neither app stores surnames, birthdays or photos, and the apps picked on an iPad
 | Points, banked iPad and TV time | Balances always. Exact times become just the day after 30 days, titles go after a year |
 | What was done each day | Details 30 days, then done or not done for a year. For a chore with a date, as long as the chore is there |
 | iPad and TV history | Details 30 days, then minutes per day for a year |
+| Whether each iPad is locked | What it said last. That it locked too late: a week |
 | Recorded answers to commands | 7 days. To reports from the house: an hour |
 | Calendar | Title and time, from yesterday to about three months ahead. No title of a private event. No descriptions, places or guests, no past |
 | Google accounts that calendars are read from | The address, and a sealed token that only reads calendars, until a parent disconnects the account |

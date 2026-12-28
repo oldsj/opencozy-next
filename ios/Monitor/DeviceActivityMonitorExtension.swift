@@ -32,6 +32,7 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
     override func intervalDidEnd(for activity: DeviceActivityName) {
         super.intervalDidEnd(for: activity)
         guard activity != .selfTest else { return }
-        lock.reconcile(context: .intervalEnd)
+        // The end of a round says nothing about a window: like a start, it only shields one that is over.
+        lock.reconcile(context: DeviceActivityName.rounds.contains(activity) ? .intervalStart : .intervalEnd)
     }
 }

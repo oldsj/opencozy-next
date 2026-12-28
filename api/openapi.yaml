@@ -1463,6 +1463,42 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         default:
           $ref: '#/components/responses/Error'
+  /device/lock:
+    put:
+      operationId: reportDeviceLock
+      summary: Say whether this device's apps are locked
+      description: |
+        Sent after a sync when it isn't what the device said last, also when it can't lock anything. `openSeconds` comes with `open`, and only then: it locks by itself after that, whatever it hears. `late` is sent until it is answered, and may arrive twice.
+      tags:
+        - devices
+      x-actors:
+        - device
+      x-command: true
+      x-body-limit: 512
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceLockReport'
+            example:
+              state: open
+              openSeconds: 1800
+      responses:
+        '204':
+          description: Heard
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        default:
+          $ref: '#/components/responses/Error'
   /device/pair:
     post:
       operationId: pairDevice
@@ -6854,6 +6890,46 @@ components:
           type: string
         color:
           $ref: '#/components/schemas/ProfileColor'
+    DeviceLock:
+      type: object
+      additionalProperties: false
+      required:
+        - state
+        - since
+      properties:
+        state:
+          description: |
+            What the device last said, seen from here. `open`: the child has time. `open_by_parent`: a parent opened it on the device, behind the PIN. `open_without_time`: it is open for longer than the child has time. `unheard`: its time is over, when it locks by itself, but it hasn't said so. `no_permission` and `needs_apps`: nothing is locked, until a parent gives the Screen Time permission on it, or chooses the apps to lock
+          type: string
+          enum:
+            - locked
+            - open
+            - open_by_parent
+            - open_without_time
+            - unheard
+            - no_permission
+            - needs_apps
+        since:
+          type: string
+          format: date-time
+        until:
+          description: When it locks by itself, or should have
+          type: string
+          format: date-time
+        late:
+          description: In the last seven days its time was over, and the apps locked only later
+          type: object
+          additionalProperties: false
+          required:
+            - overAt
+            - lockedAt
+          properties:
+            overAt:
+              type: string
+              format: date-time
+            lockedAt:
+              type: string
+              format: date-time
     Device:
       type: object
       additionalProperties: false
@@ -6888,6 +6964,9 @@ components:
           description: When the app on it stops opening, if that is less than 30 days away or over
           type: string
           format: date-time
+        lock:
+          description: Only in the list, and only once the device has said it
+          $ref: '#/components/schemas/DeviceLock'
     LockMessage:
       type: string
       minLength: 1
@@ -6982,6 +7061,44 @@ components:
         serverTime:
           type: string
           format: date-time
+    DeviceLockReport:
+      type: object
+      additionalProperties: false
+      required:
+        - state
+      properties:
+        state:
+          description: |
+            `no_permission`: it may not lock anything, because the Screen Time permission is missing. `needs_apps`: it doesn't know which apps to lock, and a parent has to choose them on it
+          type: string
+          enum:
+            - locked
+            - open
+            - no_permission
+            - needs_apps
+        openSeconds:
+          type: integer
+          minimum: 1
+          maximum: 2592000
+        byParent:
+          description: It is open that long because a parent opened it on the device, behind the PIN
+          type: boolean
+        late:
+          description: The time was over, and the apps locked only later
+          type: object
+          additionalProperties: false
+          required:
+            - overSecondsAgo
+            - lockedSecondsAgo
+          properties:
+            overSecondsAgo:
+              type: integer
+              minimum: 0
+              maximum: 2592000
+            lockedSecondsAgo:
+              type: integer
+              minimum: 0
+              maximum: 2592000
     DevicePairRequest:
       type: object
       additionalProperties: false

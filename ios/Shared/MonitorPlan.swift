@@ -44,6 +44,10 @@ public struct MonitorPlan: Equatable, Sendable {
         return MonitorPlan(start: now, end: min(end, now.addingTimeInterval(maximumInterval)), warningMinutes: nil)
     }
 
+    /// Every second hour of the day, for an hour. Together their starts and ends call the monitor every
+    /// hour, each day, whatever became of the schedule of a window. Apple allows 20 schedules at once.
+    public static let roundHours = Array(stride(from: 0, to: 24, by: 2))
+
     static let components: Set<Calendar.Component> = [.era, .year, .month, .day, .hour, .minute, .second]
 
     /// Components carry `.timeZone`, so they name an absolute instant: a later

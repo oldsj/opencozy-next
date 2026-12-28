@@ -5,7 +5,7 @@ use super::{
     credentials::{self, Caller, New},
     jobs,
     live::Topic,
-    people,
+    locks, people,
     push::{self, What},
     work::{Change, Look, timestamp},
 };
@@ -84,7 +84,7 @@ pub fn read(look: &Look, caller: &Caller, wanted: DevicesRead) -> Result<Answer,
     match wanted {
         DevicesRead::ListDevices => ok(&Devices {
             default_lock_message: LOCKED.into(),
-            devices: devices(look, None)?,
+            devices: listed(look)?,
             lock_message: lock_message(look)?,
         }),
         DevicesRead::GetDevice => ok(&itself(look, caller.id)?),
@@ -123,6 +123,7 @@ pub fn change(change: &Change, caller: &Caller, wanted: DevicesChange) -> Result
             set_lock_message(change, body.lock_message.as_deref())
         }
         DevicesChange::CreateDeviceWebSession => link(change, caller.id),
+        DevicesChange::ReportDeviceLock { body } => locks::heard(change, caller, &body),
         DevicesChange::RegisterDevicePush { body } => push::register(change, caller, &body),
         DevicesChange::UnregisterDevicePush => push::unregister(change, caller),
         DevicesChange::PairDevice { .. } => Err(not_found()), // the Worker answers it: `front.rs`
@@ -453,6 +454,17 @@ pub fn of_child(look: &Look, child: Uuid) -> Result<Vec<Uuid>, Fault> {
         "SELECT json_quote(id) AS json FROM credential WHERE kind = 'device' AND children ->> '$[0]' = ?1->>'child'",
         json!({"child": child}),
     )
+}
+
+/// All of them, and what each says about its lock.
+fn listed(look: &Look) -> Result<Vec<Device>, Fault> {
+    let mut devices = devices(look, None)?;
+    for device in &mut devices {
+        if let Some(child) = &device.child {
+            device.lock = locks::shown(look, device.id, child.id)?;
+        }
+    }
+    Ok(devices)
 }
 
 /// One of them or all, newest first. One whose child is archived has none.
