@@ -86,38 +86,52 @@ test("the totals are right and name nobody", async () => {
   await parent.post(`/children/${abby}/screen-time/grant`, { minutes: 45 });
   await anHour(parent, abby);
   const before = await fetched("totals", secret);
-  assert.ok(!before.text.includes("moved"), "this family began here");
-  await home.rows(`INSERT INTO brought (child, points, ipad, tv) VALUES ('${abby}', 5, 90, 60), ('${ash}', 7, 0, 3600)`);
+  assert.ok(!/move|Not /.test(before.text), "this family began here, and nothing is owed");
+  await home.rows(`INSERT INTO brought (child, points, ipad, tv) VALUES ('${abby}', 12, 90, 3600), ('${ash}', 7, 0, 3600)`);
+  // Owed: a reward that takes 20 of Abby's points, a chore that waits, and iPad time that has left the bank.
+  const { id: rewardId } = await parent.made("/rewards", { title: "A trip to the lake", cost: 20, kind: "item" });
+  const wall = await home.as("display", { scopes: ["today", "rewards"] });
+  await wall.made(`/children/${abby}/redemptions`, { rewardId });
+  const chore = await parent.made("/chores", { childId: ash, title: "Rake the leaves", points: 3 });
+  assert.equal((await wall.post(`/today/chores/${chore.id}/complete`)).status, 200);
   await parent.post(`/children/${robin}/screen-time/grant`, { minutes: 30, startNow: true });
 
   const totals = await fetched("totals", secret);
   assert.deepEqual([totals.status, totals.headers.get("Content-Type"), totals.headers.get("Cache-Control")], [200, "text/plain; charset=utf-8", "no-store"]);
   assert.match(totals.text.split("\n")[1], /^[A-Z][a-z]+, [A-Z][a-z]+ \d+, 20\d\d, \d+:\d\d [AP]M E[SD]T$/);
   assert.equal(
-    numbers(totals),
+    numbers(totals).replace(/29 min \d+ sec that/, "30 min that"), // seconds went by
     `OpenCozy: points and screen time
 
 A, sky, the 1st added
-  Now: points 25, iPad 45 min, TV 60 min
-  When the family moved here: points 5, iPad 1 min 30 sec, TV 1 min
+  Now: points 5, iPad 45 min, TV 60 min
+  When the family moved here: points 12, iPad 1 min 30 sec, TV 60 min
+  Since then: points -7, iPad +43 min 30 sec, TV 0 min
+  Not handed over yet: rewards for 20 points, which are off the points already
 
 A, sky, the 2nd added
   Now: points 4, iPad 0 min, TV 0 min
   When the family moved here: points 7, iPad 0 min, TV 60 min
+  Since then: points -3, iPad 0 min, TV -60 min
+  Not in the points yet: 3 for finished chores that wait for a parent
 
 R, lilac
   Now: points 0, iPad 0 min, TV 0 min
-  Some of the time is running, so it can still change.
   New since the family moved here
+  Not in the iPad time: 30 min that was started and isn't used up
 
 ?, peach
   Now: points 0, iPad 0 min, TV 0 min
   New since the family moved here
 
-For a parent: with these numbers the family can go on in another app if OpenCozy is gone.
+Archived children who aren't listed: 1
+
+For a parent, if OpenCozy is gone and the family goes on in another app:
+- If that app still has the numbers from the day of the move, add or take off only what stands under "Since then". A child who is new gets "Now".
+- If that app is empty, enter what stands under "Now".
 `,
   );
-  for (const word of [...names.filter((name) => name.length > 1), ...home.children, home.household, "Olive", "Willow", "example.test", "leaves", "movie"]) assert.ok(!totals.text.includes(word), word);
+  for (const word of [...names.filter((name) => name.length > 1), ...home.children, home.household, "Olive", "Willow", "example.test", "leaves", "movie", "lake"]) assert.ok(!totals.text.includes(word), word);
 });
 
 test("a family comes back from the house's copy where nothing is left but SEAL_KEY", async () => {

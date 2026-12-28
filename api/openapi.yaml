@@ -5040,9 +5040,14 @@ paths:
       operationId: getHouseTotals
       summary: What each child has right now, as a text that a parent can read
       description: |
-        Points, banked iPad time and TV time of each child who isn't archived, and what those were when the family moved
-        here from another app, if it did. A child is a letter and a color, such as "A, sky", and never a name; if two
-        would look the same, it also says who was added first. There are no IDs and nothing that a person wrote.
+        Points, banked iPad time and TV time of each child who isn't archived. If the family moved here from another app,
+        also what those were on that day and the change since. Then what these numbers leave out, if there is any: rewards that
+        weren't handed over yet, finished chores that wait for a parent, and iPad time that was started and isn't used up.
+        Of archived children it says how many there are. The last lines tell a parent which numbers another app needs.
+
+        A child is a letter and a color, such as "A, sky", and never a name. The letter is "?" where the first one could be
+        all of a name, as in Chinese or Korean. If two would look the same, it also says who was added first. There are no IDs
+        and nothing that a person wrote.
 
         **This is children's data. Whoever keeps it has to encrypt it first.**
 
@@ -5067,13 +5072,21 @@ paths:
 
                 A, sky
                   Now: points 25, iPad 90 min, TV 45 min
-                  When the family moved here: points 20, iPad 0 min, TV 60 min
+                  When the family moved here: points 20, iPad 100 min, TV 45 min
+                  Since then: points +5, iPad -10 min, TV 0 min
+                  Not handed over yet: rewards for 20 points, which are off the points already
+                  Not in the points yet: 7 for finished chores that wait for a parent
+                  Not in the iPad time: 30 min that was started and isn't used up
 
                 R, sage
                   Now: points 4, iPad 0 min, TV 0 min
                   New since the family moved here
 
-                For a parent: with these numbers the family can go on in another app if OpenCozy is gone.
+                Archived children who aren't listed: 1
+
+                For a parent, if OpenCozy is gone and the family goes on in another app:
+                - If that app still has the numbers from the day of the move, add or take off only what stands under "Since then". A child who is new gets "Now".
+                - If that app is empty, enter what stands under "Now".
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':

@@ -231,7 +231,8 @@ had there, and all of it is kept or nothing (`household/import.rs`).
    Compare the new `family.json` with the one from step 1. If they differ, stop: the family here was made from the first.
 3. `<object> "BackUp"`. This one is the way to a second try: it has the family without the data.
 4. `<object> try-import @/somewhere/private/move.jsonl` says how it would go, and keeps nothing. Then the same with `import`.
-5. `<object> {"Started": true}`.
+5. `<object> {"Started": true}`, and right after it `<object> "BackUp"`. Until the next night the newest backup, also
+   [the house's](#the-copy-at-home), would otherwise be the one from before the import.
 
 It answers how many lines of each kind it took, and `match`: every child has the points, the iPad seconds and the TV
 seconds of the file's last line. If not, it says `no match` and for how many children. A line that it refuses it calls
@@ -328,7 +329,7 @@ next one failed, crashed or never began.
    from its tables, and answers how many rows it has. Nobody can ask it yet.
 3. `<object> {"TakeOver": {"lost": false, "parents": []}}`, at the new one. The old object stops, and then the Directory
    sends everybody to the new one. If it fails, ask again; if it refuses, the family stays where it is. With `lost` it goes on
-   although the old one doesn't answer.
+   although the old one doesn't answer. Then ask it for `"BackUp"`, or the newest one is from before until the next night.
 4. When all is well at the new one, [erase](#erasing-a-copy) the old one. After a practice of only steps 1 and 2, erase
    the new one.
 
@@ -358,9 +359,9 @@ key that has the permission `backup:copy` and is for all children. A parent make
 - `GET /api/house/backup`: the newest backup, sealed, as it lies in R2. `X-OpenCozy-Backup` is its name, and it opens
   under that name only, so the house keeps both. `X-OpenCozy-Backup-Time` says when it was made. A file shorter than
   `Content-Length` was cut off.
-- `GET /api/house/totals`: what each child has right now, as a text for a parent, and what that was when the family moved
-  here. No names: a child is a letter and a color. It is children's data all the same, so whoever keeps it encrypts it
-  first.
+- `GET /api/house/totals`: what each child has right now, what they are owed, and the change since the family moved here, as
+  a text that tells a parent what to enter in another app. No names: a child is a letter and a color. It is children's data
+  all the same, so whoever keeps it encrypts it first.
 
 Once a newer copy is there, the house throws away those older than 30 days, as this server does with its own: by then what a
 family deleted has to be gone from every backup. The newest one stays, however old it is.
@@ -374,12 +375,14 @@ What it takes is a file from home with its name, and `SEAL_KEY`. `ADDRESS_KEY` a
 `TakeOver` tells the new Directory about every door. Keep `SEAL_KEY` and `ADDRESS_KEY` outside Cloudflare all the same:
 the old `ADDRESS_KEY` saves the walls from counting as being on a new network.
 
-1. In the new account make the bucket, set the [secrets](#the-secrets) and [Access](#what-access-has-to-be-set-to), and
-   deploy. With the same `HOST`, walls, devices and keys go on as before. With another one they have to be paired again.
+1. Deploy to the new account as the first time: fill in `HOST`, the domain under `routes` and Access's `vars`, and make the
+   bucket, as `wrangler.jsonc` says; set the [secrets](#the-secrets) and [Access](#what-access-has-to-be-set-to); build the web
+   app into `web/dist` (`pnpm --dir web build` at the root). With the same `HOST`, walls, devices and keys go on as before.
+   With another one they have to be paired again.
 2. Put the file into the bucket under its name, `<household>/<time>`:
    `npx wrangler r2 object put "opencozy-backups/<household>/<time>" --file <file> --remote`.
 3. [The operator](#the-operator) asks `new {"Restore": "<household>/<time>"}`, and then at that object
-   `{"TakeOver": {"lost": true, "parents": []}}`. The family is there, and has started.
+   `{"TakeOver": {"lost": true, "parents": []}}`. The family is there, and has started. `"BackUp"` right after it.
 
 What came after that night is lost. Whoever was removed since is in again, because nobody can tell any more: look at
 "Connections", the walls, the devices and the parents. `test/house_copy.test.mjs` does these steps with a made-up family.

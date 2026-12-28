@@ -4,7 +4,7 @@
 use super::{
     Asked, Household, backup,
     credentials::Caller,
-    people,
+    people, screen_time,
     since_switch::{self, Have, Total},
     work::Look,
 };
@@ -46,25 +46,55 @@ pub fn totals(look: &Look, caller: &Caller) -> Result<Answer, Fault> {
         at.strftime("%A, %B %-d, %Y, %-I:%M %p %Z")
     );
     let moved = since_switch::moved(look)?;
-    let mut children = people::children(look, None)?;
-    children.retain(|child| !child.archived);
+    let (archived, children): (Vec<_>, Vec<_>) = people::children(look, None)?
+        .into_iter()
+        .partition(|child| child.archived);
     for (child, looks) in children.iter().zip(looks(&children)?) {
-        let Have {
-            brought,
-            now,
-            running,
-        } = since_switch::have(look, child)?;
-        text += &format!("\n{looks}\n  Now: {}\n", all(now));
-        if running {
-            text += "  Some of the time is running, so it can still change.\n";
+        let Have { brought, now, .. } = since_switch::have(look, child)?;
+        text += &format!("\n{looks}\n");
+        let mut line = |words: String| text += &format!("  {words}\n");
+        line(format!("Now: {}", all(now, "")));
+        if let Some(then) = brought {
+            let since = Total {
+                points: now.points - then.points,
+                ipad: now.ipad - then.ipad,
+                tv: now.tv - then.tv,
+            };
+            line(format!("When the family moved here: {}", all(then, "")));
+            line(format!("Since then: {}", all(since, "+")));
+        } else if moved {
+            line("New since the family moved here".into());
         }
-        match brought {
-            Some(then) => text += &format!("  When the family moved here: {}\n", all(then)),
-            None if moved => text += "  New since the family moved here\n",
-            None => {}
+        let (rewards, chores) = since_switch::owed(look, child.id)?;
+        if rewards > 0 {
+            line(format!(
+                "Not handed over yet: rewards for {rewards} points, which are off the points already"
+            ));
+        }
+        if chores > 0 {
+            line(format!(
+                "Not in the points yet: {chores} for finished chores that wait for a parent"
+            ));
+        }
+        let started = screen_time::started(look, child.id)?;
+        if started > 0 {
+            line(format!(
+                "Not in the iPad time: {} that was started and isn't used up",
+                time(started, "")
+            ));
         }
     }
-    text += "\nFor a parent: with these numbers the family can go on in another app if OpenCozy is gone.\n";
+    if !archived.is_empty() {
+        text += &format!(
+            "\nArchived children who aren't listed: {}\n",
+            archived.len()
+        );
+    }
+    text += "\nFor a parent, if OpenCozy is gone and the family goes on in another app:\n";
+    if moved {
+        text += "- If that app still has the numbers from the day of the move, add or take off only what stands under \"Since then\". A child who is new gets \"Now\".\n";
+    }
+    text += "- If that app is empty, enter what stands under \"Now\".\n";
     Ok(words(text))
 }
 
@@ -74,8 +104,10 @@ fn looks(children: &[Child]) -> Result<Vec<String>, Fault> {
     let mut all = Vec::new();
     for child in children {
         let mut letters = child.name.chars().filter(|letter| letter.is_alphanumeric());
-        // The only letter would be the whole name.
+        // The only letter would be the whole name. In writing without capitals, such as Chinese or Korean, the first one
+        // can be a whole surname.
         let first = letters.next().filter(|_| letters.next().is_some());
+        let first = first.filter(|letter| letter.is_uppercase() || letter.is_lowercase());
         let first = first.map_or_else(|| "?".into(), |letter| letter.to_uppercase().to_string());
         let color: Value = json!(child.color);
         all.push(format!("{first}, {}", color.as_str().unwrap_or_default()));
@@ -97,11 +129,22 @@ fn looks(children: &[Child]) -> Result<Vec<String>, Fault> {
     Ok(told_apart.collect())
 }
 
-fn all(total: Total) -> String {
-    let time = |seconds: i64| match seconds % 60 {
-        0 => format!("{} min", seconds / 60),
-        rest => format!("{} min {rest} sec", seconds / 60),
+/// `plus` stands before what is more than nothing.
+fn all(Total { points, ipad, tv }: Total, plus: &str) -> String {
+    let sign = if points > 0 { plus } else { "" };
+    let (ipad, tv) = (time(ipad, plus), time(tv, plus));
+    format!("points {sign}{points}, iPad {ipad}, TV {tv}")
+}
+
+fn time(seconds: i64, plus: &str) -> String {
+    let sign = match seconds {
+        1.. => plus,
+        0 => "",
+        _ => "-",
     };
-    let Total { points, ipad, tv } = total;
-    format!("points {points}, iPad {}, TV {}", time(ipad), time(tv))
+    let (minutes, rest) = (seconds.abs() / 60, seconds.abs() % 60);
+    match rest {
+        0 => format!("{sign}{minutes} min"),
+        rest => format!("{sign}{minutes} min {rest} sec"),
+    }
 }

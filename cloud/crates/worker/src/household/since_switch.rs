@@ -52,7 +52,7 @@ pub fn moved(look: &Look) -> Result<bool, Fault> {
     Ok(moved.is_some())
 }
 
-/// What a child has.
+/// What a child has. `owed` and `screen_time::started` are what these numbers leave out.
 pub struct Have {
     /// What they came with, if they did.
     pub brought: Option<Total>,
@@ -123,6 +123,18 @@ pub fn read(look: &Look) -> Result<Answer, Fault> {
         children,
         first_day: look.now.first_day,
     })
+}
+
+/// The points of rewards that weren't handed over yet, which are off the balance already, and those of finished chores
+/// that wait for a parent, which aren't in it yet.
+pub fn owed(look: &Look, child: Uuid) -> Result<(i64, i64), Fault> {
+    let rewards = rewards(look, child)?;
+    let done = done(look, child)?;
+    let waiting = done.iter().filter(|one| !one.paid);
+    Ok((
+        rewards.iter().map(|one| one.cost).sum(),
+        waiting.map(|one| one.points).sum(),
+    ))
 }
 
 /// From the occurrence, which stays: its finish is thrown away after a while.
