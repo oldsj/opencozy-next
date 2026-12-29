@@ -13,8 +13,8 @@ move goes on the day) is kept outside it.
   Go server, Postgres and the Helm chart go.
 - **The React app, its design system and the iOS and Android apps stay.** Rust serves the same API contract,
   so the screens barely change.
-- **Nothing in the cloud can call into a house.** The house opens one connection outward and keeps it. The server says
-  on it "yes, for up to five minutes" or "no", the moment that changes. If the connection fails, the house asks.
+- **Nothing in the cloud can call into a house.** The house asks every 5 seconds; the server answers "yes, for up to five
+  minutes" or "no". After the switch the house opens one connection outward instead and hears it the moment it changes. If that fails, it asks.
 - **Parents sign in with Google, through Cloudflare Access.** It replaces our own passkeys. Children's iPads, the wall
   and the house never meet it: they keep keys of their own.
 - **The wall screen keeps working without internet:** it shows the saved day and holds ticks to send later.
@@ -363,7 +363,7 @@ program is not part of this repository. The 14 days are a rule that is set once 
 ## Cost
 
 The free plan, for one family. Its limits are for the whole account and [start again at midnight UTC](https://developers.cloudflare.com/durable-objects/platform/pricing/).
-"Asking" is how it was planned at first: the house asks about TVs and games every 5 seconds.
+"Asking" is how it starts: the house asks about TVs and games every 5 seconds. The connection comes after the switch.
 
 | A day | Free | Asking | With the connection |
 |---|---|---|---|
