@@ -78,7 +78,7 @@ rewrite, and the rewrite with [#98](https://github.com/oldsj/opencozy-next/pull/
 | | What happens |
 |---|---|
 | **Wall screen** | Shows the saved day with "Offline since 5:40 PM", after a restart too. Ticks are held and sent later, each with its own ID and its day. A tick for today or the two days before counts once. One that is refused stays on that screen with the reason, and asks to be shown to a parent, until somebody taps "A parent has seen this". A parent isn't told anywhere else, and can add the points by hand |
-| **Celebration** | An offline tick says "Saved, will send". Points, sound and celebration wait for the server. *The sound and the celebration are not built yet* |
+| **Celebration** | An offline tick says "Saved, will send", and its points wait for the server. The sound and the celebration come only when the server records a tick right away, not when a held one is sent later |
 | **Spending, starting time, approving** | Not possible offline. The button says why |
 | **iPad, time running** | Runs to the end the server already confirmed. If a parent ends it early and wants the unused time banked again, it is banked once the iPad confirms that it locked. Otherwise the child could use it twice |
 | **iPad, locked** | Stays locked, unless a parent beside it opens it for 30 minutes behind the PIN |
