@@ -134,7 +134,7 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
           title={group.title}
           icon={group.kind === 'routine' ? Sunrise : ClipboardCheck}
           status={group.pending ? undefined : group.status}
-          done={group.done && !celebrating.length}
+          done={group.done && !celebrating.some((a) => a.status === 'complete')}
           earned={group.done}
           pending={group.pending}
         >
@@ -145,7 +145,7 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
               points={item.points}
               metadata={item.date && today.data ? <Tag>{from(item.date, today.data.householdDay)}</Tag> : undefined}
               status={item.state}
-              celebrate={item.state === 'complete' && celebrating.some((a) => a.itemId === item.id)}
+              celebrate={celebrating.some((a) => a.itemId === item.id && a.status === item.state)}
               check={checkFor(item, tickOf(childId, item), () => {
                 if (!today.data) return;
                 const tap = { day: today.data.householdDay, itemId: item.id, title: item.title, childName, childId, ...(group.kind === 'routine' ? { routineId: group.id } : {}) };

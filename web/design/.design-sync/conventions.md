@@ -36,7 +36,7 @@ placement such as margins or grid areas, not restyling).
   `peach`, `teal`, `sand`, and is always shown with the name.
 - **Today and rewards.** `PersonCard` (`name`, `color`, `points`, `completed`, `total`,
   `earnedToday`, `countFrom`, `footer`; `TaskRow` children), `TaskRow` (`title`, `assignee`, `points`, `metadata`,
-  `status`, `onAction` or `action`, or `check` for the 56px `CheckCircle`, whose `held` is a tick made offline ("Saved, will send") and `pending` one waiting for an adult; `error`, `celebrate`),
+  `status`, `onAction` or `action`, or `check` for the 64px `CheckCircle`, whose `held` is a tick made offline ("Saved, will send") and `pending` one waiting for an adult; `error`, `celebrate`),
   `RewardTile` (`name`, `cost`, `balance`, `onSelect`).
 - **Screen time and pairing.** `Countdown` (`seconds` left, `size="inline" | "large"`: "24:59 left",
   announced in whole minutes), `QrCode` (`modules`, the QR matrix as rows of booleans; `label`).
@@ -62,6 +62,7 @@ Icons come from `lucide-react` (named imports, default stroke) and stay paired w
 ## Today (slice one)
 
 - A person's column is a `PersonCard` inside a `PeopleBoard`; routines and chores are `TaskGroup`s of `TaskRow`s. Rows take the person's `--profile-wash`.
+- Use `celebrate` only when the server records this screen’s first send. Both `pending` and `complete` settle with a soft sound. Only `complete` pops the check and counts up new points. A later approval stays quiet.
 - Show stale or offline data with a `ConnectionBanner` above the content; the TopBar's `StatusPill` only flags it.
 - Display pairing uses `CodeInput` (six characters, no autocomplete).
 

@@ -54,8 +54,10 @@ async function ask(place: Place): Promise<Who | 'ended' | 'away'> {
   }
 }
 
+export type Recorded = 'pending' | 'complete';
+
 /** Sends one tick. `away`: OpenCozy didn't answer. `later`: it did, but not about this tick. */
-async function send(tick: Tick): Promise<'confirmed' | 'counted' | 'away' | 'later' | { refused: string }> {
+async function send(tick: Tick): Promise<Recorded | 'counted' | 'away' | 'later' | { refused: string }> {
   const init = { body: { day: tick.day, ...(tick.childId ? { childId: tick.childId } : {}) }, signal: AbortSignal.timeout(ANSWER_MS) };
   const header = { 'Idempotency-Key': tick.key };
   try {
@@ -63,12 +65,13 @@ async function send(tick: Tick): Promise<'confirmed' | 'counted' | 'away' | 'lat
       ? await client.POST('/today/routines/{routineId}/steps/{stepId}/check', { ...init, params: { header, path: { routineId: tick.routineId, stepId: tick.itemId } } })
       : await client.POST('/today/chores/{choreId}/complete', { ...init, params: { header, path: { choreId: tick.itemId } } });
     if (response.ok) {
-      // A successful POST can still mean "waiting for approval". Only the tapped item counts.
+      // The child's part is done even when a parent still needs to approve it.
+      // Only an explicit answer about the tapped chore or step can celebrate.
       if (data?.id !== (tick.routineId ?? tick.itemId)) return 'counted';
-      const complete = tick.routineId
-        ? 'items' in data && !data.pending && Array.isArray(data.items) && data.items.some((i) => i.id === tick.itemId && i.state === 'complete')
-        : 'state' in data && data.state === 'complete';
-      return complete ? 'confirmed' : 'counted';
+      const item = tick.routineId
+        ? 'items' in data && Array.isArray(data.items) && data.items.find((i) => i.id === tick.itemId)
+        : 'state' in data && data;
+      return item && (item.state === 'pending' || item.state === 'complete') ? item.state : 'counted';
     }
     if (!isAnswer(error)) return 'away';
     const { code, message } = error.error;
@@ -98,7 +101,7 @@ export function createDevice(place: Place, queryClient: QueryClient) {
   let counted: Tick[] = []; // still shown until the day is refetched with them in it
   // Only the original in-memory tap can celebrate. A saved tick (including another tab's)
   // never has a callback, and the first inconclusive answer retires it for good.
-  const celebrations = new Map<Tick, () => void>();
+  const celebrations = new Map<Tick, (status: Recorded) => void>();
 
   const set = (change: Partial<DeviceState>) => {
     state = { ...state, ...change };
@@ -206,12 +209,15 @@ export function createDevice(place: Place, queryClient: QueryClient) {
     sendingAll = true;
     clearTimeout(sendTimer);
     let later = false;
+    const recorded = new Map<Tick, Recorded>();
     for (const tick of saved?.ticks ?? []) {
       if (tick.refused !== undefined) continue;
       const answer = await send(tick);
-      if (answer !== 'confirmed') celebrations.delete(tick);
-      const result = answer === 'confirmed' ? 'counted' : answer;
       if (!saved?.ticks.includes(tick)) break; // its pairing ended meanwhile
+      const confirmed = answer === 'pending' || answer === 'complete';
+      if (confirmed) recorded.set(tick, answer);
+      else celebrations.delete(tick);
+      const result = confirmed ? 'counted' : answer;
       if (result === 'away' || result === 'later') {
         later = true;
         if (result === 'later') continue;
@@ -222,20 +228,21 @@ export function createDevice(place: Place, queryClient: QueryClient) {
       saveTicks(saved.ticks.flatMap((t) => (t !== tick ? [t] : result === 'counted' ? [] : [{ ...t, ...result }])));
     }
     if (counted.length) await queryClient.invalidateQueries({ queryKey: ['display', 'today'] });
-    const confirmed = counted;
     counted = [];
     sendingAll = false;
     set({ held: later });
     showTicks();
-    for (const tick of confirmed) {
-      const celebrate = celebrations.get(tick);
-      celebrations.delete(tick);
-      celebrate?.();
-    }
-    if (later) celebrations.clear(); // taps queued behind a failed send are now held too
     sendTries = later ? sendTries + 1 : 0;
     if (later) sendTimer = setTimeout(() => void sendAll(), waitMs(sendTries));
     else if (saved?.ticks.some((t) => t.refused === undefined)) void sendAll(); // tapped meanwhile
+
+    // Sending comes first. Feedback must never interrupt the queue or another child's turn.
+    for (const [tick, status] of recorded) {
+      const celebrate = celebrations.get(tick);
+      celebrations.delete(tick);
+      try { celebrate?.(status); } catch { /* The tick is already saved. */ }
+    }
+    if (later) celebrations.clear(); // taps queued behind a failed send are now held too
   }
 
   const recheck = () => void check();
@@ -297,7 +304,7 @@ export function createDevice(place: Place, queryClient: QueryClient) {
       };
     },
     /** Counts a tap: kept in the browser first, then sent as soon as OpenCozy can be reached. */
-    tick: (tapped: Omit<Tick, 'key' | 'refused'>, celebrate?: () => void) => {
+    tick: (tapped: Omit<Tick, 'key' | 'refused'>, celebrate?: (status: Recorded) => void) => {
       const same = (t: Tick) => t.itemId === tapped.itemId && t.day === tapped.day && (t.childId ?? tapped.childId) === tapped.childId;
       if (saved?.ticks.some((t) => same(t) && t.refused === undefined)) return;
       const tick = { ...tapped, key: crypto.randomUUID() };

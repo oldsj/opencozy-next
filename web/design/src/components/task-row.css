@@ -126,8 +126,8 @@
 }
 .oc-task-row--no-icon .oc-task-row__error { margin-left: 0; }
 
-/* A confirmed tick: the check pops on a spring while the row settles. */
-.oc-task-row--celebrate .oc-check-circle { animation: oc-check-pop var(--duration-celebrate) var(--ease-spring) both; }
+/* The row settles for either answer. Only a completed check pops. */
+.oc-task-row--celebrate .oc-check-circle--complete { animation: oc-check-pop var(--duration-celebrate) var(--ease-spring) both; }
 
 @keyframes oc-check-pop {
   0% { transform: scale(0.82); }

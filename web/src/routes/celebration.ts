@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import type { Today } from '../api/client';
+import type { Recorded } from '../offline/device';
 import { storage, type Place, type Tick } from '../offline/saved';
 
 // Two soft taps a sixth apart. The brighter overtone falls away first.
@@ -27,11 +28,20 @@ function chime(audio: AudioContext) {
 function speaker() {
   let audio: AudioContext | undefined;
   let quietUntil = 0;
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  const rest = () => {
+    if (audio?.state !== 'running') return;
+    // Let a chime from a slow answer finish before the audio clock stops.
+    if (audio.currentTime < quietUntil) idle = setTimeout(rest, 800);
+    else void audio.suspend().catch(() => undefined);
+  };
   return {
     // Called synchronously in the tap. Never queue a sound on a suspended context.
     prepare() {
       try {
         audio ??= new AudioContext();
+        clearTimeout(idle);
+        idle = setTimeout(rest, 10_000);
         if (audio.state !== 'running') void audio.resume().catch(() => undefined);
       } catch { /* Sound is optional. */ }
     },
@@ -41,6 +51,7 @@ function speaker() {
       try { chime(audio); } catch { /* The tick still counts. */ }
     },
     close: () => {
+      clearTimeout(idle);
       void audio?.close().catch(() => undefined);
       audio = undefined;
       quietUntil = 0;
@@ -49,6 +60,7 @@ function speaker() {
 }
 
 interface Celebration {
+  status: Recorded;
   childId: string;
   itemId: string;
   groupId: string;
@@ -79,16 +91,16 @@ export function useCelebration(place: Place, readDay: () => Today | undefined) {
   // Read the refreshed day once. A later poll, approval or undo can never trigger this.
   const prepare = (tap: Pick<Tick, 'day' | 'itemId'> & { childId: string }, from: number) => {
     if (on) speakerHere.prepare();
-    return () => {
+    return (status: Recorded) => {
       const day = readDay();
       if (document.hidden || day?.householdDay !== tap.day) return;
       const child = day.children.find((c) => c.child.id === tap.childId);
-      const group = child?.groups.find((g) => g.items.some((i) => i.id === tap.itemId && i.state === 'complete'));
-      if (!child || !group || group.pending) return;
+      const group = child?.groups.find((g) => g.items.some((i) => i.id === tap.itemId && i.state === status));
+      if (!child || !group) return;
       if (on) speakerHere.play();
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      const to = group.kind === 'chores' || group.done ? child.child.points : from;
-      setActive((rows) => [...rows, { childId: tap.childId, itemId: tap.itemId, groupId: group.id, from, to }]);
+      const to = status === 'complete' && (group.kind === 'chores' || group.done) ? child.child.points : from;
+      setActive((rows) => [...rows, { status, childId: tap.childId, itemId: tap.itemId, groupId: group.id, from, to }]);
     };
   };
   return {
