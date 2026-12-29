@@ -1,17 +1,18 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { browserPad, createHouse, type Camera, type DoorPad, type House, type Send } from './client';
+import { browserPad, createHouse, type DoorPad, type House, type Send } from './client';
+import { createPlayer, type LoadPicture } from './frames';
 
-export type Picture = (props: { camera: Camera; live: boolean }) => ReactNode;
-type Service = { house: House; view: ReturnType<House['read']>; pad: DoorPad; Picture: Picture };
+type Service = { house: House; view: ReturnType<House['read']>; pad: DoorPad; player: ReturnType<typeof createPlayer> };
 const Current = createContext<Service | null>(null);
 
-export function HouseProvider({ send, pad = browserPad, Picture, children }: {
-  send?: Send; pad?: DoorPad; Picture: Picture; children: ReactNode;
+export function HouseProvider({ send, pad = browserPad, loadPicture, children }: {
+  send?: Send; pad?: DoorPad; loadPicture: LoadPicture; children: ReactNode;
 }) {
   const [house] = useState(() => createHouse(send));
+  const [player] = useState(() => createPlayer(loadPicture));
   useEffect(() => house.start(), [house]);
   const view = useSyncExternalStore(house.subscribe, house.read);
-  return <Current value={{ house, view, pad, Picture }}>{children}</Current>;
+  return <Current value={{ house, view, pad, player }}>{children}</Current>;
 }
 
 export function useHouse() {

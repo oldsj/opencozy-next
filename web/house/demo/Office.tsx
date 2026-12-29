@@ -1,4 +1,6 @@
-import { doorStatus } from '../src/Door';
+import { Picture } from '../src/Cameras';
+import { doorIcons } from '../src/Door';
+import { doorStatus, entrances } from '../src/doors';
 import { needsPin } from '../src/client';
 import { time, unreachable, useHouse } from '../src/house';
 import { household } from '../../demo/family';
@@ -9,9 +11,9 @@ const tasks = [['4:45 PM', 'Send the garden plan'], ['5:30 PM', 'Pick up the lib
 const projects = [['Trail map', 8, 12], ['Field guide', 5, 10], ['Signs', 3, 4]] as const;
 
 export function Office({ absent, offline }: { absent: boolean; offline: boolean }) {
-  const { view, Picture } = useHouse();
+  const { view } = useHouse();
   const now = new Date(useNow());
-  const door = doorStatus(view.devices.find(d => d.kind === 'door'), view.devices.find(d => d.kind === 'lock'));
+  const doors = entrances(view.devices);
   return (
     <main className="office">
       <header><h1>{household.name}</h1>
@@ -22,10 +24,23 @@ export function Office({ absent, offline }: { absent: boolean; offline: boolean 
         : view.house === 'silent' ? <p className="office-day">{unreachable(view.since)}</p>
         : <div className="office-cams">
           {view.cameras.map(c => <figure key={c.name}>
-            {needsPin(c) ? <p>Use the app to see this camera.</p> : <Picture camera={c} live />}
-            <figcaption>{c.label}<small>{needsPin(c) ? 'PIN' : c.moved_at ? 'Movement · ' + time(c.moved_at) : 'Live'}</small></figcaption>
+            {needsPin(c) ? <><p>Use the app to see this camera.</p><figcaption>{c.label}<small>PIN</small></figcaption></>
+              : <Picture camera={c} live>{(picture, current) => <>
+                {picture}
+                <figcaption>{c.label}<small>{c.moved_at ? 'Movement · ' + time(c.moved_at) : current && 'Live'}</small></figcaption>
+              </>}</Picture>}
           </figure>)}
-          <section className={'office-door ' + door.tone}><door.icon size={42} /><h2>Front door</h2><p>{door.text}</p><small>Unlock in the app or at the door.</small></section>
+          <div className="office-door">
+            {doors.map(entry => {
+              const { tone, text, reason } = doorStatus(entry);
+              const Icon = doorIcons[tone];
+              return <section className={tone} key={entry.id}>
+                {doors.length === 1 && <Icon size={42} />}<h2>{entry.title}</h2><p>{text}</p>
+                {reason && <small>{reason}</small>}
+              </section>;
+            })}
+            {doors.some(entry => entry.lock) && <small>Unlock in the app or at the door.</small>}
+          </div>
         </div>}
       <footer><div><small>Today’s training</small>Easy run</div><div><small>Distance</small>3.2 mi</div>
         <div><small>Time</small>32 min</div><div><small>Next · 6:30 PM</small>Stretch · 10 min</div></footer>

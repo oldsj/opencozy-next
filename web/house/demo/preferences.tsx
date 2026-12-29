@@ -1,15 +1,12 @@
 import { useState, useSyncExternalStore } from 'react';
 import { ArrowDown, ArrowUp, Clock, GripVertical, RotateCcw } from 'lucide-react';
 import { Button, Checkbox, CheckboxGroup, Widget } from '@app/design';
-import { label } from '../src/client';
+import { label, needsPin } from '../src/client';
+import { entrances } from '../src/doors';
 import { type Arrangement } from '../src/Layout';
 import { useHouse } from '../src/house';
 import type { WallList } from '../src/Home';
 
-const names = new Map([
-  ['door', 'Front door'], ['cameras', 'Cameras'], ['room-Deck', 'Deck'], ['room-Den', 'Den'],
-  ['room-Kitchen', 'Kitchen'], ['rules', 'What ran today'], ['calendar', 'Calendar'], ['meals', 'Meals'],
-]);
 type Preferences = { allowed: WallList; arranged: Arrangement[] | undefined; paused: boolean };
 let choices: Preferences = { allowed: null, arranged: undefined, paused: false };
 const listeners = new Set<() => void>();
@@ -24,8 +21,13 @@ function subscribe(fn: () => void) {
 export const useChoices = () => useSyncExternalStore(subscribe, () => choices);
 
 function Arrange() {
+  const { view } = useHouse();
+  const names = new Map(entrances(view.devices).map(entry => [entry.id, entry.title]));
+  names.set('cameras', 'Cameras').set('room-Deck', 'Deck').set('room-Den', 'Den').set('room-Kitchen', 'Kitchen')
+    .set('rules', 'What ran today').set('calendar', 'Calendar').set('meals', 'Meals');
   const { arranged } = useChoices();
-  const rows = arranged ?? Array.from(names.keys(), id => ({ id, large: false, hidden: false }));
+  const rows = [...(arranged ?? []).filter(row => names.has(row.id)),
+    ...Array.from(names.keys()).filter(id => !arranged?.some(row => row.id === id)).map(id => ({ id, large: false, hidden: false }))];
   const [previous, remember] = useState<Arrangement[][]>([]);
   const [drag, grab] = useState('');
   const [target, point] = useState('');
@@ -83,16 +85,21 @@ export function WallSettings() {
   const { view } = useHouse();
   const { allowed } = useChoices();
   const list = allowed ?? [];
-  const items = [...view.devices.filter(d => d.kind !== 'lock'), ...view.cameras];
+  const items = [
+    ...view.devices.filter(d => d.kind !== 'lock' && d.kind !== 'door').map(d => ({ title: label(d), ids: [d.name], hint: d.room })),
+    ...entrances(view.devices).map(({ sensor, lock, title }) => ({
+      title, ids: [...sensor ? [sensor.name] : [], ...lock ? [lock.name] : []],
+      hint: lock ? 'Lock · Parent PIN to unlock' : sensor?.room,
+    })),
+    ...view.cameras.map(c => ({ title: label(c), ids: [c.name], hint: needsPin(c) ? 'Camera · Parent PIN' : 'Camera' })),
+  ];
   return (
     <div className="house-grid">
       <div className="house-stack">
         <Widget title="Family wall">
           <CheckboxGroup legend="Show on the wall" description="The wall starts with an example. Your first choice replaces it.">
-            {items.map(item => {
-              const ids = 'kind' in item && item.kind === 'door' ? [item.name, ...view.devices.filter(d => d.kind === 'lock').map(d => d.name)] : [item.name];
-              const hint = 'needs_pin' in item ? item.needs_pin ? 'Camera · Parent PIN' : 'Camera' : item.kind === 'door' ? 'Lock · Parent PIN to unlock' : item.room;
-              return <Checkbox key={item.name} label={label(item)} hint={hint} checked={list.includes(item.name)} onChange={event => {
+            {items.map(({ title, ids, hint }) => {
+              return <Checkbox key={ids.join('/')} label={title} hint={hint} checked={ids.every(id => list.includes(id))} onChange={event => {
                 change({ allowed: event.currentTarget.checked ? [...list, ...ids] : list.filter(id => !ids.includes(id)) });
               }} />;
             })}

@@ -18,9 +18,9 @@ export type Device = {
   room?: string;
   kind: string;
   state: string | Setting | { fahrenheit: number };
-  alert?: boolean;
-  needs_a_look?: boolean;
-  bolt?: string;
+  alert?: 'jammed' | 'not_locking';
+  needs_a_look?: ('lock_failed' | 'not_locked_for_too_long')[];
+  bolt?: 'may_not_hold_door';
 };
 
 export interface Camera {
@@ -53,8 +53,8 @@ export function label(device: Pick<Device, 'name' | 'label'>) {
   return device.label || words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export function picturePath(camera: Camera, live: boolean) {
-  return '/house/cameras/' + encodeURIComponent(camera.name) + (live ? '/live' : '/still.jpg');
+export function picturePath(camera: Pick<Camera, 'name'>, at: number) {
+  return '/house/cameras/' + encodeURIComponent(camera.name) + '/still.jpg?t=' + String(at);
 }
 
 const quietMs = 40_000;
@@ -181,7 +181,7 @@ export function createHouse(send: Send = (path, init) => globalThis.fetch(path, 
     const job = new AbortController();
     jobs.set(name, job);
     publish({ ...view, orders: { ...view.orders, [name]: { pending: true } } });
-    const timeout = setTimeout(() => { job.abort(); }, 15_000);
+    const timeout = setTimeout(() => { job.abort(); }, 45_000);
     let answer: Order = { pending: false };
     try {
       const response = await send('/house/devices/' + encodeURIComponent(name), {

@@ -17,6 +17,7 @@ type State = keyof typeof states;
 export interface Options {
   place: Place; state: State; real: boolean; dark: boolean; away: boolean; browser: boolean;
   door?: DoorState; fail?: number;
+  second: boolean; frozen: boolean;
 }
 
 function options(): Options {
@@ -28,6 +29,7 @@ function options(): Options {
     state: Object.hasOwn(states, state) ? state as State : 'connected',
     real: query.has('real'), dark: query.has('dark') || (!query.has('light') && matchMedia('(prefers-color-scheme: dark)').matches),
     away: query.has('away'), browser: query.has('browser'),
+    second: query.has('second'), frozen: query.has('frozen'),
   };
 }
 
@@ -49,6 +51,8 @@ export function Preview() {
     if (next.real) params.set('real', '1');
     if (next.away) params.set('away', '1');
     if (next.browser) params.set('browser', '1');
+    if (next.second) params.set('second', '1');
+    if (next.frozen) params.set('frozen', '1');
     return '?' + params.toString();
   }
   function go(patch: Partial<Options>, menu = false) {
@@ -89,7 +93,7 @@ export function Preview() {
       <PageHeader title="A place of its own" description="Home has a tab beside Today and Rewards. Try the front door, the cameras or a room." />
       <Widget title="Maple House" action={picker}>
         <div className="house-stack">
-          <div className="house-picture"><Drawing camera={{ name: 'garden-gate', label: 'Garden gate', needs_pin: false, moved_at: null }} live={false} /></div>
+          <div className="house-picture"><Drawing camera={{ name: 'garden-gate', label: 'Garden gate' }} live={false} /></div>
           <div className="place-links">
             {Object.entries(places).filter(([id]) => id !== 'wide').map(([id, p]) => (
               <ButtonLink key={id} href={address({ ...current, place: id as Place })} onClick={e => {
@@ -120,6 +124,8 @@ export function Preview() {
           <div className="house-stack">
             <Checkbox label="Dark theme" checked={dark} onChange={() => { go({ dark: !dark }); }} />
             <Checkbox label="Plain browser" checked={browser} onChange={() => { go({ browser: !browser }); }} />
+            <Checkbox label="Freeze garden gate camera" checked={current.frozen} onChange={() => { go({ frozen: !current.frozen }); }} />
+            <Checkbox label="Second door" checked={current.second} onChange={() => { go({ second: !current.second }); }} />
             {state === 'offline' && <Checkbox label="Phone away from home" checked={away} onChange={() => { go({ away: !away }); }} />}
             <label>Front door <select value={current.door ?? ''} onChange={e => { go({ door: e.target.value as DoorState }); }}>
               <option disabled value="">Choose</option>{doorStates.map(value => <option key={value}>{value}</option>)}

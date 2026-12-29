@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import type { Picture } from '../src/house';
+import type { LoadPicture, Source } from '../src/frames';
 
 function Tree({ x, y, size, gold = false }: { x: number; y: number; size: number; gold?: boolean }) {
   return (
@@ -60,10 +60,21 @@ function Building({ porch }: { porch: boolean }) {
   </>;
 }
 
-export const Drawing: Picture = ({ camera, live }) => {
+// A stalled request never delivers a frame. The same deadline and retry
+// loop run here and for an actual still.
+export const loadDrawing: LoadPicture = (camera, _at, signal) => {
+  if (camera.name === 'garden-gate' && document.documentElement.dataset.frozen === 'true') {
+    return new Promise<never>((_, reject) => {
+      signal.addEventListener('abort', () => { reject(new Error('No picture')); }, { once: true });
+    });
+  }
+  return Promise.resolve(<Drawing camera={camera} live />);
+};
+
+export function Drawing({ camera, live }: { camera: Source; live: boolean }) {
   const id = useId();
   return (
-    <svg viewBox="0 0 640 320" preserveAspectRatio="xMidYMid slice" className={live ? 'moving' : ''} role="img" aria-label={'Drawing of the ' + camera.label}>
+    <svg viewBox="0 0 640 320" preserveAspectRatio="xMidYMid slice" data-camera={camera.name} className={live ? 'moving' : ''} role="img" aria-label={'Drawing of the ' + camera.label}>
       <defs><linearGradient id={id} x2="0" y2="1">
         <stop stopColor="var(--profile-sky-line)" /><stop offset=".52" stopColor="var(--profile-butter-soft)" />
       </linearGradient></defs>
@@ -91,4 +102,4 @@ export const Drawing: Picture = ({ camera, live }) => {
       ))}
     </svg>
   );
-};
+}

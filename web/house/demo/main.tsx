@@ -9,7 +9,7 @@ import { DisplayPage } from '../../src/routes/display';
 import { HouseProvider } from '../src/house';
 import { browserPad } from '../src/client';
 import { agent, clock } from './cottage';
-import { Drawing } from './Picture';
+import { loadDrawing } from './Picture';
 import { Office } from './Office';
 import { useDemoPad } from './Pad';
 import { Phone } from './phone';
@@ -75,7 +75,7 @@ function Family({ options, switchPlace }: { options: Options; switchPlace: () =>
   const plain = options.browser || place === 'office';
   return (
     <QueryClientProvider client={query}>
-      <HouseProvider send={agent.send} Picture={Drawing} pad={plain ? browserPad : pad}>
+      <HouseProvider send={agent.send} loadPicture={loadDrawing} pad={plain ? browserPad : pad}>
         {wall ? (
           <WallContext value={{ home, show(value) { if (!value) cancel(); show(value); }, enabled, pad: view }}><DisplayPage /></WallContext>
         ) : place === 'office' ? <Office absent={!enabled} offline={offline} />
@@ -96,6 +96,8 @@ function Screen() {
       const next = event.data;
       if (next.fail && next.fail !== last?.fail) agent.failNext();
       if (next.door && next.door !== last?.door) agent.door(next.door);
+      if (next.second !== last?.second) agent.secondDoor(next.second);
+      document.documentElement.dataset.frozen = String(next.frozen);
       document.documentElement.dataset.theme = next.dark ? 'dark' : 'light';
       document.documentElement.dataset.preview = next.real ? 'real' : next.place;
       last = next;

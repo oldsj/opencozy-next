@@ -154,7 +154,7 @@
   .wall-bottom .house-grid .house-cameras { padding-block: var(--space-sm); }
 }
 @media (max-width: 39.99rem) {
-  .phone .house-grid { row-gap: var(--space-md); }
+  .phone .house-grid, .phone .house-column { row-gap: var(--space-md); }
   .phone .house-door, .phone .house-cameras { padding-block: var(--space-sm); }
   .phone .house-door { min-height: 5.75rem; }
   .phone .house-feature > .house-picture { aspect-ratio: 2.45; }
@@ -166,6 +166,7 @@
   .wall-layout .oc-people-board, .wall-layout .oc-person-card { height: auto; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .moving .drift { animation: drift 6s ease-in-out infinite alternate; }
+  :is(.house-live, .office) .moving .drift { animation: drift 6s ease-in-out infinite alternate; }
+  :root[data-frozen="true"] [data-camera="garden-gate"] .drift { animation-play-state: paused; }
   @keyframes drift { to { transform: translate(18px,2px); } }
 }

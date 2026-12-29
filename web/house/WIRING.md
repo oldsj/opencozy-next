@@ -12,9 +12,11 @@ Line numbers refer to the branch before the Home tab.
 - In `web/src/routes/display.tsx` at Display (line 26), mount HouseProvider for a
   paired wall with a home. In `web/src/shell.tsx` at AdultShell (105), do the same
   for a connected parent. Key the provider by pairing and remove it when that
-  pairing ends. Use CameraPicture from `house/src/Cameras.tsx` for JPEG stills and
-  multipart JPEG live video. If the camera job selects a different player, pass
-  it as Picture. Pass the installed DoorPad if present. The default browser pad
+  pairing ends. Pass `loadPicture={loadStill}` from `house/src/Cameras.tsx` or
+  another LoadPicture that returns one frame and honors cancellation. The grid
+  and the open view share one request per camera. The agent must accept
+  `/house/cameras/NAME/still.jpg?t=NUMBER` with one decimal timestamp.
+  Pass the installed DoorPad if present. The default browser pad
   cannot unlock or grant camera access. Never supply the demo pad here.
 - In `web/src/routes/today.tsx` (82, 171, 211), add Home to the wall's tab choices
   when enabled, pass the choice into WallView, and keep the device notices,
@@ -43,10 +45,9 @@ Line numbers refer to the branch before the Home tab.
 
 Only the agent supplies readings and confirms changes. Its stream and PATCH
 transport are in `house/src/client.ts`. The demo answers those same calls
-in memory. Confirm the device kind and state spellings for lights, plugs,
-leaks, door contact and lock, including the meaning of bolt. This version
-pairs the cottage's one contact and one lock. Multiple entrances need an
-explicit association. An unrecognized state cannot mean locked.
+in memory. The screen pairs a lock with a door only when both are unique in
+the same named room. In other rooms it lists sensors separately and marks
+the locks unknown. More precise pairing would need an explicit association.
 
 The temperature readings are demo extensions. The rule list and its pause
 switch are examples in the demo only. Version 1 has no endpoints for these,

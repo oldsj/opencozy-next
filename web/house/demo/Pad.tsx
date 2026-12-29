@@ -20,14 +20,14 @@ export function useDemoPad() {
     showCameras: () => new Promise<Result>(finish => { set({ finish }); }),
   }));
   useEffect(() => () => { question?.finish('cancelled'); }, [question]);
-  const view = question && <Pad door={!!question.device} finish={answer => {
+  const view = question && <Pad device={question.device} finish={answer => {
     question.finish(answer);
     set(null);
   }} />;
   return { pad, view, cancel: () => { question?.finish('cancelled'); set(null); } };
 }
 
-function Pad({ door, finish }: { door: boolean; finish: Question['finish'] }) {
+function Pad({ device, finish }: { device: string | undefined; finish: Question['finish'] }) {
   const [digits, set] = useState('');
   const [wrong, miss] = useState(false);
   const [seconds, tick] = useState(() => Math.max(0, Math.ceil((until - Date.now()) / 1000)));
@@ -59,7 +59,7 @@ function Pad({ door, finish }: { door: boolean; finish: Question['finish'] }) {
     }
   }
   return (
-    <Widget title={door ? 'Unlock front door' : 'See the den'} icon={LockKeyhole} className="practice">
+    <Widget title={device === 'tide-bolt' ? 'Unlock deck door' : device ? 'Unlock front door' : 'See the den'} icon={LockKeyhole} className="practice">
       <p className="house-meta">Practice pad · Use 271828. The app draws the real one.</p>
       <div className="practice-status" role="status">
         {seconds ? 'Paused · Try again in ' + String(seconds) + ' seconds'

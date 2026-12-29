@@ -40,5 +40,5 @@ export default defineConfig({
   // Every Request is answered by demoFetch within the page.
   define: process.env.VITEST ? {} : { 'window.location.origin': JSON.stringify('https://example.test') },
   build: { cssCodeSplit: false, modulePreload: false, assetsInlineLimit: 0, sourcemap: false, rolldownOptions: { output: { format: 'iife' } } },
-  test: { include: ['src/client.test.ts'], environment: 'node' },
+  test: { include: ['src/*.test.ts'], environment: 'node' },
 });
