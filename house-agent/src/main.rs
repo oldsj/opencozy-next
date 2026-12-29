@@ -19,7 +19,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{Mutex, Semaphore};
 use tokio::time::Instant;
 
-use changes::Feed;
+use changes::{Feed, Screens};
 use http::{Answer, BAD, BUSY, DENIED, MISSING, Problem, single};
 use settings::{Key, Pages, Settings, name_ok};
 use wall::{Call, Wall};
@@ -30,37 +30,21 @@ struct Agent {
     pages: Pages,
     wall: Mutex<Wall>,
     feed: Mutex<Feed>,
-    orders: Mutex<VecDeque<Instant>>,
-    screens: Arc<Semaphore>,
+    locks: Allowance,
+    controls: Allowance,
+    ticks: Allowance,
+    screens: Screens,
+    ordinary: Arc<Semaphore>,
     live: Arc<Semaphore>,
     stills: Arc<Semaphore>,
 }
 
-impl Agent {
-    fn load(file: &Path) -> Result<Self, &'static str> {
-        let settings = Settings::load(file)?;
-        let key = Key::load(&settings.key_file).ok_or("Use a key file only you can read.")?;
-        let pages = settings::pages(&settings.pages, &key).ok_or("Check the folder of pages.")?;
-        Self::new(settings, key, pages)
-    }
+#[derive(Default)]
+struct Allowance(Mutex<VecDeque<Instant>>);
 
-    fn new(settings: Settings, key: Key, pages: Pages) -> Result<Self, &'static str> {
-        let wall = Wall::example().ok_or("Can't read the example day.")?;
-        Ok(Self {
-            settings,
-            key,
-            pages,
-            wall: Mutex::new(wall),
-            feed: Feed::new(),
-            orders: Mutex::new(VecDeque::new()),
-            screens: Arc::new(Semaphore::new(16)),
-            live: Arc::new(Semaphore::new(4)),
-            stills: Arc::new(Semaphore::new(8)),
-        })
-    }
-
-    async fn check_rate(&self) -> Result<(), Problem> {
-        let mut times = self.orders.lock().await;
+impl Allowance {
+    async fn take(&self) -> Result<(), Problem> {
+        let mut times = self.0.lock().await;
         let now = Instant::now();
         times.retain(|t| now.duration_since(*t) < Duration::from_secs(5));
         if times.len() >= 6 {
@@ -69,6 +53,33 @@ impl Agent {
         times.push_back(now);
         Ok(())
     }
+}
+
+impl Agent {
+    fn load(file: &Path) -> Result<Self, String> {
+        let settings = Settings::load(file)?;
+        let key = Key::load(&settings.key_file).ok_or("Use a key file only you can read.")?;
+        let pages = settings::pages(&settings.pages, &key)?;
+        Self::new(settings, key, pages)
+    }
+
+    fn new(settings: Settings, key: Key, pages: Pages) -> Result<Self, String> {
+        let wall = Wall::example().ok_or("Can't read the example day.")?;
+        Ok(Self {
+            settings,
+            key,
+            pages,
+            wall: Mutex::new(wall),
+            feed: Feed::new(),
+            locks: Allowance::default(),
+            controls: Allowance::default(),
+            ticks: Allowance::default(),
+            screens: Screens::default(),
+            ordinary: Arc::new(Semaphore::new(http::CONNECTIONS - 8)),
+            live: Arc::new(Semaphore::new(4)),
+            stills: Arc::new(Semaphore::new(8)),
+        })
+    }
 
     fn guard(&self, method: &Method, headers: &HeaderMap) -> Result<(), Problem> {
         // The one configured address is also the only browser origin.
@@ -76,7 +87,11 @@ impl Agent {
         let origin = format!("http://{host}");
         if single(headers, "host") != Some(&host)
             || (headers.contains_key("origin") && single(headers, "origin") != Some(&origin))
-            || single(headers, "sec-fetch-site").is_some_and(|s| s != "same-origin" && s != "none")
+            || (headers.contains_key("sec-fetch-site")
+                && !matches!(
+                    single(headers, "sec-fetch-site"),
+                    Some("same-origin" | "none")
+                ))
         {
             return Err(DENIED);
         }
@@ -106,7 +121,11 @@ impl Agent {
         Ok(())
     }
 
-    async fn route(&self, req: Request<Incoming>, start: http::Start) -> Result<Answer, Problem> {
+    async fn route(
+        &self,
+        req: Request<Incoming>,
+        connection: &http::Connection,
+    ) -> Result<Answer, Problem> {
         let (head, body) = req.into_parts();
         self.guard(&head.method, &head.headers)?;
         if head.uri.authority().is_some()
@@ -117,16 +136,20 @@ impl Agent {
         }
         let path = head.uri.path();
         let parts: Vec<_> = path.split('/').collect();
-        let query = head.uri.query().is_some();
+        let query = head.uri.query();
+        if let (&Method::PATCH, ["", "house", "devices", name]) = (&head.method, parts.as_slice())
+            && query.is_none()
+            && name_ok(name)
+        {
+            return self.order(name, &http::read(body, 1024).await?).await;
+        }
+        connection.reserve_ordinary(&self.ordinary)?;
         match (&head.method, parts.as_slice()) {
             (&Method::GET, ["", "house", "cameras", name, file]) => {
-                self.camera(name, file, query, start).await
+                self.camera(name, file, query, connection).await
             }
-            _ if query => Err(MISSING),
-            (&Method::GET, ["", "house", "changes"]) => self.subscribe(start).await,
-            (&Method::PATCH, ["", "house", "devices", name]) if name_ok(name) => {
-                self.order(name, &http::read(body, 1024).await?).await
-            }
+            _ if query.is_some() => Err(MISSING),
+            (&Method::GET, ["", "house", "changes"]) => self.subscribe(connection).await,
             (&Method::GET, ["", "api", "display", "session"]) => {
                 self.wall.lock().await.answer(Call::Session)
             }
@@ -141,7 +164,7 @@ impl Agent {
                     })
                     .ok_or(BAD)?;
                 let body = http::read(body, 256).await?;
-                self.check_rate().await?;
+                self.ticks.take().await?;
                 self.wall.lock().await.answer(Call::Tick {
                     chore: chore.to_string(),
                     key: key.to_owned(),
@@ -157,7 +180,7 @@ impl Agent {
     }
 }
 
-async fn run() -> Result<(), &'static str> {
+async fn run() -> Result<(), String> {
     let file = std::env::args_os()
         .nth(1)
         .ok_or("Give the settings file.")?;
@@ -166,8 +189,8 @@ async fn run() -> Result<(), &'static str> {
         .await
         .map_err(|_| "Can't open the port.")?;
     tokio::select! {
-        _ = agent.follow() => Err("The house connection stopped."),
-        _ = http::serve(listener, agent.clone()) => Err("The screen connection stopped."),
+        _ = agent.follow() => Err("The house connection stopped.".into()),
+        _ = http::serve(listener, agent.clone()) => Err("The screen connection stopped.".into()),
     }
 }
 

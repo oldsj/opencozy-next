@@ -68,7 +68,7 @@ fn unlocking(mut bytes: &[u8]) -> bool {
     false
 }
 
-fn rebuild(bytes: &[u8]) -> Result<Bytes, Problem> {
+fn rebuild(bytes: &[u8]) -> Result<(Bytes, bool), Problem> {
     let original: Value = serde_json::from_slice(bytes).map_err(|_| BAD)?;
     if unlocking(bytes) {
         return Err(APP);
@@ -76,8 +76,8 @@ fn rebuild(bytes: &[u8]) -> Result<Bytes, Problem> {
 
     // Parse the bytes as structs so duplicate fields can't disappear into a map.
     let order: Order = serde_json::from_slice(bytes).map_err(|_| BAD)?;
-    let clean = match order.state {
-        State::Word(word) if word == "locked" => json!({"state":"locked"}),
+    let (clean, locking) = match order.state {
+        State::Word(word) if word == "locked" => (json!({"state":"locked"}), true),
         State::Setting(s) => {
             let level = s.speed.or(s.brightness);
             if (s.speed.is_some() && s.brightness.is_some())
@@ -86,7 +86,7 @@ fn rebuild(bytes: &[u8]) -> Result<Bytes, Problem> {
             {
                 return Err(BAD);
             }
-            json!({"state":s})
+            (json!({"state":s}), false)
         }
         _ => return Err(BAD),
     };
@@ -95,16 +95,24 @@ fn rebuild(bytes: &[u8]) -> Result<Bytes, Problem> {
     if clean != original {
         return Err(BAD);
     }
-    Ok(Bytes::from(clean.to_string()))
+    Ok((Bytes::from(clean.to_string()), locking))
 }
 
 impl Agent {
     pub async fn order(&self, name: &str, bytes: &[u8]) -> Result<Answer, Problem> {
-        let body = rebuild(bytes)?;
-        self.check_rate().await?;
-        if self.feed.lock().await.silent() {
+        let (body, locking) = rebuild(bytes)?;
+        let feed = self.feed.lock().await;
+        if feed.silent() {
             return Err(SILENT);
         }
+        // Even a misplaced "locked" sent to a lamp cannot spend a lock's turn.
+        let allowance = if locking && feed.is_lock(name) {
+            &self.locks
+        } else {
+            &self.controls
+        };
+        drop(feed);
+        allowance.take().await?;
         let request = Request::patch(format!("/devices/{name}"))
             .header(AUTHORIZATION, self.key.bearer())
             .header("content-type", "application/json");
@@ -117,38 +125,33 @@ impl Agent {
             *answer.status_mut() = status;
             return Ok(answer);
         }
+        // Only the top-level code is meaningful. Discard the house's words.
         let error = reply
             .bytes(4096)
             .await
             .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
-        Err(problem(status, error.as_ref().and_then(|e| e.get("error"))))
+        let code = error
+            .as_ref()
+            .and_then(|e| e.get("code"))
+            .and_then(Value::as_str);
+        Err(problem(status, code.unwrap_or_default()))
     }
 }
 
-// The house currently sends short sentences. Never relay its words, headers,
-// or status blindly, even if the reply is a redirect or mentions the key.
-fn problem(status: StatusCode, error: Option<&Value>) -> Problem {
-    let reason = error
-        .and_then(|e| e.get("code").unwrap_or(e).as_str())
-        .unwrap_or("");
+fn problem(status: StatusCode, code: &str) -> Problem {
     match status {
         StatusCode::NOT_FOUND => Problem(status, "no_such_device", "There is no such device."),
         StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED => DENIED,
         StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => BAD,
-        StatusCode::CONFLICT => match reason {
-            "door_open" | "the door is open" => Problem(status, "door_open", "The door is open."),
-            "replaced" | "there was a newer order" => {
-                Problem(status, "replaced", "Another change came first.")
-            }
-            "unlock_first"
-            | "the bolt was out in an open door: unlock it once, then lock again" => {
-                Problem(status, "unlock_first", "Unlock the door in the app first.")
-            }
+        StatusCode::CONFLICT => match code {
+            "door_open" => Problem(status, "door_open", "The door is open."),
+            "replaced" => Problem(status, "replaced", "Another change came first."),
+            "unlock_first" => Problem(status, "unlock_first", "Unlock the door in the app first."),
             _ => Problem(status, "ask_again", "Please try again."),
         },
-        StatusCode::BAD_GATEWAY => match reason {
-            "jammed" | "the bolt is jammed" => Problem(status, "jammed", "The lock is stuck."),
-            "no_answer" | "the device is not connected" => NO_ANSWER,
+        StatusCode::BAD_GATEWAY => match code {
+            "jammed" => Problem(status, "jammed", "The lock is stuck."),
+            "not_connected" => NO_ANSWER,
             _ => Problem(status, "device_failed", "The device couldn't do that."),
         },
         _ => NO_ANSWER,

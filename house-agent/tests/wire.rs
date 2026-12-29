@@ -46,9 +46,18 @@ fn marker() -> String {
 }
 
 async fn request(verb_path: &str, headers: &str, body: &str) -> BufReader<TcpStream> {
+    request_at(SCREEN, verb_path, headers, body).await
+}
+
+async fn request_at(
+    host: &str,
+    verb_path: &str,
+    headers: &str,
+    body: &str,
+) -> BufReader<TcpStream> {
     let mut socket = TcpStream::connect(SCREEN).await.unwrap();
     let request = format!(
-        "{verb_path} HTTP/1.1\r\nHost: {SCREEN}\r\n{headers}Content-Length: {}\r\n\r\n{body}",
+        "{verb_path} HTTP/1.1\r\nHost: {host}\r\n{headers}Content-Length: {}\r\n\r\n{body}",
         body.len()
     );
     socket.write_all(request.as_bytes()).await.unwrap();
@@ -56,7 +65,11 @@ async fn request(verb_path: &str, headers: &str, body: &str) -> BufReader<TcpStr
 }
 
 async fn answer(path: &str, headers: &str, body: &str, status: u16) -> String {
-    let mut socket = request(path, headers, body).await;
+    answer_at(SCREEN, path, headers, body, status).await
+}
+
+async fn answer_at(host: &str, path: &str, headers: &str, body: &str, status: u16) -> String {
+    let mut socket = request_at(host, path, headers, body).await;
     let mut text = String::new();
     socket.read_to_string(&mut text).await.unwrap();
     assert!(!text.contains(&marker()));
@@ -65,6 +78,10 @@ async fn answer(path: &str, headers: &str, body: &str, status: u16) -> String {
         "expected {status} for {path}"
     );
     assert!(!text.to_lowercase().contains("access-control-"));
+    assert!(
+        text.to_ascii_lowercase()
+            .contains("\r\ncross-origin-resource-policy: same-origin\r\n")
+    );
     assert!(text.contains("frame-ancestors 'none'") && text.contains("nosniff"));
     text.split_once("\r\n\r\n").unwrap().1.to_string()
 }
@@ -99,6 +116,20 @@ async fn accept(listener: &TcpListener, path: &str, house: bool) -> BufReader<Tc
 
 async fn check_orders(house: &TcpListener) {
     let lock = r#"{"state":"locked"}"#;
+    answer_at("example.test:7221", "GET /display", "", "", 403).await;
+    answer_at("example.test:7221", ORDER, JSON, lock, 403).await;
+    for path in [
+        "GET /house/changes",
+        "GET /house/cameras/pond/still.jpg",
+        "GET /house/cameras/pond/live",
+    ] {
+        for header in [
+            "Origin: http://example.test\r\n",
+            "Sec-Fetch-Site: cross-site\r\n",
+        ] {
+            answer(path, header, "", 403).await;
+        }
+    }
     for headers in [
         "Content-Type: application/json\r\n",
         "Origin: http://example.test\r\nContent-Type: application/json\r\n",
@@ -177,6 +208,50 @@ async fn check_orders(house: &TcpListener) {
     };
     let (_, denied) = tokio::join!(fail, answer(ORDER, JSON, lock, 403));
     assert!(denied.contains("not_allowed"));
+
+    let lamp = "PATCH /house/devices/jellyfish-lamp";
+    let on = r#"{"state":{"on":true}}"#;
+    for _ in 0..6 {
+        let change = async {
+            let mut peer = accept(house, "PATCH /devices/jellyfish-lamp", true).await;
+            peer.write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
+                .await
+                .unwrap();
+        };
+        tokio::join!(change, answer(lamp, JSON, on, 204));
+    }
+    answer(lamp, JSON, on, 429).await;
+    // Locking still works. Only the stable code, never the words, identifies the failure.
+    for (status, code) in [
+        (204, ""),
+        (502, "jammed"),
+        (409, "door_open"),
+        (409, "replaced"),
+    ] {
+        let change = async {
+            let mut peer = accept(house, "PATCH /devices/barnacle-bolt", true).await;
+            let error = if status == 204 {
+                String::new()
+            } else {
+                json!({"error":"unrelated words","code":code}).to_string()
+            };
+            peer.write_all(
+                format!(
+                    "HTTP/1.1 {status} Result\r\nContent-Length: {}\r\n\r\n{error}",
+                    error.len()
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        };
+        let (_, reply) = tokio::join!(change, answer(ORDER, JSON, lock, status));
+        if status != 204 {
+            let result: Value = serde_json::from_str(&reply).unwrap();
+            assert_eq!(result.pointer("/error/code").unwrap(), code);
+        }
+    }
+    answer(ORDER, JSON, lock, 429).await;
 }
 
 async fn check_cameras(cameras: &TcpListener) {
@@ -186,28 +261,36 @@ async fn check_cameras(cameras: &TcpListener) {
     }
     for route in [
         "pond/live?src=den",
+        "pond/live?t=1",
+        "pond/still.jpg?t=12345678901234567",
+        "pond/still.jpg?t=",
+        "pond/still.jpg?t=1&t=2",
+        "pond/still.jpg?t=1&src=den",
+        "pond/still.jpg?t=%31",
         "pond/api/streams",
         "missing/still.jpg",
         "pond%26src=den/live",
     ] {
         answer(&format!("GET /house/cameras/{route}"), "", "", 404).await;
     }
-    let still = async {
-        let mut peer = accept(cameras, "GET /api/frame.jpeg?src=pond", false).await;
-        peer.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: 4\r\n\r\n\xff\xd8\xff\xd9").await.unwrap();
-    };
-    let get = async {
-        let mut peer = request(
-            "GET /house/cameras/pond/still.jpg",
-            "Cookie: from-screen\r\n",
-            "",
-        )
-        .await;
-        let mut bytes = Vec::new();
-        peer.read_to_end(&mut bytes).await.unwrap();
-        assert!(bytes.ends_with(b"\xff\xd8\xff\xd9"));
-    };
-    tokio::join!(still, get);
+    for suffix in ["", "?t=1", "?t=1234567890123456"] {
+        let still = async {
+            let mut peer = accept(cameras, "GET /api/frame.jpeg?src=pond", false).await;
+            peer.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: 4\r\n\r\n\xff\xd8\xff\xd9").await.unwrap();
+        };
+        let get = async {
+            let mut peer = request(
+                &format!("GET /house/cameras/pond/still.jpg{suffix}"),
+                "Cookie: from-screen\r\n",
+                "",
+            )
+            .await;
+            let mut bytes = Vec::new();
+            peer.read_to_end(&mut bytes).await.unwrap();
+            assert!(bytes.ends_with(b"\xff\xd8\xff\xd9"));
+        };
+        tokio::join!(still, get);
+    }
     let live = async {
         let mut peer = accept(cameras, "GET /api/stream.mjpeg?src=pond", false).await;
         peer.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n\r\n--frame\r\n").await.unwrap();
@@ -281,6 +364,16 @@ async fn run() {
     let mut outside = settings.clone();
     *outside.get_mut("listen").unwrap() = json!("192.0.2.1:7221");
     refused_at_startup(&dir, &outside).await;
+    let assets = dir.join("pages/assets");
+    fs::create_dir(&assets).unwrap();
+    fs::write(assets.join("new.format"), "example").unwrap();
+    refused_at_startup(&dir, &settings).await;
+    assert!(
+        fs::read_to_string(dir.join("log"))
+            .unwrap()
+            .contains("new.format")
+    );
+    fs::rename(assets.join("new.format"), assets.join("license.txt")).unwrap();
     let house = TcpListener::bind(HOUSE).await.unwrap();
     let cameras = TcpListener::bind(CAMERAS).await.unwrap();
     let agent = start(&dir, &settings);
@@ -296,7 +389,7 @@ async fn run() {
     }
     let all = json!({"devices":[
         {"name":"barnacle-bolt","kind":"lock","state":"locked","alert":"jammed","bolt":"may_not_hold_door","needs_a_look":["lock_failed"]},
-        {"name":"gull-fan","kind":"fan","room":"Deck","state":{"on":true,"speed":40}}
+        {"name":"gull-fan","kind":"fan","room":"Deck","state":{"on":true,"speed":40},"future":true}
     ]});
     changes
         .write_all(format!("event: all\r\ndata: {all}\r\n\r\n: still here\n\n").as_bytes())
@@ -307,6 +400,22 @@ async fn run() {
         let first = event(s, "all").await;
         assert_eq!(first.get("devices").unwrap().as_array().unwrap().len(), 2);
         assert_eq!(first.pointer("/devices/0/state").unwrap(), "locked");
+        assert!(first.pointer("/devices/1/future").is_none());
+    }
+    let burst = (1..=40)
+        .map(|speed| {
+            let fan = json!({"name":"gull-fan","kind":"fan","state":{"on":true,"speed":speed}});
+            format!("event: device\ndata: {fan}\n\n")
+        })
+        .collect::<String>();
+    changes.write_all(burst.as_bytes()).await.unwrap();
+    for s in [&mut one, &mut two] {
+        for speed in 1..=40 {
+            assert_eq!(
+                event(s, "device").await.pointer("/state/speed").unwrap(),
+                speed
+            );
+        }
     }
     check_orders(&house).await;
     check_cameras(&cameras).await;
@@ -329,10 +438,12 @@ async fn run() {
             .contains("house_silent")
     );
     assert!(answer("GET /display", "", "", 200).await.contains("Wall"));
+    assert_eq!(
+        answer("GET /assets/license.txt", "", "", 200).await,
+        "example"
+    );
     answer("GET /../key", "", "", 404).await;
     check_day().await;
-    // Two house orders, one during silence and three ticks in five seconds.
-    answer(ORDER, JSON, r#"{"state":"locked"}"#, 429).await;
     drop(agent);
     assert!(fs::read(dir.join("log")).unwrap().is_empty());
     fs::remove_dir_all(dir).unwrap();

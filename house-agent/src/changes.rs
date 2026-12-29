@@ -1,6 +1,7 @@
 //! One reader for the house. A subscription and its first picture of the
 //! house are taken under the same lock so there is no gap between them.
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
+use std::net::IpAddr;
 use std::time::Duration;
 
 use hyper::body::Bytes;
@@ -9,7 +10,7 @@ use hyper::{Request, StatusCode};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::sync::{Mutex, broadcast};
+use tokio::sync::{Mutex, broadcast, oneshot};
 use tokio::time::{Instant, sleep, timeout_at};
 
 use crate::http::{self, Answer, BUSY, Problem};
@@ -18,9 +19,31 @@ use crate::{Agent, upstream};
 
 const SILENCE: Duration = Duration::from_secs(40);
 const MAX_EVENT: usize = 256 * 1024;
+const MAX_DEVICES: usize = 256;
+
+#[derive(Default)]
+pub struct Screens(Mutex<VecDeque<(IpAddr, oneshot::Sender<()>)>>);
+
+impl Screens {
+    async fn open(&self, peer: IpAddr) -> Result<oneshot::Receiver<()>, Problem> {
+        let mut active = self.0.lock().await;
+        active.retain(|(_, end)| !end.is_closed());
+        if active.iter().filter(|(ip, _)| *ip == peer).count() >= 4
+            && let Some(oldest) = active.iter().position(|(ip, _)| *ip == peer)
+            && let Some((_, end)) = active.remove(oldest)
+        {
+            let _ = end.send(());
+        }
+        if active.len() >= 16 {
+            return Err(BUSY);
+        }
+        let (end, canceled) = oneshot::channel();
+        active.push_back((peer, end));
+        Ok(canceled)
+    }
+}
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Device {
     name: String,
     kind: String,
@@ -39,7 +62,7 @@ struct Device {
 
 impl Device {
     fn prepare(&mut self, agent: &Agent) -> Option<()> {
-        if !name_ok(&self.name) {
+        if !name_ok(&self.name) || agent.key.appears_in(self.label.as_bytes()) {
             return None;
         }
         if self.label.is_empty() {
@@ -79,12 +102,18 @@ impl Feed {
         Mutex::new(Self {
             silent_since: Some(Timestamp::now().to_string()),
             devices: Vec::new(),
-            events: broadcast::channel(32).0,
+            events: broadcast::channel(2 * MAX_DEVICES).0,
         })
     }
 
     pub fn silent(&self) -> bool {
         self.silent_since.is_some()
+    }
+
+    pub fn is_lock(&self, name: &str) -> bool {
+        self.devices
+            .iter()
+            .any(|d| d.name == name && d.kind == "lock")
     }
 
     fn status(&self) -> &'static str {
@@ -131,19 +160,20 @@ impl Feed {
 }
 
 impl Agent {
-    pub async fn subscribe(&self, start: http::Start) -> Result<Answer, Problem> {
-        let place = self.screens.clone().try_acquire_owned().map_err(|_| BUSY)?;
+    pub async fn subscribe(&self, connection: &http::Connection) -> Result<Answer, Problem> {
+        let mut canceled = self.screens.open(connection.peer).await?;
         let mime = HeaderValue::from_static("text/event-stream");
         let feed = self.feed.lock().await;
         let mut events = feed.events.subscribe();
         let first = feed.snapshot(&self.settings.cameras);
         drop(feed);
-        http::stream(mime, first, start, |tx| async move {
-            let _place = place;
+        http::stream(mime, first, connection, |tx| async move {
             let mut keep_alive = tokio::time::interval(Duration::from_secs(12));
             keep_alive.tick().await;
             loop {
                 let bytes = tokio::select! {
+                    biased;
+                    _ = &mut canceled => break,
                     _ = tx.closed() => break,
                     _ = keep_alive.tick() => Bytes::from_static(b": still here\n\n"),
                     next = events.recv() => match next {
@@ -151,11 +181,11 @@ impl Agent {
                         Err(_) => break, // missed something, start again with all
                     }
                 };
-                if !matches!(
-                    tokio::time::timeout(Duration::from_secs(3), tx.send(bytes)).await,
-                    Ok(Ok(()))
-                ) {
-                    break;
+                tokio::select! {
+                    _ = &mut canceled => break,
+                    sent = tokio::time::timeout(Duration::from_secs(3), tx.send(bytes)) => {
+                        if !matches!(sent, Ok(Ok(()))) { break; }
+                    }
                 }
             }
         })
@@ -218,7 +248,7 @@ impl Agent {
         match message.kind.as_str() {
             "all" => {
                 let All { mut devices } = serde_json::from_str(&message.data).ok()?;
-                if devices.len() > 256 {
+                if devices.len() > MAX_DEVICES {
                     return None;
                 }
                 let mut names = HashSet::new();
@@ -349,12 +379,24 @@ mod tests {
 
         advance(Duration::from_millis(2010)).await;
         resume();
-        let _again = house(&listener, json!([])).await;
+        let mut again = house(&listener, json!([])).await;
         assert!(events.recv().await.unwrap().starts_with(b"event: house\n"));
         assert!(events.recv().await.unwrap().starts_with(b"event: all\n"));
         let feed = agent.feed.lock().await;
         assert!(!feed.silent());
         assert!(feed.devices.is_empty());
+        drop(feed);
+        let leak = json!({"devices":[{"name":"gull-fan","kind":"fan","state":"unknown",
+            "label":"Ceiling made-up-marker fan"}]});
+        again
+            .write_all(format!("event: all\ndata: {leak}\n\n").as_bytes())
+            .await
+            .unwrap();
+        for _ in 0..2 {
+            let event = events.recv().await.unwrap();
+            assert!(!agent.key.appears_in(&event));
+        }
+        assert!(agent.feed.lock().await.silent());
         follow.abort();
     }
 

@@ -25,8 +25,8 @@ impl Agent {
         &self,
         name: &str,
         file: &str,
-        query: bool,
-        start: http::Start,
+        query: Option<&str>,
+        connection: &http::Connection,
     ) -> Result<Answer, Problem> {
         let camera = self
             .settings
@@ -37,7 +37,12 @@ impl Agent {
         if camera.needs_pin {
             return Err(PIN);
         }
-        if query {
+        if let Some(query) = query
+            && !(file == "still.jpg"
+                && query.strip_prefix("t=").is_some_and(|t| {
+                    (1..=16).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_digit())
+                }))
+        {
             return Err(MISSING);
         }
 
@@ -67,6 +72,7 @@ impl Agent {
             if !bytes.starts_with(&[0xff, 0xd8]) || !bytes.ends_with(&[0xff, 0xd9]) {
                 return Err(AWAY);
             }
+            connection.hold_still(place)?;
             return Ok(http::fixed("image/jpeg", bytes));
         }
 
@@ -87,7 +93,7 @@ impl Agent {
             .ok()
             .flatten()
             .ok_or(AWAY)?;
-        http::stream(mime, first, start, |tx| async move {
+        http::stream(mime, first, connection, |tx| async move {
             let _place = place;
             loop {
                 tokio::select! {

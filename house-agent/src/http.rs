@@ -1,7 +1,7 @@
 use std::convert::Infallible;
-use std::io;
+use std::net::IpAddr;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -14,8 +14,8 @@ use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use serde_json::json;
 use tokio::net::TcpListener;
-use tokio::sync::{Semaphore, mpsc};
-use tokio::time::timeout;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
+use tokio::time::{sleep, timeout};
 
 use crate::Agent;
 
@@ -58,17 +58,46 @@ pub fn fixed(mime: &'static str, bytes: impl Into<Bytes>) -> Answer {
     answer
 }
 
-pub type Start = mpsc::Sender<Pin<Box<dyn Future<Output = ()> + Send>>>;
+pub const CONNECTIONS: usize = 48;
+
+enum Delivery {
+    Write,
+    Stream(Pin<Box<dyn Future<Output = ()> + Send>>),
+}
+
+// Hyper can drop the response body while the socket is still writing it.
+// Keep both permits with the connection, which serves just one request.
+pub struct Connection {
+    pub peer: IpAddr,
+    ordinary: OnceLock<OwnedSemaphorePermit>,
+    still: OnceLock<OwnedSemaphorePermit>,
+    ready: mpsc::Sender<Delivery>,
+}
+
+impl Connection {
+    pub fn reserve_ordinary(&self, slots: &Arc<Semaphore>) -> Result<(), Problem> {
+        self.ordinary
+            .set(slots.clone().try_acquire_owned().map_err(|_| BUSY)?)
+            .map_err(|_| BUSY)
+    }
+
+    pub fn hold_still(&self, place: OwnedSemaphorePermit) -> Result<(), Problem> {
+        self.still.set(place).map_err(|_| BUSY)
+    }
+}
 
 pub fn stream<F: Future<Output = ()> + Send + 'static>(
     mime: HeaderValue,
     first: Bytes,
-    start: Start,
+    connection: &Connection,
     produce: impl FnOnce(mpsc::Sender<Bytes>) -> F,
 ) -> Result<Answer, Problem> {
     let (tx, rx) = mpsc::channel(1);
     tx.try_send(first).map_err(|_| BUSY)?;
-    start.try_send(Box::pin(produce(tx))).map_err(|_| BUSY)?;
+    connection
+        .ready
+        .try_send(Delivery::Stream(Box::pin(produce(tx))))
+        .map_err(|_| BUSY)?;
     let mut answer = Response::new(Content::Stream(rx));
     answer.headers_mut().insert(header::CONTENT_TYPE, mime);
     Ok(answer)
@@ -130,12 +159,15 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-
 async fn answer(
     agent: &Agent,
     request: Request<Incoming>,
-    start: Start,
+    connection: &Connection,
 ) -> Result<Answer, Infallible> {
     let mut response = agent
-        .route(request, start)
+        .route(request, connection)
         .await
         .unwrap_or_else(Problem::answer);
+    if matches!(response.body(), Content::Fixed(_)) {
+        let _ = connection.ready.try_send(Delivery::Write);
+    }
     let headers = response.headers_mut();
     for (name, value) in [
         ("content-security-policy", CSP),
@@ -155,18 +187,24 @@ async fn answer(
     Ok(response)
 }
 
-pub async fn serve(listener: TcpListener, agent: Arc<Agent>) -> io::Result<()> {
-    let slots = Arc::new(Semaphore::new(48));
-    loop {
-        let (socket, _) = listener.accept().await?;
-        let Ok(place) = slots.clone().try_acquire_owned() else {
+pub async fn serve(listener: TcpListener, agent: Arc<Agent>) {
+    let slots = Arc::new(Semaphore::new(CONNECTIONS));
+    while let Ok(place) = slots.clone().acquire_owned().await {
+        let Ok((socket, peer)) = listener.accept().await else {
+            sleep(Duration::from_secs(1)).await;
             continue;
         };
         let agent = agent.clone();
         tokio::spawn(async move {
             let _place = place;
-            let (start, mut started) = mpsc::channel(1);
-            let service = service_fn(|req| answer(&agent, req, start.clone()));
+            let (ready, mut started) = mpsc::channel(1);
+            let state = Connection {
+                peer: peer.ip(),
+                ready,
+                ordinary: OnceLock::new(),
+                still: OnceLock::new(),
+            };
+            let service = service_fn(|req| answer(&agent, req, &state));
             let connection = http1::Builder::new()
                 .timer(TokioTimer::new())
                 .header_read_timeout(Duration::from_secs(5))
@@ -178,11 +216,14 @@ pub async fn serve(listener: TcpListener, agent: Arc<Agent>) -> io::Result<()> {
             tokio::pin!(connection);
             tokio::select! {
                 _ = timeout(Duration::from_secs(55), &mut connection) => {}
-                Some(producer) = started.recv() => {
-                    tokio::select! {
+                Some(delivery) = started.recv() => match delivery {
+                    Delivery::Write => {
+                        let _ = timeout(Duration::from_secs(3), connection).await;
+                    }
+                    Delivery::Stream(producer) => tokio::select! {
                         _ = connection => {}
                         _ = producer => {}
-                    }
+                    },
                 }
             }
         });

@@ -120,7 +120,8 @@ impl Key {
 
 pub type Pages = HashMap<String, (&'static str, Bytes)>;
 
-pub fn pages(folder: &Path, key: &Key) -> Option<Pages> {
+pub fn pages(folder: &Path, key: &Key) -> Result<Pages, String> {
+    const BAD_PAGES: &str = "Check the folder of pages.";
     let mut pages = Pages::new();
     let mut remaining = 64 * 1024 * 1024;
     for dir in ["", "assets"] {
@@ -128,13 +129,22 @@ pub fn pages(folder: &Path, key: &Key) -> Option<Pages> {
         if dir == "assets" && !path.exists() {
             continue;
         }
-        if !path.symlink_metadata().ok()?.is_dir() {
-            return None;
+        if !path.symlink_metadata().map_err(|_| BAD_PAGES)?.is_dir() {
+            return Err(BAD_PAGES.into());
         }
-        for entry in fs::read_dir(path).ok()? {
-            let entry = entry.ok()?;
-            let name = entry.file_name().into_string().ok()?;
-            if name.starts_with('.') || !entry.file_type().ok()?.is_file() {
+        for entry in fs::read_dir(path).map_err(|_| BAD_PAGES)? {
+            let entry = entry.map_err(|_| BAD_PAGES)?;
+            let name = entry.file_name().into_string().map_err(|_| BAD_PAGES)?;
+            if key.appears_in(name.as_bytes()) {
+                return Err(BAD_PAGES.into());
+            }
+            if name.starts_with('.') || !entry.file_type().map_err(|_| BAD_PAGES)?.is_file() {
+                if dir == "assets" {
+                    return Err(format!(
+                        "Unsupported entry in assets/{}.",
+                        name.escape_default()
+                    ));
+                }
                 continue;
             }
             let mime = match entry.path().extension().and_then(|s| s.to_str()) {
@@ -147,13 +157,22 @@ pub fn pages(folder: &Path, key: &Key) -> Option<Pages> {
                 Some("webp") => "image/webp",
                 Some("ico") => "image/x-icon",
                 Some("woff2") => "font/woff2",
+                Some("ttf") => "font/ttf",
+                Some("txt") => "text/plain; charset=utf-8",
                 Some("webmanifest") => "application/manifest+json",
                 Some("wasm") => "application/wasm",
+                _ if dir == "assets" => {
+                    return Err(format!(
+                        "Unknown file type in assets/{}.",
+                        name.escape_default()
+                    ));
+                }
                 _ => continue,
             };
-            let bytes = read(&entry.path(), remaining.min(16 * 1024 * 1024), false)?;
+            let bytes =
+                read(&entry.path(), remaining.min(16 * 1024 * 1024), false).ok_or(BAD_PAGES)?;
             if pages.len() >= 1024 || key.appears_in(&bytes) {
-                return None;
+                return Err(BAD_PAGES.into());
             }
             remaining -= bytes.len() as u64;
             let url = if dir.is_empty() {
@@ -164,8 +183,8 @@ pub fn pages(folder: &Path, key: &Key) -> Option<Pages> {
             pages.insert(url, (mime, Bytes::from(bytes)));
         }
     }
-    let index = pages.get("/index.html")?.clone();
+    let index = pages.get("/index.html").ok_or(BAD_PAGES)?.clone();
     pages.insert("/".into(), index.clone());
     pages.insert("/display".into(), index);
-    Some(pages)
+    Ok(pages)
 }
