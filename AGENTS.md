@@ -134,6 +134,18 @@ to be ported.
 Go integration tests need `TEST_DATABASE_URL`; `make test-go` sets it to the Compose Postgres. Without
 it they skip locally and fail in CI.
 
+## Releases
+
+Merge whatever is ready. **Ask for a release only when a batch of work is finished:** the last merge of the batch adds one plain
+line about it to `.github/batch.md`, the newest on top. The first batch makes the file.
+
+- That merge checks and builds all of `main` as it is then, and sends it to the owner's release Worker
+  (`.github/workflows/release.yml`). It makes a version which isn't live, and only the owner's yes to exactly that one puts it live.
+- At most one release waits for the owner at a time. So while one waits, don't touch `batch.md`.
+- The owner makes the first release by hand. Don't make `batch.md` before that.
+- A new secret, setting, bucket or kind of storage can't come this way: the owner adds it at Cloudflare first.
+- `.github/send.mjs` is a copy from the release Worker's own repository. Change it there first.
+
 ## Deploying the Go server
 
 Every setting a deployment needs (env, chart values, router, Home Assistant, Google, Apple,

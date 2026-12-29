@@ -1,0 +1,96 @@
+name: Release
+
+# When a batch of work is finished: the checks, a build, and then that build goes to the owner's release Worker.
+# That makes a version which isn't live. It goes live only with the owner's yes to exactly that version.
+#
+# A merge that leaves batch.md alone sends nothing. The one that puts a line in it sends all of main as it is then
+# (AGENTS.md, "Releases"). No key is in here: GitHub signs which repository, branch and workflow this is.
+#
+# Nothing is sent until the repository has the variable RELEASER, the release Worker's address. It is set after the
+# owner has made the first release by hand.
+#
+# Public repository: GitHub-hosted runners only, never self-hosted. The release Worker takes builds from no others.
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/batch.md]
+  # Only to see that it still builds. Nothing is sent.
+  pull_request:
+    paths: [.github/send.mjs, .github/worker-build.sh, .github/workflows/release.yml]
+
+permissions:
+  contents: read
+
+# One after the other, and never stopped halfway.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Check and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CI: "true"
+    steps:
+      # Nothing here comes from a cache, so no other job has touched what goes out.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install --no-self-update
+        working-directory: cloud
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: .github/worker-build.sh
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: make gen-check lint test
+      # Its last step builds the Worker twice: as it ships, in build/, and in build-local/ with made-up families.
+      - run: make cloud
+      - run: pnpm --dir web build
+      - name: The pages and the code, and nothing else
+        run: |
+          mkdir -p send/code
+          cp -R web/dist send/pages
+          cp cloud/crates/worker/build/*.js cloud/crates/worker/build/*.wasm send/code/
+          find send -type f -exec sha256sum {} +
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opencozy
+          path: send
+          if-no-files-found: error
+          retention-days: 7
+
+  # A job of its own, so that no package from the build is near GitHub's signature. If it fails, run it again: twice
+  # does no harm.
+  send:
+    name: Send it to the release Worker
+    needs: build
+    if: github.event_name == 'push' && vars.RELEASER != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # GitHub's word for who this is
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: opencozy
+          path: send
+      - run: node .github/send.mjs "$RELEASER" opencozy send/pages send/code
+        env:
+          RELEASER: ${{ vars.RELEASER }}
