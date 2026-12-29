@@ -13,13 +13,13 @@ move goes on the day) is kept outside it.
   Go server, Postgres and the Helm chart go.
 - **The React app, its design system and the iOS and Android apps stay.** Rust serves the same API contract,
   so the screens barely change.
-- **Nothing in the cloud can call into a house.** The house asks; the server answers "yes, for up to five
-  minutes" or "no". No connector is needed for the first version.
+- **Nothing in the cloud can call into a house.** The house asks every 5 seconds; the server answers "yes, for up to five
+  minutes" or "no". After the switch the house opens one connection outward instead and hears it the moment it changes. If that fails, it asks.
 - **Parents sign in with Google, through Cloudflare Access.** It replaces our own passkeys. Children's iPads, the wall
   and the house never meet it: they keep keys of their own.
 - **The wall screen keeps working without internet:** it shows the saved day and holds ticks to send later.
 - **A household moves all at once,** because points buy iPad and TV time. The old app stays ready as the way back.
-- **Cost:** about $5 a month, plus a domain.
+- **Cost:** Cloudflare's free plan, plus a domain. If one of its limits turns out too small, $5 a month.
 
 ## 1. What is worth keeping
 
@@ -101,7 +101,7 @@ have this rule; `crates/rules` does.
 
 ```text
 browser, wall, iPads, phones ──> Worker ──> Directory   which household a credential belongs to. No names
-the house (asks only) ─────────>   │
+the house (calls out only) ────>   │
                                    └──────> Household   one per family: SQLite, one alarm, live sockets
                                                ├─> Apple push
                                                ├─> Google Calendar and calendar links
@@ -237,17 +237,17 @@ backups within 30 days.
   devices.
 - An assistant that reads OpenCozy never also controls the home. Text from the cloud could steer it.
 
-**The account.** It may hold the family's other apps, so they share the $5 a month, but nothing that strangers or customers use: that
-goes in another account. If OpenCozy itself is ever offered to others, it runs there, with data of its own.
+**The account.** OpenCozy has a Cloudflare account of its own, with nothing else in it. So no other app, and no key of one, can reach its
+data, its sign-in or its domain. The owner's family is one household in it, on the same setup that others would use.
 
 - A passkey on its login, recovery codes kept safe, no other members, and an alert on the bill.
 - The owner makes the first release by hand, on one computer. After that, each release is one exact version that goes live when the
-  owner says yes to it on their phone, with Face ID. A small program of its own in the account does it, with a key that is limited to this Worker.
+  owner says yes to it on their phone, with Face ID. A small program in another account of the owner's does it, with a key that is limited to this Worker.
   GitHub builds that version and sends it there, only when a batch of work is finished (`AGENTS.md`, "Releases").
   No key that can release is ever on GitHub, a server or a computer where agents work, so nothing goes live by a merge alone.
-- Each app has a host, an Access application, a list of people and keys of its own, and a Worker binds only to its own storage.
-- Whatever else is in that account has keys that change only what is its own. None of them can release this Worker, read its storage, change
-  Access or edit this app's domain. The owner checks that before the first real data, also for a key that a build service made by itself.
+- The app has a host, an Access application and a list of people of its own, and its Worker binds only to its own storage.
+- Two keys in that account, and no others: the release Worker's, for this Worker only, and one for setting things up. The second is in the owner's password app and
+  on no computer where agents work. The owner checks that before the first real data.
 - Backups, calendar sign-ins and push addresses are encrypted with a key that only this Worker and the owner have.
 
 ## 5. Rust
@@ -335,7 +335,7 @@ Each step is one or a few pull requests and ends with something to check. **S, M
 | 8 | Backup, restore, export, import, the first-day rule, "changed since the switch" | M | A made-up old household matches to the second. A wrong total is refused. A chore paid before the move can't be paid again |
 | 9 | The rest of what the earlier app does (section 6): one-off chores, meals and recipes, calendars, learning points, dashboard views, home tiles | L | A made-up family has all of it on the wall. A stand-in for the house sends tiles and calendar events, and its keys can do nothing else |
 | | **Ask: first deploy of the app** | | |
-| 10 | At the final address: a made-up family on spare devices for a few days, with one practice switch and one way back, the second with the new server broken | M | No points or time lost or doubled |
+| 10 | At the final address: a made-up family on spare devices for a few days, with one practice switch and one way back, the second with the new server broken | M | No points or time lost or doubled. What it used each day stays well under every limit of the free plan ([Cost](#cost)) |
 | | **Ask: first real data.** A fresh reviewer reads sign-in, access, import and backups first | | |
 | 11 | A practice import, compared and then wiped | S | Real totals match |
 | | **Ask: changes at home, then the switch** | | |
@@ -362,21 +362,33 @@ program is not part of this repository. The 14 days are a rule that is set once 
 
 ## Cost
 
-| A month | One family | Ten families |
-|---|---|---|
-| Workers plan, with Durable Objects. It is per account, so other apps there share it | $5.00 | $5.00 |
-| Requests over the allowance, with the house asking every 5 seconds | $0.15 | $2.25 |
-| Storage and backups | $0 | $0 |
-| Access: [free up to 50 users](https://www.cloudflare.com/plans/zero-trust-services/), and only adults count. Beyond that, $7 a user | $0 | $0 |
-| **Total** | **about $5.15** | **about $7.25** |
+The free plan, for one family. Its limits are for the whole account and [start again at midnight UTC](https://developers.cloudflare.com/durable-objects/platform/pricing/).
+"Asking" is how it starts: the house asks about TVs and games every 5 seconds. The connection comes after the switch.
 
-Plus a domain, roughly $10 a year (price not checked). Request counts for phones and alarms are estimates. Set an alert
-rather than a tight spending limit: at the limit Cloudflare refuses every call, for every family.
+| A day | Free | Asking | With the connection |
+|---|---|---|---|
+| Requests to the Worker | 100,000 | about 39,000 | about 4,500 |
+| Requests to objects. 20 messages from the house count as one, messages to it and `ping` frames as none | 100,000 | about 39,000 | about 5,000 |
+| Rows read | 5 million | about 1.5 million | about 0.4 million |
+| Rows written | 100,000 | about 13,000 | about 4,000 |
+| Time awake | 13,000 GB-s | about 100 | about 20 |
+
+- **Where the numbers are from:** rows per question were counted on a local Worker. Requests of phones and alarms are estimates. An object that could sleep
+  [isn't billed](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/) while it waits, also in the seconds before it does.
+- **Computing, 10 ms for each call:** a question from the house takes about 1 ms. The nightly backup takes about 2 ms for a small family and 21 ms with 10,000 more rows.
+  Cloudflare allows going over [now and then](https://developers.cloudflare.com/workers/platform/limits/#cpu-time). Whether an object's alarm has that limit at all, its pages don't say clearly.
+- **At a limit Cloudflare refuses every call until midnight UTC,** also what strangers have used up counts. For the house that is an outage like any other, and iPads get no new time. So [one rule at
+  the domain](https://developers.cloudflare.com/waf/rate-limiting-rules/), which is free, has to stop whoever asks too often before the Worker counts it. The trial shows whether it does.
+- **Storage and backups:** free up to 5 GB and 10 GB, but the storage for backups needs a payment card on the account. So does Access, [free up to 50 users](https://www.cloudflare.com/plans/zero-trust-services/).
+- **If it doesn't fit:** the paid plan, $5 a month for the whole account. Ten families need it, and pay about $5 with the connection.
+
+Plus a domain, roughly $10 a year (price not checked).
 
 ## Not confirmed
 
 - Apple push from our own Worker, and Access's own second check on the free plan and in the iPhone sign-in sheet. The docs
   name no plan limit. Step 3 tests all of it.
-- Anything on Cloudflare itself. Everything so far ran locally.
+- Anything on Cloudflare itself. Everything so far ran locally. On the free plan above all: whether the nightly backup may take longer than 10 ms, and
+  whether requests that a rule at the domain refuses count.
 - That an iPad keeps its app list and PIN when the update is installed over the old app.
 - Which browser engine the wall screen has. Keeping the day offline depends on it. Step 1 checks it.

@@ -166,7 +166,7 @@ It needs these settings in its environment, and says so before it deploys anythi
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | A token for this one account that may make and delete Workers, and read R2 |
 
 [Only an admin of all Workers](https://developers.cloudflare.com/workers/authorization/) may do what the last one does, so
-that token reaches the account's other apps too. Make it for the day, let it end by itself, and run this only on the computer
+that token reaches everything in the account. Make it for the day, let it end by itself, and run this only on the computer
 that releases the app. What the second Worker needs of the rest it gets as secrets, and they go with it at the end.
 
 ### Before the first run
