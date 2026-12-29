@@ -25,6 +25,7 @@ import { dayIn, timeIn, useNow } from '../offline/clock';
 import { DeviceNotices, NoListYet } from '../offline/notices';
 import { useDevice, usePoll } from '../offline/on-device';
 import { keep } from '../offline/saved';
+import { useCelebration } from './celebration';
 import { DisplayRewards } from './display-rewards';
 import { KidTv } from './display-tv';
 import { KidScreenTime, KidTimeLeft } from './screen-time-kid';
@@ -68,7 +69,7 @@ function greeting(at: Date, timeZone: string) {
   return hour < 18 ? 'Good afternoon' : 'Good evening';
 }
 
-// The wall display's Today: every child's routines and chores. A tap marks one done; it then
+// The wall display's Today: every child's routines and chores. A finished chore or routine
 // waits for an adult's approval before the points land. While OpenCozy can't be reached it shows
 // the saved day and holds the ticks (../offline).
 //
@@ -77,6 +78,7 @@ function greeting(at: Date, timeZone: string) {
 export function TodayBoard({ household, kid }: { household: { name: string; timeZone: string }; kid?: Child | undefined }) {
   const queryClient = useQueryClient();
   const device = useDevice();
+  const celebration = useCelebration(device.place, () => queryClient.getQueryData<Today>(todayKey));
   type Tab = 'today' | 'rewards';
   const [tab, setTab] = useState<Tab>(window.location.hash === '#rewards' ? 'rewards' : 'today');
   const show = (t: Tab) => (e: { preventDefault: () => void }) => {
@@ -123,32 +125,38 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
   const isFor = (day: string, item: TodayItem) => day === today.data?.householdDay || (item.date !== undefined && day >= item.date);
   const tickOf = (childId: string, item: TodayItem) =>
     device.ticks.some((t) => t.itemId === item.id && (t.childId ?? childId) === childId && isFor(t.day, item) && t.refused === undefined) ? (device.held ? 'held' : 'sending') : undefined;
-  const groupsOf = ({ id: childId, name: childName }: Pick<Child, 'id' | 'name'>, groups: TodayGroup[]) =>
-    groups.map((group) => (
-      <TaskGroup
-        key={group.id}
-        title={group.title}
-        icon={group.kind === 'routine' ? Sunrise : ClipboardCheck}
-        status={group.pending ? undefined : group.status}
-        done={group.done}
-        earned={group.done}
-        pending={group.pending}
-      >
-        {group.items.map((item) => (
-          <TaskRow
-            key={item.id}
-            title={item.title}
-            points={item.points}
-            metadata={item.date && today.data ? <Tag>{from(item.date, today.data.householdDay)}</Tag> : undefined}
-            status={item.state}
-            check={checkFor(item, tickOf(childId, item), () => {
-              if (today.data) device.tick({ day: today.data.householdDay, itemId: item.id, title: item.title, childName, childId, ...(group.kind === 'routine' ? { routineId: group.id } : {}) });
-            })}
-            message={item.rejectedReason}
-          />
-        ))}
-      </TaskGroup>
-    ));
+  const groupsOf = ({ id: childId, name: childName, points }: Today['children'][number]['child'], groups: TodayGroup[]) =>
+    groups.map((group) => {
+      const celebrating = celebration.active.filter((a) => a.childId === childId && a.groupId === group.id);
+      return (
+        <TaskGroup
+          key={group.id}
+          title={group.title}
+          icon={group.kind === 'routine' ? Sunrise : ClipboardCheck}
+          status={group.pending ? undefined : group.status}
+          done={group.done && !celebrating.some((a) => a.status === 'complete')}
+          earned={group.done}
+          pending={group.pending}
+        >
+          {group.items.map((item) => (
+            <TaskRow
+              key={item.id}
+              title={item.title}
+              points={item.points}
+              metadata={item.date && today.data ? <Tag>{from(item.date, today.data.householdDay)}</Tag> : undefined}
+              status={item.state}
+              celebrate={celebrating.some((a) => a.itemId === item.id && a.status === item.state)}
+              check={checkFor(item, tickOf(childId, item), () => {
+                if (!today.data) return;
+                const tap = { day: today.data.householdDay, itemId: item.id, title: item.title, childName, childId, ...(group.kind === 'routine' ? { routineId: group.id } : {}) };
+                device.tick(tap, celebration.prepare(tap, points));
+              })}
+              message={item.rejectedReason}
+            />
+          ))}
+        </TaskGroup>
+      );
+    });
   const mine = kid ? today.data?.children.find((c) => c.child.id === kid.id) : undefined;
   const routines = mine?.groups.filter((g) => g.kind === 'routine') ?? [];
   const chores = mine?.groups.filter((g) => g.kind === 'chores') ?? [];
@@ -158,7 +166,7 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
       person={kid?.color}
       contentClassName={kid ? 'flex flex-col gap-4' : ''}
       aria-busy={today.isPending || undefined}
-      topBar={<TopBar time={now.time} date={now.date} householdName={kid ? `${kid.name}’s day` : household.name} />}
+      topBar={<TopBar time={now.time} date={now.date} householdName={kid ? `${kid.name}’s day` : household.name} sound={celebration.sound} />}
       tabBar={
         <TabBar
           items={[
@@ -180,7 +188,7 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
         <DisplayRewards today={today.data} todayKey={todayKey} childId={kid?.id} />
       ) : kid ? (
         <>
-          <PageHeader title={`${greeting(new Date(at), household.timeZone)}, ${kid.name}`} actions={<><KidTimeLeft kid={kid} /><PointsBadge points={mine?.child.points ?? 0} /></>} />
+          <PageHeader title={`${greeting(new Date(at), household.timeZone)}, ${kid.name}`} actions={<><KidTimeLeft kid={kid} /><PointsBadge points={mine?.child.points ?? 0} countFrom={mine && celebration.countFrom(kid.id, mine.child.points)} /></>} />
           {today.isPending ? (
             <p className="m-0 text-muted-foreground">Getting {kid.name}’s day…</p>
           ) : over ? (
@@ -188,8 +196,8 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
           ) : mine && mine.groups.length > 0 ? (
             <Section title="Your list">
               {routines.length && chores.length ? (
-                <TwoColumns secondary={groupsOf(kid, chores)}>{groupsOf(kid, routines)}</TwoColumns>
-              ) : groupsOf(kid, mine.groups)}
+                <TwoColumns secondary={groupsOf(mine.child, chores)}>{groupsOf(mine.child, routines)}</TwoColumns>
+              ) : groupsOf(mine.child, mine.groups)}
             </Section>
           ) : (
             <EmptyState
@@ -208,6 +216,7 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
                 name={child.name}
                 color={child.color}
                 points={child.points}
+                countFrom={celebration.countFrom(child.id, child.points)}
                 earnedToday={over ? 0 : child.earnedToday}
                 completed={over ? 0 : child.completed}
                 total={over ? 0 : child.total}

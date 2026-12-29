@@ -1,3 +1,10 @@
+.oc-top-bar .oc-top-bar__sound {
+  min-height: var(--target-kid);
+  padding: var(--space-sm);
+  font-size: var(--font-size-meta);
+  white-space: nowrap;
+}
+
 .oc-top-bar {
   display: flex;
   width: 100%;
@@ -43,6 +50,7 @@
 
 .oc-top-bar__context {
   display: grid;
+  overflow-wrap: anywhere;
   gap: var(--space-xs);
 }
 
@@ -70,6 +78,7 @@
 @media (max-width: 719px) {
   .oc-top-bar {
     align-items: flex-start;
+    gap: var(--space-sm);
     padding-top: var(--space-md);
   }
 

@@ -394,7 +394,11 @@ struct ParentNotificationsView: View {
             }
             Button("Turn on notifications") { AppDelegate.registerForPush() }
         } footer: {
-            Text("New chores and routines to approve arrive here. Approve or reject from the notification; Face ID or the passcode is needed first.")
+            if model.side == .new {
+                Text("Tap a notification to open OpenCozy. You can approve or reject chores and routines in the app.")
+            } else {
+                Text("New chores and routines to approve arrive here. Approve or reject from the notification; Face ID or the passcode is needed first.")
+            }
         }
         switch model.side {
         case .old:

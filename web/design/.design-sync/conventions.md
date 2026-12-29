@@ -18,7 +18,7 @@ placement such as margins or grid areas, not restyling).
   or textarea. `SegmentedControl` takes `label`, `options` (`{ value, label }`), `value`,
   `onChange`, for two to five views of one section.
 - **Layout.** `AppFrame` (`topBar`, `tabBar`, content: skip link and main landmark), `TopBar`
-  (`time`, `period`, `date`, `householdName`, `status`, `actions`), `TabBar` (items with `href`,
+  (`time`, `period`, `date`, `householdName`, `status`, `actions`, optional `sound` with `on` and `toggle`), `TabBar` (items with `href`,
   `label`, a Lucide `icon`, `current`; never wraps, 64px targets), `PageHeader` (`title`, the page's
   one h1; `description`; `actions`), `Section` (`title` as an h2, `count`, `description`,
   `actions`), `Panel` (`heading`, `description`, `tone`, `as`), `List` with `ListRow` (`title`,
@@ -31,12 +31,12 @@ placement such as margins or grid areas, not restyling).
   `StatusPill` (`live` renders nothing), `EmptyState` (`title`, `description`, `icon`, `action`,
   `variant`), `ComingLaterTile` (planned features, never interactive).
 - **People.** `PersonTab` (`name`, `points`, `selected`, `color`; inside a `role="tablist"`),
-  `ProfileAvatar` (`name`, `color`, `size`), `PointsBadge` (`points`), `ProgressBar` (`value`,
+  `ProfileAvatar` (`name`, `color`, `size`), `PointsBadge` (`points`, optional `countFrom` for a confirmed award), `ProgressBar` (`value`,
   `max`, an accessible-only `label`). `color` is one of `rose`, `sage`, `sky`, `butter`, `lilac`,
   `peach`, `teal`, `sand`, and is always shown with the name.
 - **Today and rewards.** `PersonCard` (`name`, `color`, `points`, `completed`, `total`,
-  `earnedToday`, `footer`; `TaskRow` children), `TaskRow` (`title`, `assignee`, `points`, `metadata`,
-  `status`, `onAction` or `action`, or `check` for the 56px `CheckCircle`, whose `held` is a tick made offline ("Saved, will send") and `pending` one waiting for an adult; `error`, `celebrate`),
+  `earnedToday`, `countFrom`, `footer`; `TaskRow` children), `TaskRow` (`title`, `assignee`, `points`, `metadata`,
+  `status`, `onAction` or `action`, or `check` for the 64px `CheckCircle`, whose `held` is a tick made offline ("Saved, will send") and `pending` one waiting for an adult; `error`, `celebrate`),
   `RewardTile` (`name`, `cost`, `balance`, `onSelect`).
 - **Screen time and pairing.** `Countdown` (`seconds` left, `size="inline" | "large"`: "24:59 left",
   announced in whole minutes), `QrCode` (`modules`, the QR matrix as rows of booleans; `label`).
@@ -62,6 +62,7 @@ Icons come from `lucide-react` (named imports, default stroke) and stay paired w
 ## Today (slice one)
 
 - A person's column is a `PersonCard` inside a `PeopleBoard`; routines and chores are `TaskGroup`s of `TaskRow`s. Rows take the person's `--profile-wash`.
+- Use `celebrate` only when the server records this screen’s first send. Both `pending` and `complete` settle with a soft sound. Only `complete` pops the check and counts up new points. A later approval stays quiet.
 - Show stale or offline data with a `ConnectionBanner` above the content; the TopBar's `StatusPill` only flags it.
 - Display pairing uses `CodeInput` (six characters, no autocomplete).
 

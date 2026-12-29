@@ -136,8 +136,8 @@ A parent must be able to clear the inbox with one thumb while doing something el
    gaps; ambient information is large type, not more boxes.
 3. **Honest state, in words.** Saving, waiting for approval, failed, stale and offline each have their
    own words and look; colour never carries a state alone.
-4. **Celebrate only what is confirmed.** A springy beat and the ta-da come only after the server
-   confirms. Nothing moves to decorate.
+4. **Celebrate the child's part.** Once the server records a tap on this screen, the row settles
+   and the ta-da plays. A child waiting for approval still sees the hourglass.
 5. **One system, three scales.** The same components on every surface; the kiosk and TV scale the
    whole rem-based system up rather than adding variants.
 
@@ -178,8 +178,10 @@ A parent must be able to clear the inbox with one thumb while doing something el
 
 ### Motion
 
-- State changes: 160ms ease-out. A confirmed tick: the check pops with a spring (520ms), the row
-  settles, the points count up. No looping animation except a saving spinner.
+- State changes take 160ms ease-out. A newly recorded tick settles over 520ms. If complete,
+  the check pops with a spring and any points awarded count up. While waiting for approval,
+  the hourglass stays still and the balance stays the same. A later approval is silent.
+  No looping animation except a saving spinner.
 - `prefers-reduced-motion`: every movement becomes an instant change or a short fade.
 
 ### Icons

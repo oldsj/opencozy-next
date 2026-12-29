@@ -1,6 +1,8 @@
+import { Volume2, VolumeX } from 'lucide-react';
 import type { HTMLAttributes, ReactNode } from 'react';
 
 import { cx } from '../cx';
+import { Button } from './Button';
 
 export interface TopBarProps extends HTMLAttributes<HTMLElement> {
   /** Local time formatted for the household, e.g. "10:53". */
@@ -14,10 +16,13 @@ export interface TopBarProps extends HTMLAttributes<HTMLElement> {
   status?: ReactNode;
   /** Weather or adult-management controls. */
   actions?: ReactNode;
+  /** Sound for confirmed ticks on this screen. */
+  sound?: { on: boolean; toggle: () => void };
 }
 
 /** The ambient clock and date at the top of family screens. */
-export function TopBar({ actions, className, date, householdName, period, status, time, ...props }: TopBarProps) {
+export function TopBar({ actions, className, date, householdName, period, sound, status, time, ...props }: TopBarProps) {
+  const Speaker = sound?.on ? Volume2 : VolumeX;
   return (
     <header {...props} className={cx('oc-top-bar', className)}>
       <div className="oc-top-bar__ambient">
@@ -30,9 +35,15 @@ export function TopBar({ actions, className, date, householdName, period, status
           {householdName && <p className="oc-top-bar__household">{householdName}</p>}
         </div>
       </div>
-      {(status ?? actions) && (
+      {(status ?? actions ?? sound) && (
         <div className="oc-top-bar__actions">
           {status}
+          {sound && (
+            <Button className="oc-top-bar__sound" variant="quiet" role="switch" aria-checked={sound.on} aria-label="Sound" onClick={sound.toggle}>
+              <Speaker aria-hidden="true" size={20} />
+              {sound.on ? 'Sound on' : 'Sound off'}
+            </Button>
+          )}
           {actions}
         </div>
       )}

@@ -52,6 +52,34 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('celebrates pending and complete on the first local send, never refused, already done or retried ticks', async () => {
+  const celebrate = vi.fn();
+  const complete = () => json(200, { id: 'cat', state: 'complete' });
+  server = counts;
+  const { device } = open();
+  await is(device, 'online');
+  for (const tick of [() => refuse(409, 'already_done'), () => refuse(409, 'too_late'), none]) {
+    server = { ...counts, tick };
+    device.tick(tapped, celebrate);
+    if (tick === none) await vi.waitFor(() => { expect(device.state().held).toBe(true); });
+    else await vi.waitFor(() => { expect(device.state().ticks.every((t) => t.refused)).toBe(true); });
+  }
+  server = { ...counts, tick: complete };
+  window.dispatchEvent(new Event('online'));
+  await settled(device, 0);
+  expect(celebrate).not.toHaveBeenCalled();
+
+  const lastStep = () => json(200, { id: 'morning', pending: true, items: [{ id: 'cat', state: 'pending' }] });
+  for (const tick of [counts.tick, lastStep, complete]) {
+    server = { ...counts, tick };
+    device.tick(tick === lastStep ? { ...tapped, routineId: 'morning' } : tapped, celebrate);
+    expect(celebrate).not.toHaveBeenCalled();
+    await settled(device, 0);
+    expect(celebrate.mock.calls).toEqual([[tick === complete ? 'complete' : 'pending']]);
+    celebrate.mockClear();
+  }
+});
+
 describe('a tick made offline', () => {
   it('is sent with the same key and day after a lost answer and a restart, and then never again', async () => {
     server = { ...counts, tick: none }; // it leaves, and no answer comes back

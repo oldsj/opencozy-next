@@ -44,6 +44,8 @@ final class AppModel {
     @ObservationIgnored private var reported: (report: DeviceLockReport, at: ClockReading)?
     /// Right after a start the system can say for a moment that there is no permission.
     @ObservationIgnored var permissionDelay: Duration = .seconds(10)
+    /// The clock a late lock is measured with. Tests bring their own: the time since the last start counts.
+    @ObservationIgnored var clockNow: () -> ClockReading = { .now() }
     var errorMessage: String?
 
     /// The child this device belongs to, as the server last said.
@@ -289,7 +291,7 @@ final class AppModel {
     /// Before the lock is put right: it should have been back a while ago. Only while the device is in use, or
     /// unlocked behind another app. One that lay asleep was open for nobody.
     private func noteLateLock() {
-        let clock = ClockReading.now()
+        let clock = clockNow()
         guard UIApplication.shared.isProtectedDataAvailable, let since = lock.openTooLongSince(clock: clock) else { return }
         lock.store.lateLock = LateLock(over: since, locked: clock.wall)
     }

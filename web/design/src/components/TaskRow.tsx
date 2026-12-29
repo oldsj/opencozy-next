@@ -52,7 +52,7 @@ export interface TaskRowProps extends Omit<HTMLAttributes<HTMLElement>, 'title'>
    * ("Not approved yet: the shoes are still on the stairs. Try again."). Wraps; up to a few lines.
    */
   message?: ReactNode | undefined;
-  /** Play the one-shot settle motion, only for a newly confirmed success. */
+  /** Settle a newly recorded tick. Only a complete check pops. */
   celebrate?: boolean | undefined;
 }
 
