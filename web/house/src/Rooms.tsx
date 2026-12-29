@@ -17,13 +17,14 @@ function read(device: Device) {
   return 'On';
 }
 
-function Switch({ device, detail = false }: { device: Device; detail?: boolean }) {
+function Switch({ device, detail, compact }: { device: Device; detail: boolean; compact: boolean }) {
   const { house, view } = useHouse();
   const { name, kind } = device;
   const setting = settingOf(device);
   const order = view.orders[name];
   const Icon = icons[kind] ?? Plug;
   const title = label(device);
+  const nameOnCard = compact && kind === 'fan' ? 'Fan' : compact && kind === 'light' ? 'Light' : title;
   const caption = order?.pending ? 'On its way…' : order?.problem ?? read(device);
   const send = (value: Setting) => { void house.order(name, value); };
   const level = kind === 'fan' ? 'speed' : 'brightness';
@@ -33,7 +34,7 @@ function Switch({ device, detail = false }: { device: Device; detail?: boolean }
         disabled={!setting || order?.pending} aria-pressed={setting?.on}
         aria-label={title + ' · ' + caption} onClick={() => { if (setting) send({ on: !setting.on }); }}>
         {!order?.problem && <Icon size={21} aria-hidden />}
-        <span>{!order?.problem && !order?.pending && (detail ? title : kind === 'fan' ? 'Fan' : kind === 'light' ? 'Light' : title)}
+        <span>{nameOnCard}
           <strong aria-live="polite">{caption}</strong></span>
       </button>
       {detail && setting && setting[level] !== undefined && (
@@ -62,7 +63,9 @@ function Leak({ device }: { device: Device }) {
   );
 }
 
-export function RoomCard({ room, devices, open }: { room: string; devices: Device[]; open?: () => void }) {
+export function RoomCard({ room, devices, open, fullLabels = false }: {
+  room: string; devices: Device[]; open?: () => void; fullLabels?: boolean;
+}) {
   const temperature = devices.find(d => d.kind === 'temperature')?.state;
   const degrees = typeof temperature === 'object' && 'fahrenheit' in temperature ? String(temperature.fahrenheit) + '°F' : '';
   return (
@@ -74,7 +77,7 @@ export function RoomCard({ room, devices, open }: { room: string; devices: Devic
       ) : degrees}>
       <div className={open ? 'house-controls' : 'house-stack'}>
         {devices.map(d => icons[d.kind]
-          ? <Switch device={d} key={d.name} detail={!open} />
+          ? <Switch device={d} key={d.name} detail={!open} compact={!!open && !fullLabels} />
           : d.kind === 'leak' ? <Leak device={d} key={d.name} /> : null)}
       </div>
     </Widget>

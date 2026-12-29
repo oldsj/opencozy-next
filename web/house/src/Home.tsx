@@ -65,7 +65,7 @@ export function Home({ wall = false, allowed = null, arrangement, extra = [], pa
     const devices = inRoom(room);
     if (devices.length) cards.push({
       id: 'room-' + room,
-      content: <RoomCard room={room} devices={devices} open={() => { open({ kind: 'room', name: room }); }} />,
+      content: <RoomCard room={room} devices={devices} fullLabels={wall} open={() => { open({ kind: 'room', name: room }); }} />,
     });
   }
 

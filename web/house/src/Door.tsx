@@ -1,6 +1,7 @@
 import { CircleHelp, DoorClosed, DoorOpen, LockKeyhole, LockKeyholeOpen, ShieldAlert, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Button, Widget } from '@app/design';
+import { label } from './client';
 import { doorStatus, type Entrance } from './doors';
 import { useHouse } from './house';
 
@@ -12,7 +13,9 @@ export const doorIcons = {
 export function DoorCard({ entrance }: { entrance: Entrance }) {
   const { house, view, pad } = useHouse();
   const [reply, setReply] = useState('');
-  const { lock, title } = entrance;
+  const { lock, title, sensor } = entrance;
+  const lockLabel = lock && label(lock);
+  const detail = [lock?.room ?? sensor?.room, lockLabel !== title && lockLabel].filter(Boolean).join(' · ');
   const { text, tone, action, reason } = doorStatus(entrance, pad.available);
   const order = lock && view.orders[lock.name];
   const busy = order?.pending || reply === 'On its way…';
@@ -36,6 +39,7 @@ export function DoorCard({ entrance }: { entrance: Entrance }) {
     <Widget className={'house-door tone-' + tone} title={title} icon={doorIcons[tone]}
       action={action && lock && <Button variant={action === 'Unlock' ? 'secondary' : 'primary'} disabled={busy}
         onClick={() => void act(lock.name)}>{action}</Button>}>
+      {detail && <p className="house-meta">{detail}</p>}
       <div className="house-status" role="status">
         {text}
         {busy ? <span className="house-meta"> · On its way…</span>

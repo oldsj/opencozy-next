@@ -21,10 +21,14 @@ it('says why the lock needs a look and still offers another try', () => {
 
 it('uses the confirmed lock state and the pad for unlocking, even with a warning', () => {
   expect(read({ state: 'locked' })).toMatchObject({ text: 'Locked and closed', action: 'Unlock' });
-  expect(read({ state: 'locked', needs_a_look: ['lock_failed'] })).toMatchObject({ text: 'Needs a look', action: 'Unlock' });
+  expect(read({ state: 'locked', needs_a_look: ['lock_failed'] })).toMatchObject({
+    text: 'Needs a look', reason: 'Locked and closed now. An earlier try failed.', action: 'Unlock',
+  });
   expect(read({ state: 'locked', bolt: 'may_not_hold_door' })).toMatchObject({
     text: 'Unlocked', reason: 'Unlock once, then lock again.', action: 'Unlock',
   });
+  expect(read({ state: 'unlocked', bolt: 'may_not_hold_door' })).toMatchObject({ text: 'Unlocked', action: 'Unlock' });
+  expect(read({ state: 'unlocked', bolt: 'may_not_hold_door' }, 'closed', false).action).toBeNull();
   expect(read({ state: 'locked' }, 'closed', false).action).toBeNull();
   expect(read({}, 'closed', false)).toMatchObject({ text: 'Unlocked', action: 'Lock' });
 });

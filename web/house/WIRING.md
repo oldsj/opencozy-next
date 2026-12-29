@@ -1,9 +1,26 @@
 # Adding Home to OpenCozy
 
-The isolated build imports the real family, parent router, display and Today board.
+The click-through imports the real family, parent router, display and Today board.
 Only its Vite resolver supplies two missing slots in TodayBoard. It imports
 `demo/wall.tsx` there for the extended TabBar and WallView. No demo module belongs
 in the app build.
+
+## Check Home with the local programs
+
+`joined/main.tsx` mounts just the wall's Home cards. HouseProvider uses its
+default same-origin client, the browser pad and the JPEG loader. The agent
+serves the files and sets the page policy. The demo uses a separate entry
+and build folder.
+
+With the web toolchain, Rust and the drawn cameras installed, run
+`web/house/joined.sh` from the repository root. It builds into the ignored
+`web/house/dist-joined` folder and runs the agent's `together.sh --check`.
+The check starts a temporary house, agent and camera guard, reads the
+stream and a still, tries orders and shuts down. To supply other checkouts,
+pass the agent directory, the house repository and the camera directory,
+in that order. For an interactive run, use `joined.sh --build-only` and
+pass the house repository, built folder and camera directory to
+`together.sh`. Open its printed address and stop it with Control-C.
 
 ## Where the app needs a change
 

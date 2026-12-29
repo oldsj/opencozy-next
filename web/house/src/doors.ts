@@ -43,20 +43,26 @@ function status({ sensor, lock }: Entrance) {
   const failed = lock.alert === 'not_locking' || sensor.alert === 'not_locking' || reasons.includes('lock_failed');
   const long = reasons.includes('not_locked_for_too_long');
   if (failed || long) {
-    const why = [failed && 'Locking failed.', long && 'Unlocked too long.'].filter(Boolean).join(' ');
-    return { text: 'Needs a look', tone: 'look', reason: why } as const;
+    // The house keeps the warning while it waits for a steady lock reading.
+    const why = lock.state === 'locked'
+      ? ['Locked and closed now.', failed && 'An earlier try failed.', long && 'It was unlocked too long.']
+      : [failed && 'Locking failed.', long && 'Unlocked too long.'];
+    return { text: 'Needs a look', tone: 'look', reason: why.filter(Boolean).join(' ') } as const;
   }
   if (lock.state === 'locked') return { text: 'Locked and closed', tone: 'positive' } as const;
   if (lock.state === 'unlocked') return { text: 'Unlocked', tone: 'attention' } as const;
   return unknown;
 }
 
-// A warning changes what we say, not which action the confirmed bolt permits.
+// A previous failure must never prevent another attempt.
 export function doorStatus(entrance: Entrance, padAvailable = false) {
   const { sensor, lock } = entrance;
   const sign = status(entrance);
+  // An extended bolt that may miss the frame is reported as "unlocked".
+  // The house requires the bolt to retract before it can lock again.
+  const extended = lock?.state === 'locked' || (lock?.state === 'unlocked' && lock.bolt === 'may_not_hold_door');
   const action = sensor?.state !== 'closed' ? null
-    : lock?.state === 'locked' ? (padAvailable ? 'Unlock' : null)
+    : extended ? (padAvailable ? 'Unlock' : null)
     : lock?.state === 'unlocked' || lock?.state === 'jammed' ? 'Lock' : null;
   return { ...sign, action, reason: 'reason' in sign ? sign.reason : undefined };
 }
