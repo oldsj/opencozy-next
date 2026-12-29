@@ -3,3 +3,6 @@ node_modules/
 .wrangler/
 .dev.vars*
 crates/worker/build*/
+# Private, for first/up.mjs
+ids.json
+.private/
