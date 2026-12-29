@@ -52,6 +52,29 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('celebrates only this screen’s first confirmed tap, never pending, refused, already done or retried ticks', async () => {
+  const celebrate = vi.fn();
+  const complete = () => json(200, { id: 'cat', state: 'complete' });
+  server = counts;
+  const { device } = open();
+  await is(device, 'online');
+  for (const tick of [counts.tick, () => refuse(409, 'already_done'), () => refuse(409, 'too_late'), none]) {
+    server = { ...counts, tick };
+    device.tick(tapped, celebrate);
+    if (tick === none) await vi.waitFor(() => { expect(device.state().held).toBe(true); });
+    else await vi.waitFor(() => { expect(device.state().ticks.every((t) => t.refused)).toBe(true); });
+  }
+  server = { ...counts, tick: complete };
+  window.dispatchEvent(new Event('online'));
+  await settled(device, 0);
+  expect(celebrate).not.toHaveBeenCalled();
+
+  device.tick(tapped, celebrate);
+  expect(celebrate).not.toHaveBeenCalled();
+  await settled(device, 0);
+  expect(celebrate).toHaveBeenCalledOnce();
+});
+
 describe('a tick made offline', () => {
   it('is sent with the same key and day after a lost answer and a restart, and then never again', async () => {
     server = { ...counts, tick: none }; // it leaves, and no answer comes back

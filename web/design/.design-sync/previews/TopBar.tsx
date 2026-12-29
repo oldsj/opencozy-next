@@ -1,10 +1,16 @@
 // @dsCard group="Layout"
 import { Settings } from 'lucide-react';
+import { useState } from 'react';
 
 import { Button, StatusPill, TopBar } from '../../src';
 
 export function Default() {
   return <TopBar time="7:41" period="AM" date="Tuesday, March 3" householdName="Maple House" />;
+}
+
+export function Sound() {
+  const [on, setOn] = useState(true);
+  return <TopBar time="7:41" period="AM" date="Tuesday, March 3" householdName="Maple House" sound={{ on, toggle: () => { setOn(!on); } }} />;
 }
 
 export function Offline() {

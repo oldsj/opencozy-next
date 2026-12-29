@@ -10,6 +10,7 @@ export interface PersonCardProps extends HTMLAttributes<HTMLElement> {
   name: string;
   color?: ProfileColor;
   points: number;
+  countFrom?: number | undefined;
   completed: number;
   total: number;
   /** Points earned today; shown beside the progress once there are some. */
@@ -21,7 +22,7 @@ export interface PersonCardProps extends HTMLAttributes<HTMLElement> {
  * One person's column on Today: identity, points and progress above their tasks (children). With
  * nothing on the list (`total` 0) the progress is left out rather than showing "0 of 0".
  */
-export function PersonCard({ children, className, color = 'sage', completed, earnedToday = 0, footer, name, points, total, ...props }: PersonCardProps) {
+export function PersonCard({ children, className, color = 'sage', completed, countFrom, earnedToday = 0, footer, name, points, total, ...props }: PersonCardProps) {
   return (
     <article {...props} className={cx('oc-person-card', profileClass(color), className)} aria-label={`${name}'s today`}>
       <header className="oc-person-card__header">
@@ -40,7 +41,7 @@ export function PersonCard({ children, className, color = 'sage', completed, ear
             </p>
           )}
         </div>
-        <PointsBadge points={points} />
+        <PointsBadge points={points} countFrom={countFrom} />
         {total > 0 && (
           <ProgressBar className="oc-person-card__progress" value={completed} max={total} label={`${name}: ${String(completed)} of ${String(total)} done`} />
         )}

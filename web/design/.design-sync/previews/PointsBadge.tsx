@@ -16,6 +16,10 @@ export function Values() {
   );
 }
 
+export function ConfirmedAward() {
+  return <PointsBadge points={24} countFrom={18} />;
+}
+
 export function InContext() {
   return (
     <div className="flex items-center gap-2">
