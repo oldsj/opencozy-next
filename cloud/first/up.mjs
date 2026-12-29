@@ -10,7 +10,7 @@
 // and only in this script's memory and in the environment of wrangler and operator/ask.mjs while they run: never in a file or in
 // a command's arguments. The same holds for the app's own keys. Names and addresses never reach the report.
 import { spawn, spawnSync } from "node:child_process";
-import { createPrivateKey, randomBytes, sign } from "node:crypto";
+import { createHash, createPrivateKey, randomBytes, sign } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:http2";
 import { homedir, tmpdir } from "node:os";
@@ -49,7 +49,8 @@ const hide = (text) => [...hidden].sort((a, b) => b.length - a.length).reduce((a
 const report = [];
 const note = (line) => { say(`   ${line}`); report.push(line); };
 
-/** What this made, for a later run on this Mac: Cloudflare's IDs and how far it came. No key, name or address. */
+/** What this made, for a later run on this Mac: Cloudflare's IDs, how far it came, and by what to know a saved key again. No key,
+ *  name or address. */
 const place = join(here, ".private", "made.json");
 const made = existsSync(place) ? JSON.parse(readFileSync(place, "utf8")) : { rules: [] };
 function remember(more) {
@@ -60,6 +61,7 @@ function remember(more) {
 
 /** A folder of its own for this run, which goes at the end. */
 const work = mkdtempSync(join(tmpdir(), "opencozy-up-"));
+process.on("exit", () => rmSync(work, { recursive: true, force: true }));
 /** Without settings that would lead wrangler or Node elsewhere. */
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(CLOUDFLARE_|CF_|WRANGLER_|NODE_|npm_config_)|_proxy$/i.test(name)));
 
@@ -109,7 +111,9 @@ const SWITCHES = [
 /** Asks for the key, and proves with harmless questions that it may do what this needs. */
 async function theKey(needs = SWITCHES) {
   begin("The key for today");
-  say(`   In OpenCozy's own account: Create token. Name: opencozy today. Start from scratch.
+  if (needs === SWITCHES) say("   First: the app's domain has to be in this account already, active or not, because the key is limited to it.");
+  say(`   If you use a clipboard manager, pause it now: keys go over the clipboard.
+   In OpenCozy's own account: Create token. Name: opencozy today. Start from scratch.
    First policy, Entire Account:
      ${needs.map(({ may }) => may).join("\n     ")}${needs === SWITCHES ? `
    Add policy, Specified Domains, the app's domain:
@@ -195,7 +199,7 @@ async function theZone(host) {
       hidden.add(host).add(zone.name);
       await must("see the domain's routes", MAY.routes, "GET", `/zones/${zone.id}/workers/routes`);
       say("   The domain is active in this account.");
-      return { host, zone: zone.id };
+      return { host, zone };
     }
     if (n === 0 && !zone) {
       const other = typed("This account has no such domain, or the key can't see it. Press Enter to wait for it, or type the address again:", /^(([a-z\d-]+\.)+[a-z]{2,})?$/i);
@@ -213,12 +217,12 @@ async function theDomain({ host, zone }) {
   let domain = await mine();
   if (domain && domain.service !== APP) stop("Another Worker has this address. Nothing was changed there.");
   if (!domain) {
-    const { ok, why } = await ask("PUT", "workers/domains", { hostname: host, service: APP, zone_id: zone, environment: "production" });
+    const { ok, why } = await ask("PUT", "workers/domains", { hostname: host, service: APP, zone_id: zone.id, zone_name: zone.name, enabled: true, previews_enabled: false });
     if (!ok) stop(`Cloudflare refused to lead the address to the Worker: ${why}\nIf it says that there is a DNS record: delete that one at Cloudflare, under the domain's DNS, and run this again.`);
     domain = await mine();
     await wait(10_000); // whoever asks for a new address too early may be told for half an hour that there is none
   }
-  if (domain?.service !== APP || domain.previews_enabled) stop("The address doesn't lead to the Worker as it should.");
+  if (domain?.service !== APP || domain.enabled === false || domain.previews_enabled) stop("The address doesn't lead to the Worker as it should.");
 }
 
 // --- Signing in ------------------------------------------------------------------------------------------------------
@@ -351,31 +355,45 @@ async function theBucket() {
   note("yes  Backups have a storage that isn't public, and nobody can delete one for 14 days");
 }
 
+/** The name under which a key is saved. The day is in it, so that a later one never replaces the one that opens older backups. */
+const called = (name) => ["OpenCozy", name, made.day].filter(Boolean).join(" ");
+const mark = (value) => createHash("sha256").update(value).digest("hex");
+/** Asks for a key that was saved. The three look alike, so it has to be exactly that one. */
+function savedKey(name, more = "", form = KEY) {
+  for (;;) {
+    const value = secret(`Copy ${called(name)} from your password manager and paste it${more}`, form);
+    if (value && made.saved?.[name] && mark(value) !== made.saved[name]) { say(`   That isn't ${called(name)}. It may be another of the three.`); continue; }
+    if (value) hidden.add(value);
+    return value;
+  }
+}
+
 /** Makes the keys that the Worker doesn't have, once the owner has shown that they are saved. Never a second one in silence. */
 function theKeys(there) {
   begin("The app's own keys");
   const missing = KEYS.filter((name) => !there.includes(name));
   const keys = {};
   if (!missing.length) say("   They are there from an earlier run, and stay.");
+  else if (!made.day) remember({ day: `${new Date().toLocaleDateString("en-CA")}${made.round ? ` no. ${made.round}` : ""}` });
   for (const name of missing) {
-    if (made.saved?.includes(name)) {
-      say(`   You saved ${name} in an earlier run, and the app doesn't have it yet.`);
-      keys[name] = secret(`Copy OpenCozy ${name} from your password manager and paste it, or only Enter to make a new one`, /^([A-Za-z0-9+/]{43}=)?$/);
-      if (keys[name]) { hidden.add(keys[name]); continue; }
+    if (made.saved?.[name]) {
+      say(`   You saved ${called(name)} in an earlier run, and the app doesn't have it yet.`);
+      keys[name] = savedKey(name, ", or only Enter to make a new one", /^([A-Za-z0-9+/]{43}=)?$/);
+      if (keys[name]) continue;
     }
     const value = randomBytes(32).toString("base64");
     hidden.add(value);
     if (name === "SEAL_KEY") say("   SEAL_KEY is the important one: without it every backup is worthless, and nobody can make it again.");
     for (;;) {
       clipboard(value);
-      say(`   It is on the clipboard now. Save it in your password manager, under the name: OpenCozy ${name}`);
+      say(`   It is on the clipboard now. Save it in your password manager, under the name: ${called(name)}`);
       typed("Press Enter when it is saved:", /^$/);
       clipboard(""); // so what comes back can only be the saved one
       if (secret("Now copy it from there and paste it here", /^.+$/) === value) break;
       say("   That isn't it, so it isn't saved right. Once more.");
     }
     keys[name] = value;
-    remember({ saved: [...new Set([...(made.saved ?? []), name])] });
+    remember({ saved: { ...made.saved, [name]: mark(value) } }); // so that a later run knows it again
     say(`   ${name} is saved.`);
   }
   return keys;
@@ -469,7 +487,7 @@ async function fromOutside(host) {
 
 /** Has the owner sign in at Access and say what they see. Whoever has no family is told so by the Worker, so Access let them in. */
 function signIn(which, page) {
-  say(`   Signing in, ${which} time. The page opens. It should ask for Touch ID, and then ${page}.`);
+  say(`   Signing in, the ${which} time. The page opens. It should ask for Touch ID, and then ${page}.`);
   browse(`https://${host}/signin`);
   const saw = typed("Did it do both? yes; or 1 if it didn't ask for Touch ID, 2 if it says that signing in didn't finish, 3 for anything else:", /^(yes|[123])$/);
   if (saw === "yes") return note(`yes  Signing in works, the ${which} time, with Touch ID`);
@@ -486,6 +504,10 @@ const plain = (name) => name.normalize("NFC").trim().toLowerCase();
 function theFamily(mine) {
   begin("The family");
   const file = join(here, "ids.json");
+  if (!existsSync(file)) {
+    say("   ids.json isn't in this folder. Without it, game sites at home stay blocked for the children.");
+    if (typed("Type yes to go on without it:", /^(yes)?$/) !== "yes") stop("ids.json is missing. Put it into this folder.");
+  }
   const ids = new Map(Object.entries(existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {}).map(([name, id]) => [plain(name), id]));
   if (![...ids.values()].every((id) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))) stop("ids.json has something else than IDs in it.");
   const again = "Type yes if that is right, or Enter to type it all again:";
@@ -524,11 +546,13 @@ async function operate({ audience, email, objectKey }, questions) {
   });
   child.stdin.on("error", () => {}); // it has ended, and `next` says so
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-  const ended = operating = new Promise((done) => child.on("close", done));
+  const ended = new Promise((done) => child.on("close", done));
+  operating = { child, ended };
   let last = "";
   const next = async () => {
     const { done, value } = await lines.next();
-    if (done) stop(`The operator's part ended${last && `, after the app answered ${last}`}. What it said is above.`);
+    if (done) stop(hide(`The operator's part ended. ${last || "What it said is above."}`));
+    if (value.startsWith("That didn't work: ")) last = value;
     return value;
   };
   /** Asks one thing and gives the answer. `named` hears of a new object at once, before anything is in it. */
@@ -541,8 +565,8 @@ async function operate({ audience, email, objectKey }, questions) {
       if (text.endsWith("Type the family's ID to go on.")) child.stdin.write(`${family}\n`);
       const [, status, json] = /^(\d{3})(?: (.*))?$/.exec(text) ?? [];
       if (!status) continue;
-      last = status < 300 ? "" : text;
       if (status < 300) return json && JSON.parse(json);
+      last = `The app answered ${text}`;
     }
   };
   const families = async () => {
@@ -592,12 +616,24 @@ async function make({ tell, families }, family) {
 
 /** Practices a restore: into another object, compared with the family, and erased. The family isn't touched. */
 async function practice({ tell }, backup) {
-  let copy;
-  const { rows } = await tell(`new ${JSON.stringify({ Restore: backup })}`, { family: made.family, named: (object) => { copy = object; } });
-  const [home, other] = [await tell(`${made.object} "Holds"`), await tell(`${copy} "Holds"`)];
-  const who = await tell(`${copy} "Who"`);
+  /** The app itself refuses to erase the object that a family is at home in. */
+  const erase = async ({ rest }) => {
+    if (made.copy === made.object) stop("The copy is the family itself.");
+    await tell(`${made.copy} ${JSON.stringify({ Erase: { object: made.copy, rest } })}`);
+    remember({ copy: undefined });
+  };
+  if (made.copy) {
+    await erase(await tell(`${made.copy} "Holds"`).catch((stopped) => {
+      if (/ 404/.test(stopped.message)) remember({ copy: undefined }); // nothing ever came into it
+      throw stopped;
+    }));
+    say("   The copy from an earlier run is erased.");
+  }
+  const { rows } = await tell(`new ${JSON.stringify({ Restore: backup })}`, { family: made.family, named: (copy) => remember({ copy }) });
+  const [home, other] = [await tell(`${made.object} "Holds"`), await tell(`${made.copy} "Holds"`)];
+  const who = await tell(`${made.copy} "Who"`);
   const same = who.household === made.family && who.backup === backup && home.name === other.name && home.children === other.children && rows.child === home.children && rows.adult > 0;
-  await tell(`${copy} ${JSON.stringify({ Erase: { object: copy, rest: other.rest } })}`);
+  await erase(other);
   if (!same) stop("What came back isn't the same.");
 }
 
@@ -636,18 +672,20 @@ async function up() {
 
   let second;
   if (!made.family) {
-    begin("Signing in, before any name is in it");
-    const page = 'say "No adult here uses that Google account", because there is no family yet';
-    signIn("first", page);
-    signIn("second", page);
-    second = Date.now();
+    // After a run that ended while the family was made, it may be there already, and signing in opens the app.
+    if (!made.object) {
+      begin("Signing in, before any name is in it");
+      const page = 'say "No adult here uses that Google account", because there is no family yet';
+      signIn("first", page);
+      signIn("second", page);
+      second = Date.now();
+    }
     family = theFamily(parents[0]);
     if (family.parents.length > 1) tags = await theRules({ host, google, parents: family.parents.map(({ email }) => email) });
   }
 
   begin("Making the family");
-  const objectKey = keys.OBJECT_KEY ?? secret("Copy OpenCozy OBJECT_KEY from your password manager and paste it", KEY);
-  hidden.add(objectKey);
+  const objectKey = keys.OBJECT_KEY ?? savedKey("OBJECT_KEY");
   await operate({ audience: tags.operatorAudience, email: parents[0], objectKey }, async (operator) => {
     const backup = await make(operator, family);
     await practice(operator, backup).then(
@@ -658,6 +696,10 @@ async function up() {
       },
     );
   });
+  if (existsSync(join(here, "ids.json"))) {
+    rmSync(join(here, "ids.json"));
+    say("   ids.json did its work, and is deleted from this folder.");
+  }
 
   begin("Signing in as a parent");
   const rest = second ? second + 5 * 60_000 - Date.now() : 0;
@@ -703,8 +745,7 @@ async function backup() {
   await running();
   begin("A backup of the family");
   const { audience, email } = await theOperator();
-  const objectKey = secret("Copy OpenCozy OBJECT_KEY from your password manager and paste it", KEY);
-  hidden.add(objectKey);
+  const objectKey = savedKey("OBJECT_KEY");
   await operate({ audience, email, objectKey }, async ({ tell, families }) => {
     for (const { object, started } of await families()) if (started) await tell(`${object} "BackUp"`);
       else stop("The family hasn't started. Run node up.mjs first.");
@@ -718,11 +759,11 @@ async function away() {
   await theKey();
   const worker = await theWorker();
   begin("Taking it away");
+  if (made.family && !worker?.secrets.includes("OBJECT_KEY")) stop("A family was made here, but the Worker isn't as this left it, so this can't look at it. Nothing was removed.");
   if (worker?.secrets.includes("OBJECT_KEY")) { // without that key no family can be there
     ({ HOST: host, ACCESS_TEAM: team } = worker.vars);
     const { audience, email } = await theOperator();
-    const objectKey = secret("Copy OpenCozy OBJECT_KEY from your password manager and paste it", KEY);
-    hidden.add(objectKey);
+    const objectKey = savedKey("OBJECT_KEY");
     const names = await operate({ audience, email, objectKey }, async ({ tell, families }) => {
       const found = [];
       for (const { object } of await families()) found.push((await tell(`${object} "Holds"`)).name);
@@ -738,8 +779,11 @@ async function away() {
   }
   for (const { id } of await must("list the rules at Access", MAY.rules, "GET", "access/apps?per_page=100")) if (made.rules.includes(id)) await must("remove a rule", MAY.rules, "DELETE", `access/apps/${id}`);
   if (made.google) await must("remove Google", MAY.team, "DELETE", `access/identity_providers/${made.google}`);
+  const round = (made.round ?? 1) + 1; // the next keys get other names, or the one that opens these backups would be replaced
   rmSync(place, { force: true });
-  note(`yes  The Worker and its rules are gone. The storage ${BUCKET} with the backups stays, and only the saved SEAL_KEY opens them`);
+  for (const one of Object.keys(made)) delete made[one];
+  remember({ rules: [], round });
+  note(`yes  The Worker and its rules are gone. The storage ${BUCKET} with the backups stays. Only the SEAL_KEY that you saved opens them, so keep it`);
 }
 
 // --- Start -----------------------------------------------------------------------------------------------------------
@@ -758,15 +802,18 @@ function theTools() {
   say(`   All there. This is the version ${version.commit.slice(0, 12)}.`);
 }
 
-/** Ctrl-C goes to operator/ask.mjs too. It deletes its Worker first, and what waits for it ends then. */
-process.on("SIGINT", async () => {
-  await operating;
+/** Ctrl-C, a closed window or an end from elsewhere. operator/ask.mjs deletes its Worker first, and what waits for it ends then. */
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, async () => {
+  if (signal !== "SIGINT") operating?.child.kill(signal); // Ctrl-C goes to it too
+  await operating?.ended;
   finish("Ended by hand.");
   process.exit(130);
 });
+process.stdout.on("error", () => {}); // the window is gone
+let over = false;
 function finish(why) {
-  if (!existsSync(work)) return; // it has ended already
-  rmSync(work, { recursive: true, force: true });
+  if (over) return;
+  over = true;
   if (why) report.push(`STOPPED: ${hide(why)}`);
   if (report.length) say(`\n${"=".repeat(20)} Copy from here into the chat. There is no key, name or address in it.\n\n${hide(report.join("\n"))}\n\n${"=".repeat(20)} to here.`);
 }

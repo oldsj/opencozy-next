@@ -44,4 +44,6 @@ if (process.argv[1] === import.meta.filename) {
   await gather(resolve(folder), { commit });
   if (git("status", "--porcelain")) throw new Error("The build changed files of the repository, so this isn't that commit.");
   console.log(`Ready in ${resolve(folder)}: ${commit}`);
+  const ids = join(resolve(folder), "ids.json");
+  console.log(existsSync(ids) ? "ids.json is in it." : `ids.json is still missing: ${ids}, as {"a child's name in lower case": "the ID under which the house knows them"}`);
 }

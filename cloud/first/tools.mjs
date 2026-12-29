@@ -53,7 +53,7 @@ export function browse(url) {
 export function digest(folder) {
   const parts = ["up.mjs", "tools.mjs", "package.json", "package-lock.json", "worker.json", "worker", "pages", "operator"];
   const files = readdirSync(folder, { recursive: true, withFileTypes: true })
-    .filter((one) => one.isFile())
+    .filter((one) => one.isFile() && one.name !== ".DS_Store") // the Finder makes those
     .map((one) => relative(folder, join(one.parentPath, one.name)))
     .filter((path) => parts.includes(path.split("/")[0]))
     .sort();

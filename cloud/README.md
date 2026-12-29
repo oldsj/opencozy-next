@@ -100,6 +100,20 @@ delete what they have saved), and a command sent again later, also with a child'
   read again, such as a calendar link, is stored as `change.seal("calendar")?.close_text(&row_id, &link)?` gives it.
 - Put anything behind the feature `local` that a real household could need, or reach it from a request.
 
+## Putting it online for the first time
+
+The owner does this by hand, in a Cloudflare account that only OpenCozy uses, with one script. `first/up.mjs` asks for a key that
+ends the next day and does the rest step by step: Access, the storage, the secrets, the Worker, its address, the family and its
+first backup. It checks each step, and after a failure the same command goes on from there.
+
+1. `node cloud/first/prepare.mjs <folder>` builds everything from a commit without changes and puts it into that folder. The Mac on
+   which the script runs needs only Node and `cloudflared`.
+2. If the house already knows some of the children by a fixed ID, `ids.json` goes into the folder: `{"name in lower case": "<uuid>"}`. It
+   is private, so it is never in Git, and the script deletes it once the family is there.
+3. In the folder: `node up.mjs`. Later also with `backup`, `apple` (Apple's key), `again` (a newer version) or `away` (all of it goes).
+
+`test/first.test.mjs` runs the script against a made-up account (`local/up/`). It hasn't been run on a real one yet.
+
 ## The secrets
 
 Each is set with `npx wrangler secret put <name>` in `cloud/`. Cloudflare never shows one again, so keep a copy of the first
