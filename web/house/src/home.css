@@ -1,0 +1,104 @@
+.house-home, .house-stack, .house-grid, .house-control, .house-inside {
+  display: grid;
+  gap: var(--space-md);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  overflow-wrap: anywhere;
+}
+.house-grid { align-items: start; gap: var(--space-lg); }
+.house-slot { min-width: 0; }
+.house-wide { grid-column: 1 / -1; }
+.house-wide .house-controls { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+.house-home { font-variant-numeric: tabular-nums; }
+.house-inside { justify-items: start; }
+.house-inside > section { width: 100%; }
+.house-meta { font-size: var(--font-size-meta); color: var(--muted-foreground); }
+.house-warning {
+  padding: var(--space-sm) var(--space-md);
+  background: var(--attention-soft);
+  color: var(--attention-ink);
+  border-radius: var(--small-radius);
+  font-weight: var(--font-weight-label);
+}
+.house-line.oc-button { justify-content: space-between; color: var(--primary); background: var(--primary-soft); }
+.house-line span { flex: 1; text-align: left; }
+.house-status { font-weight: var(--font-weight-label); color: var(--sign); }
+.tone-positive { --sign: var(--positive-ink); --wash: var(--positive-soft); }
+.tone-attention { --sign: var(--attention-ink); --wash: var(--attention-soft); }
+.tone-danger { --sign: var(--danger-ink); --wash: var(--danger-soft); }
+.tone-info { --sign: var(--info-ink); --wash: var(--info-soft); }
+.tone-look { --sign: var(--profile-peach-ink); --wash: var(--profile-peach-soft); }
+.tone-unknown { --sign: var(--muted-foreground); --wash: var(--surface-muted); }
+.house-door .oc-widget__icon { color: var(--sign); background: var(--wash); }
+.house-door.oc-widget { gap: 0; min-height: 6.65rem; justify-content: center; }
+.house-door .oc-widget__header { min-height: 3rem; }
+.house-door .oc-widget__body { padding-left: 2.75rem; }
+.house-door .oc-button { min-width: 5.25rem; padding-inline: var(--space-sm); }
+.house-more, .house-switch, .house-camera-list button, .house-feature { cursor: pointer; }
+.house-more {
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--space-xs);
+  min-height: var(--target-min); min-width: var(--target-min);
+  font-weight: var(--font-weight-label); color: var(--primary);
+}
+.house-controls, .house-camera-list, .house-levels {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-sm);
+}
+.house-controls > :only-child, .house-controls > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.house-switch, .house-camera-list button {
+  display: flex; justify-content: center; align-items: center; gap: var(--space-sm);
+  min-height: 3.5rem; background: var(--primary-soft); color: var(--primary);
+  border-radius: var(--control-radius); padding: var(--space-xs) var(--space-sm);
+  line-height: var(--line-height-label); font-size: var(--font-size-label);
+}
+.house-switch svg, .house-line svg { flex: none; }
+.house-switch:disabled, div.house-switch, .house-cameras button:disabled { cursor: default; }
+.house-switch strong { display: block; font-weight: var(--font-weight-label); }
+.house-switch.is-on { background: var(--primary); color: var(--primary-foreground); }
+.house-switch.has-error { background: var(--danger-soft); color: var(--danger-ink); }
+.house-levels { gap: var(--space-xs); grid-template-columns: repeat(auto-fit, minmax(var(--target-min), 1fr)); }
+.house-levels .oc-button { min-width: var(--target-min); padding-inline: 0; font-size: var(--font-size-meta); }
+.house-feature, .house-feature > span, .house-picture img, .house-picture svg, .house-thumb svg, .house-thumb img { width: 100%; display: block; }
+.house-picture, .house-thumb {
+  display: grid; overflow: hidden; background: var(--surface-muted); color: var(--muted-foreground);
+  border-radius: var(--small-radius); place-items: center;
+}
+.house-picture, .house-feature > .house-picture { display: grid; aspect-ratio: 2; }
+.house-picture img, .house-picture svg, .house-thumb svg, .house-thumb img { height: 100%; object-fit: cover; }
+.house-picture img { object-fit: contain; }
+.house-picture > .lucide, .house-thumb > .lucide { width: var(--font-size-section); height: var(--font-size-section); }
+.house-feature > .house-caption {
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+  gap: var(--space-xs); min-height: var(--target-min); font-size: var(--font-size-label);
+}
+.house-moved {
+  color: var(--attention-ink); background: var(--attention-soft); border-radius: var(--pill-radius);
+  padding: var(--space-xs) var(--space-sm); font-weight: var(--font-weight-label); font-size: var(--font-size-meta);
+}
+.house-thumb { flex: none; width: 2.5rem; height: 2.25rem; }
+.house-camera-list button {
+  font-size: var(--font-size-meta); color: var(--foreground); text-align: left;
+  background: var(--surface-soft); padding: var(--space-xs);
+  justify-content: start; min-height: 3rem; font-weight: var(--font-weight-label);
+}
+.house-missing { display: grid; justify-items: center; font-size: var(--font-size-meta); }
+.house-thumb .house-missing { font-size: 0; }
+.house-sheet .oc-sheet__body { padding: var(--space-lg); }
+@media (min-width: 40rem) {
+  .house-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-section); }
+  .house-default > [data-card="cameras"] { grid-column: 2; grid-row: 1 / span 3; }
+  .house-default > [data-card="rules"] { grid-column: 2; }
+  .house-default > [data-card^="room-"], .house-default > [data-card="door"] { grid-column: 1; }
+  dialog.house-sheet[open] .oc-sheet__surface {
+    width: calc(50% - var(--space-sm)); max-height: 100%; margin: 0 0 0 auto; height: 100%; border-radius: 0;
+  }
+  dialog.house-sheet[open] .oc-sheet__body { padding-inline: var(--space-sm); }
+}
+@media (max-width: 22rem) {
+  .house-camera-list, .house-controls { grid-template-columns: 1fr; }
+  .house-door .oc-widget__body { padding-left: 0; }
+}
+:root[data-surface="kiosk"] .house-home button { min-height: 3.25rem; min-width: 3.25rem; }
+:root[data-surface="kiosk"] .house-levels { grid-template-columns: repeat(auto-fit, minmax(3.25rem,1fr)); }
+:root[data-surface="kiosk"] .house-thumb { width: 3.5rem; height: 2.6rem; }
+:root[data-surface="kiosk"] .house-grid { gap: var(--space-lg); }

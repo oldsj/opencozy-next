@@ -1,0 +1,121 @@
+import type { Camera, Device, Send, Setting, Snapshot } from '../src/client';
+
+export const doorStates = ['Locked', 'Unlocked', 'Open', 'Jammed', 'Needs a look', 'Not known'] as const;
+export type DoorState = typeof doorStates[number];
+const fan = (name: string, room: string, on: boolean): Device =>
+  ({ name, room, label: 'Ceiling fan', kind: 'fan', state: { on, speed: 40 } });
+const camera = (name: string, label: string, room = 'Outside', needs_pin = false): Camera => ({
+  name, label, room, needs_pin, moved_at: name === 'garden-gate' ? clock(16) : null,
+});
+
+export function clock(minute: number) {
+  const when = new Date();
+  when.setHours(16, minute, 0, 0);
+  return when.toISOString();
+}
+
+const cottage: Snapshot = {
+  house: 'connected', since: null, rooms: ['Deck', 'Den', 'Kitchen', 'Hall', 'Outside'],
+  devices: [
+    fan('gull-fan', 'Deck', true),
+    { name: 'jellyfish-lamp', room: 'Deck', label: 'Porch light', kind: 'light', state: { on: true, brightness: 80 } },
+    fan('porthole-fan', 'Den', false),
+    { name: 'lantern-fish', room: 'Den', label: 'Reading light', kind: 'light', state: { on: false, brightness: 60 } },
+    fan('mermaid-fan', 'Kitchen', false),
+    { name: 'whale-kettle', room: 'Kitchen', label: 'Kettle', kind: 'plug', state: { on: false } },
+    { name: 'kelp-sink', room: 'Kitchen', label: 'Sink', kind: 'leak', state: 'dry' },
+    { name: 'driftwood-door', room: 'Hall', label: 'Front door', kind: 'door', state: 'closed' },
+    { name: 'barnacle-bolt', room: 'Hall', label: 'Front door', kind: 'lock', state: 'locked' },
+    { name: 'den-air', room: 'Den', label: 'Temperature', kind: 'temperature', state: { fahrenheit: 69 } },
+    { name: 'kitchen-air', room: 'Kitchen', label: 'Temperature', kind: 'temperature', state: { fahrenheit: 71 } },
+  ],
+  cameras: [camera('garden-gate', 'Garden gate'), camera('front-step', 'Front step', 'Hall'),
+    camera('pond', 'Pond'), camera('shed', 'Shed'), camera('den', 'Den', 'Den', true)],
+};
+
+function refuse(code: string, message: string) {
+  return Response.json({ error: { code, message } }, { status: 403 });
+}
+
+// A single tab stands for the whole cottage. The page sees only the wire protocol.
+export function makeCottage() {
+  const state = structuredClone(cottage);
+  const streams = new Set<(event: string, value: unknown) => void>();
+  let fail = false;
+  function emit(event: string, value: unknown) {
+    for (const send of streams) send(event, value);
+  }
+  function stream(signal: AbortSignal | null | undefined) {
+    const encoder = new TextEncoder();
+    let close: () => void;
+    const body = new ReadableStream({
+      start(controller) {
+        const send = (event: string, value: unknown) => {
+          controller.enqueue(encoder.encode('event: ' + event + '\ndata: ' + JSON.stringify(value) + '\n\n'));
+        };
+        streams.add(send);
+        send('all', state);
+        const pulse = setInterval(() => { controller.enqueue(encoder.encode(': still here\n\n')); }, 15_000);
+        close = () => {
+          clearInterval(pulse);
+          streams.delete(send);
+        };
+        signal?.addEventListener('abort', () => { close(); controller.close(); }, { once: true });
+      },
+      cancel() { close(); },
+    });
+    return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
+  }
+  const send: Send = async (path, init) => {
+    if (path === '/house/changes') return stream(init.signal);
+    if (init.method !== 'PATCH' || typeof init.body !== 'string') return refuse('not_allowed', 'Not available.');
+    const { state: change } = JSON.parse(init.body) as { state: Setting | string };
+    if (change === 'unlocked') return refuse('door_needs_app', 'Use the app to unlock.');
+    await new Promise(resolve => setTimeout(resolve, 750));
+    if (init.signal?.aborted || state.house === 'silent') return refuse('house_silent', 'No word from the house.');
+    const device = state.devices.find(d => '/house/devices/' + encodeURIComponent(d.name) === path);
+    if (!device) return refuse('no_such_device', 'No such device.');
+    if (fail) {
+      fail = false;
+      return refuse('device_failed', 'No answer. Try again.');
+    }
+    if (device.kind === 'lock' && change === 'locked') {
+      if (state.devices.find(d => d.kind === 'door')?.state !== 'closed') return refuse('door_open', 'Close the door first.');
+      if (device.state !== 'unlocked') return refuse('jammed', 'Check the lock.');
+      device.state = change;
+    } else if (typeof device.state === 'object' && 'on' in device.state && typeof change === 'object') {
+      device.state = { ...device.state, ...change };
+    } else return refuse('not_allowed', 'That can’t be changed.');
+    emit('device', device);
+    return new Response(null, { status: 204 });
+  };
+  function door(value: DoorState) {
+    for (const d of state.devices) {
+      if (d.kind === 'door') d.state = value === 'Open' ? 'open' : 'closed';
+      else if (d.kind === 'lock') {
+        d.state = value === 'Not known' || value === 'Needs a look' ? 'unknown' : value === 'Open' ? 'unlocked' : value.toLowerCase();
+        d.needs_a_look = value === 'Needs a look';
+      } else continue;
+    }
+    emit('all', state);
+  }
+  return {
+    send, door,
+    failNext() { fail = true; },
+    silent(quiet: boolean) {
+      if ((state.house === 'silent') === quiet) return;
+      state.house = quiet ? 'silent' : 'connected';
+      state.since = quiet ? clock(10) : null;
+      emit('house', { house: state.house, since: state.since });
+      if (!quiet) emit('all', state);
+    },
+    // The stand-in for the installed app speaks straight to this made-up house.
+    unlock(name: string) {
+      if (state.house === 'silent') return 'house_silent';
+      if (!state.devices.some(d => d.name === name && d.kind === 'lock' && d.state === 'locked' && !d.needs_a_look)) return 'door_failed';
+      door('Unlocked');
+      return 'done';
+    },
+  } as const;
+}
+export const agent = makeCottage();

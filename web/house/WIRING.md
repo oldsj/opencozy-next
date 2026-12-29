@@ -1,0 +1,55 @@
+# Adding Home to OpenCozy
+
+The isolated build imports the real family, parent router, display and Today board.
+Only its Vite resolver supplies two missing slots in TodayBoard. It imports
+`demo/wall.tsx` there for the extended TabBar and WallView. No demo module belongs
+in the app build.
+
+## Where the app needs a change
+
+Line numbers refer to the branch before the Home tab.
+
+- In `web/src/routes/display.tsx` at Display (line 26), mount HouseProvider for a
+  paired wall with a home. In `web/src/shell.tsx` at AdultShell (105), do the same
+  for a connected parent. Key the provider by pairing and remove it when that
+  pairing ends. Use CameraPicture from `house/src/Cameras.tsx` for JPEG stills and
+  multipart JPEG live video. If the camera job selects a different player, pass
+  it as Picture. Pass the installed DoorPad if present. The default browser pad
+  cannot unlock or grant camera access. Never supply the demo pad here.
+- In `web/src/routes/today.tsx` (82, 171, 211), add Home to the wall's tab choices
+  when enabled, pass the choice into WallView, and keep the device notices,
+  people board, TV requests and clock mounted on both Today and Home. Leave the
+  child's own page alone.
+- In `web/src/routes/wall-view.tsx` (40–43), give Home its own scrolling region
+  below the people and TVs. Render HomeLine on Today and Home in that region on
+  its tab. Use the layout in `house/demo/wall.tsx` as an example, keeping the
+  real display's scopes and chosen view. Don't also show the old Home tiles.
+  Move the wall layout rules from `house/demo/demo.css` into the display styles.
+- In `web/src/router.tsx` (107, 377) register an adult route for Home beside
+  Overview, gated by the same signed-in parent check. Add it to
+  `web/src/shell.tsx` (64) and add HomeLine to `web/src/routes/home.tsx` (142).
+  The demo adds its own phone tabs. Where the shell lives can change without
+  changing the cards in `house/src`.
+- In `web/src/routes/household.tsx` (19), offer connection when no home is
+  configured. Wall choices need a parent-only settings contract. The demo keeps
+  them only for this visit. Card order and display choices confer no rights.
+- In `web/src/index.css` (2), add a Tailwind source for `../house/src` when
+  integrating. In `web/vite.config.ts` (server proxy), route `/house` to the
+  local agent only for the approved development setup. The installed app uses
+  one origin. Leave the public Worker, sign-in, service worker and saved day
+  free of camera pictures, house state and PINs.
+
+## Contract questions
+
+Only the agent supplies readings and confirms changes. Its stream and PATCH
+transport are in `house/src/client.ts`. The demo answers those same calls
+in memory. Confirm the device kind and state spellings for lights, plugs,
+leaks, door contact and lock, including the meaning of bolt. This version
+pairs the cottage's one contact and one lock. Multiple entrances need an
+explicit association. An unrecognized state cannot mean locked.
+
+The temperature readings are demo extensions. The rule list and its pause
+switch are examples in the demo only. Version 1 has no endpoints for these,
+wall preferences or camera passes. Even after the app pad succeeds the
+agent must enforce camera access. Keep real PIN cameras closed until it can.
+No sign-in, real pad or ticket flow is implemented here.

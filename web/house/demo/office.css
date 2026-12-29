@@ -1,0 +1,38 @@
+@font-face { font-family: Plex; src: url('./fonts/IBMPlexMono-Regular.ttf') format('truetype'); font-display: swap; }
+.office {
+  --night: #000; --readout: #e9f2f3; --screen: #0b1012; --edge: #29343a;
+  --cyan: #62d9ed; --amber: #ffc45b; --red: #ff7885; --quiet: #adc1ca;
+  display: grid; grid-template-columns: 2.05fr 1fr; grid-template-rows: auto minmax(0,1fr) auto;
+  height: 100vh; height: 100dvh; padding: 1vw; gap: 1vw; background: var(--night); color: var(--readout);
+  font: 1.42vw/1.3 Plex, monospace; letter-spacing: -.035em;
+}
+.office h1, .office h2, .office small, .office p, .office time { font: inherit; letter-spacing: inherit; margin: 0; }
+.office header, .office footer, .office figcaption, .office aside div p { display: flex; justify-content: space-between; align-items: center; }
+.office h1 { font-size: 1.85vw; color: var(--cyan); }
+.office time { font-size: 2.2vw; color: var(--amber); }
+.office h2 { font-size: 1.64vw; color: var(--cyan); border-bottom: 1px solid var(--edge); padding-bottom: .6vw; }
+.office small { display: block; color: var(--quiet); font-size: 1.12vw; }
+.office aside, .office footer, .office figure, .office-door { background: var(--screen); border: 1px solid var(--edge); }
+.office aside { grid-area: 1 / 2 / 4; display: flex; flex-direction: column; justify-content: space-between; padding: 1.55vw; }
+.office aside p { margin-top: .95vw; line-height: 1.35; }
+.office aside p small, .office figure:first-child small, .office-door:not(.positive) p { color: var(--amber); }
+.office .late, .office-door.danger p { color: var(--red); }
+.office progress { display: block; width: 100%; height: .38vw; margin-top: .55vw; accent-color: var(--cyan); }
+.office progress::-webkit-progress-bar { background: var(--edge); }
+.office progress::-webkit-progress-value { background: var(--cyan); }
+.office-cams { display: grid; grid-template-columns: repeat(3,1fr); grid-template-rows: repeat(3,minmax(0,1fr)); gap: .75vw; position: relative; }
+.office figure, .office-door, .office-day { display: grid; margin: 0; min-width: 0; place-content: center; text-align: center; position: relative; }
+.office figure:first-child { grid-area: 1 / 1 / 3 / 3; }
+.office figure > svg, .office figure img { position: absolute; width: 100%; height: 100%; filter: saturate(.72) brightness(.82); }
+.office figure img { object-fit: contain; }
+.office figcaption { position: absolute; bottom: 0; width: 100%; padding: .35vw .75vw; background: var(--screen); font-size: 1.24vw; }
+.office figure p { width: 16vw; }
+.office-door { justify-items: center; gap: .4vw; }
+.office-door svg, .office footer small, .office figure small { color: var(--cyan); }
+.office footer { padding: 1.35vw; font-size: 1.6vw; }
+.office footer small { margin-bottom: .3vw; }
+.office-day { gap: 1vw; font-size: 2vw; }
+@media (prefers-reduced-motion: no-preference) {
+  .office-cams::after { content: ''; position: absolute; width: 100%; height: 1px; background: var(--edge); animation: sweep 36s linear infinite; }
+  @keyframes sweep { from { top: 0; } to { top: 100%; } }
+}
