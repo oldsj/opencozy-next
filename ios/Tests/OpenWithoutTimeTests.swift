@@ -109,16 +109,23 @@ struct LockReportTests {
         #expect(model.lastSync == nil)
     }
 
-    @Test func aLateLockIsKeptUntilItWasHeard() async throws {
+    /// A device that was off was open for nobody, so at most the time since its last start counts.
+    @Test(arguments: [(86_400.0, 3600), (600.0, 600)])
+    func aLateLockIsKeptUntilItWasHeard(runningFor uptime: TimeInterval, late seconds: Int) async throws {
         let heard = Heard(), lock = try StandInSystem().lock()
+        let clock = { ClockReading(wall: .now, monotonic: uptime, bootSession: "boot-a", timeZone: "UTC") }
         lock.store.openUntil = Date.now.addingTimeInterval(-3600)
-        await AppModel(preview: API(heard: heard, fails: true), lock: lock).refresh()
+        let offline = AppModel(preview: API(heard: heard, fails: true), lock: lock)
+        offline.clockNow = clock
+        await offline.refresh()
         #expect(lock.store.lateLock != nil)
         let model = AppModel(preview: API(heard: heard), lock: lock)
+        model.clockNow = clock
         await model.refresh()
         #expect(lock.store.lateLock == nil)
-        let late = await heard.reports.compactMap(\.late)
-        #expect(late.count == 2 && late[0].overSecondsAgo - late[0].lockedSecondsAgo > 3500)
+        let late = try #require(await heard.reports.compactMap(\.late).first)
+        #expect(await heard.reports.compactMap(\.late).count == 2)
+        #expect(abs(late.overSecondsAgo - late.lockedSecondsAgo - seconds) <= 2)
         #expect(!model.syncFailed)
     }
 }
