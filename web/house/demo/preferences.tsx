@@ -83,7 +83,7 @@ export function ViewEditor({ view, display, close, atWall = false }: {
     if (card.kind === 'house') {
       const item = known.get(card.houseCardId);
       if (!item) return undefined;
-      return item.kind === 'camera' ? item.title + (needsPin(item.camera) ? ' · PIN' : ' · Camera') : item.title;
+      return item.kind === 'camera' ? item.title + ' · Camera' + (needsPin(item.camera) ? ', PIN' : '') : item.title;
     }
     if (card.kind === 'personal') return undefined;
     if (card.kind === 'today') {
