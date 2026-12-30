@@ -6,7 +6,8 @@ import { agent } from './cottage';
 
 type Result = Awaited<ReturnType<DoorPad['showCameras']>>;
 interface Question { device?: string; editing?: boolean; finish: (answer: Result) => void }
-let tries = 3;
+const allowed = 5; // as the house does
+let tries = allowed;
 let until = 0;
 
 export function useDemoPad() {
@@ -35,7 +36,7 @@ function Pad({ device, finish, editing }: { device: string | undefined; finish: 
   useEffect(() => {
     if (!seconds) return;
     const timer = setInterval(() => {
-      if (until <= Date.now()) { tries = 3; miss(false); }
+      if (until <= Date.now()) { tries = allowed; miss(false); }
       tick(Math.max(0, Math.ceil((until - Date.now()) / 1000)));
     }, 500);
     return () => { clearInterval(timer); };
@@ -47,13 +48,13 @@ function Pad({ device, finish, editing }: { device: string | undefined; finish: 
       return;
     }
     if (value === '271828') {
-      tries = 3;
+      tries = allowed;
       finish('done');
     } else {
       set('');
       miss(true);
       if (--tries <= 0) {
-        tries = 3;
+        tries = allowed;
         until = Date.now() + 30_000;
         tick(30);
       }

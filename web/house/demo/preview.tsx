@@ -90,7 +90,7 @@ export function Preview() {
   const picker = <Picker state={state} update={value => { go({ state: value }, start); }} />;
   return <>
     {start && <main className="launcher house-stack">
-      <PageHeader title="A place of its own" description="Home has a tab beside Today and Rewards. Try the front door, the cameras or a room." />
+      <PageHeader title="Any card on any page" description="On the phone, open Home and tap “Show on Today” on the front door. Then open the family wall. To move cards there, tap Edit. The practice PIN is 271828." />
       <Widget title="Maple House" action={picker}>
         <div className="house-stack">
           <div className="house-picture"><Drawing camera={{ name: 'garden-gate', label: 'Garden gate' }} live={false} /></div>
