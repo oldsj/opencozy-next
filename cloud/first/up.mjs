@@ -277,7 +277,7 @@ async function theTeam() {
     for (const part of [wanted, { mfa_config: wanted.mfa_config }, { session_duration: wanted.session_duration }]) {
       const { ok, why } = await ask("PATCH", "access/organizations", part);
       if (ok && part === wanted) break;
-      if (!ok) note(`     Access refused ${Object.keys(part).join(" and ")}: ${why} (the second check is allowed here: ${org.mfa_configuration_allowed})`);
+      if (!ok) note(`     Access refused ${Object.keys(part).join(" and ")}: ${why}`);
     }
   }
   // Whoever sets it by hand gets the same check of it. It doesn't go on without.
