@@ -4,7 +4,7 @@ import { Button, Widget } from '@app/design';
 import { HouseCard } from '../src/Home';
 import { Layout } from '../src/Layout';
 import { needsPin } from '../src/client';
-import { useHouse, unreachable } from '../src/house';
+import { useHouse } from '../src/house';
 import type { HouseItem } from '../src/catalog';
 import { cardKey, type HouseId, type ViewCard } from '../src/views';
 import { change, houseCard, localCards, toggleToday, useChoices } from './view-state';
@@ -94,7 +94,6 @@ export function PhoneCards({ today = false }: { today?: boolean }) {
   });
   if (today && !slots.length) return null;
   return <div className="house-home">
-    {view.house === 'silent' && <p className="house-warning" role="status">{unreachable(view.since)}</p>}
     <Layout cards={slots} />
   </div>;
 }

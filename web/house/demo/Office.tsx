@@ -1,6 +1,6 @@
 import { Picture } from '../src/Cameras';
-import { doorIcons } from '../src/Door';
-import { doorStatus } from '../src/doors';
+import { AccessCard } from '../src/AccessCard';
+import { DoorCard } from '../src/Door';
 import { cardsFor, tabsFor } from '../src/views';
 import { localCards, office, useChoices } from './view-state';
 import { initialList } from './cottage';
@@ -24,6 +24,7 @@ export function Office({ absent, offline }: { absent: boolean; offline: boolean 
   const personal = cards.flatMap(c => c.kind === 'personal' ? [c.card] : []);
   const items = cards.flatMap(c => c.kind === 'house' ? [catalog.get(c.houseCardId)] : []);
   const doors = items.flatMap(item => item?.kind === 'door' ? [item.entrance] : []);
+  const access = items.flatMap(item => item && 'device' in item ? [item.device] : []);
   const cameras = items.flatMap(item => item?.kind === 'cameras' ? item.cameras : item?.kind === 'camera' ? [item.camera] : []);
   return (
     <main className="office">
@@ -32,25 +33,18 @@ export function Office({ absent, offline }: { absent: boolean; offline: boolean 
         <time>{time(now.toISOString())}</time>
       </header>
       {absent ? personal.includes('tasks') && <section className="office-day"><h2>Today</h2>{tasks.map(([at, task]) => <p key={at}>{at} · {task}</p>)}</section>
-        : view.house === 'silent' ? <p className="office-day">Not known · {unreachable(view.since)}</p>
         : <div className="office-cams">
           {cameras.map(c => <figure key={c.name}>
-            {needsPin(c) ? <><p>Use the app to see this camera.</p><figcaption>{c.label}<small>PIN</small></figcaption></>
+            {view.house === 'silent' ? <><p>{c === cameras[0] ? unreachable(view.since) : 'No picture'}</p><figcaption>{c.label}</figcaption></>
+              : needsPin(c) ? <><p>Use the app to see this camera.</p><figcaption>{c.label}<small>PIN</small></figcaption></>
               : <Picture camera={c} live>{(picture, current) => <>
                 {picture}
                 <figcaption>{c.label}<small>{c.moved_at ? 'Movement · ' + time(c.moved_at) : current && 'Live'}</small></figcaption>
               </>}</Picture>}
           </figure>)}
           <div className="office-door">
-            {doors.map(entry => {
-              const { tone, text, reason } = doorStatus(entry);
-              const Icon = doorIcons[tone];
-              return <section className={tone} key={entry.id}>
-                {doors.length === 1 && <Icon size={42} />}<h2>{entry.title}</h2><p>{text}</p>
-                {reason && <small>{reason}</small>}
-              </section>;
-            })}
-            {doors.some(entry => entry.lock) && <small>Unlock in the app or at the door.</small>}
+            {doors.map(entry => <DoorCard entrance={entry} key={entry.id} />)}
+            {access.map(device => <AccessCard device={device} key={device.name} />)}
           </div>
         </div>}
       {personal.includes('training') && <footer><div><small>Today’s training</small>Easy run</div><div><small>Distance</small>3.2 mi</div>

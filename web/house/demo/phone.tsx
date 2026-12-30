@@ -9,6 +9,7 @@ import { browser } from '../../src/signin';
 import { useWaiting } from '../../src/shell';
 import { household } from '../../demo/family';
 import { HomeLine } from '../src/Home';
+import { unreachable, useHouse } from '../src/house';
 import { PhoneCards } from './cards';
 import { ConnectedHome } from './phone-today';
 import { WallSettings } from './preferences';
@@ -19,6 +20,7 @@ export function Phone({ enabled, offline, away, switchPlace, pad, cancel }: {
   enabled: boolean; offline: boolean; away: boolean; switchPlace: () => void; pad: ReactNode;
 }) {
   const query = useQueryClient();
+  const { view } = useHouse();
   const [app] = useState(() => {
     const history = createMemoryHistory({ initialEntries: ['/'] });
     browser.go = url => { history.push(new URL(url, window.location.origin).searchParams.get('next') ?? '/'); };
@@ -46,7 +48,11 @@ export function Phone({ enabled, offline, away, switchPlace, pad, cancel }: {
       {offline && <p className="house-warning">Internet down · {away ? 'Away from home' : 'At home'}</p>}
       {page === 'home' && (
         <main className="phone-content">
-          <div className="phone-title"><h1>Home</h1><p>{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p></div>
+          <div className="phone-title">
+            <h1>Home</h1>
+            <p role="status">{view.house === 'silent' ? unreachable(view.since)
+              : new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+          </div>
           <PhoneCards />
         </main>
       )}

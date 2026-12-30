@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { inventory } from './catalog';
 import { needsPin, type Snapshot } from './client';
-import { doorStatus } from './doors';
+import { doorActions } from './doors';
 import { cardsFor, tabsFor, type Screen, type View } from './views';
 
 const wall: Screen = { id: 'wall', name: 'Wall', viewIds: ['v1'], scopes: ['today', 'home'] };
@@ -52,6 +52,6 @@ it('keeps the PIN on both camera placements and the installed pad requirement on
   expect(needsPin({})).toBe(true);
   const [door] = cards.flatMap(c => c.kind === 'door' ? [c.entrance] : []);
   if (!door) throw new Error('Missing door');
-  expect(doorStatus(door, false).action).toBeNull();
-  expect(doorStatus(door, true).action).toBe('Unlock');
+  expect(doorActions(door, false, false)).toEqual([]);
+  expect(doorActions(door, true, false)).toEqual(['Unlock']);
 });

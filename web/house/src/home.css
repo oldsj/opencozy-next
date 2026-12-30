@@ -32,11 +32,41 @@
 .tone-look { --sign: var(--profile-peach-ink); --wash: var(--profile-peach-soft); }
 .tone-unknown { --sign: var(--muted-foreground); --wash: var(--surface-muted); }
 .tone-closed { --sign: var(--primary); --wash: var(--primary-soft); }
-.house-door .oc-widget__icon { color: var(--sign); background: var(--wash); }
-.house-door.oc-widget { gap: 0; min-height: 6.65rem; justify-content: center; }
-.house-door .oc-widget__header { min-height: 3rem; }
-.house-door .oc-widget__body { padding-left: 2.75rem; }
-.house-door .oc-button { min-width: 5.25rem; padding-inline: var(--space-sm); }
+.house-access.oc-widget {
+  container-type: inline-size; gap: var(--space-xs); padding-block: var(--space-sm);
+  overflow-wrap: anywhere;
+}
+.house-access .oc-widget__icon { color: var(--sign); background: var(--wash); }
+.house-access .oc-widget__action { max-width: 45%; }
+.house-access .oc-widget__body, .access-actions {
+  display: flex; align-items: center; gap: var(--space-sm); min-height: 3.25rem;
+}
+.house-access .oc-widget__body { justify-content: space-between; }
+.access-reading { min-width: 0; font-size: var(--font-size-task); line-height: var(--line-height-label); }
+.access-actions { min-width: 0; flex-wrap: wrap; text-align: end; justify-content: end; }
+.access-actions .oc-button {
+  max-width: 100%; padding-inline: var(--space-md); white-space: normal; overflow-wrap: anywhere;
+}
+.oc-widget.house-access.tone-danger, .house-line.tone-danger {
+  background: var(--danger-soft); color: var(--danger-ink); box-shadow: inset 0 0 0 2px var(--danger-ink);
+}
+.house-access.tone-danger .oc-widget__icon { color: var(--danger-soft); background: var(--danger-ink); }
+.tone-danger .access-reading { font-size: var(--font-size-page); line-height: 1; }
+@container (width > 15rem) {
+  .tone-danger .access-reading { min-width: min-content; overflow-wrap: break-word; }
+}
+@container (max-width: 15rem) {
+  .house-access .oc-widget__body { flex-direction: column; align-items: stretch; gap: 0; }
+  .access-reading { min-height: 2.75rem; display: grid; align-content: center; }
+  .access-actions { justify-content: start; text-align: start; }
+  .access-actions .oc-button { flex: 1 1 auto; padding: var(--space-xs); min-width: min(44px, 100%); }
+}
+@container (max-width: 10rem) {
+  .house-access .oc-widget__action { max-width: 100%; }
+  .tone-danger .access-reading { font-size: var(--font-size-section); }
+  .access-actions .oc-button { font-size: var(--font-size-label); }
+  .access-actions:has(button + button) .oc-button { min-height: max(44px, 2rem); }
+}
 .house-more, .house-switch, .house-camera-list button, .house-feature { cursor: pointer; }
 .house-more {
   display: flex; align-items: center; justify-content: flex-end; gap: var(--space-xs);
@@ -96,7 +126,6 @@
 }
 @media (max-width: 22rem) {
   .house-camera-list, .house-controls { grid-template-columns: 1fr; }
-  .house-door .oc-widget__body { padding-left: 0; }
 }
 :root[data-surface="kiosk"] .house-home button { min-height: 3.25rem; min-width: 3.25rem; }
 :root[data-surface="kiosk"] .house-levels { grid-template-columns: repeat(auto-fit, minmax(3.25rem,1fr)); }

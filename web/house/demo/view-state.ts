@@ -14,7 +14,7 @@ export function localCards(view: Snapshot, list: LocalList) {
 }
 
 export const houseCard = (houseCardId: HouseId): ViewCard => ({ kind: 'house', houseCardId, size: 'half' });
-const homeIds: HouseId[] = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
+const homeIds: HouseId[] = ['h1', 'h14', 'h13', 'h2', 'h3', 'h4', 'h5', 'h6'];
 const ownerId = 'adult-1';
 export const familyCards: ViewCard[] = [
   { kind: 'today', size: 'full' }, { kind: 'tvs', size: 'full' },
@@ -24,7 +24,7 @@ const initialViews: View[] = [
   { id: 'today', name: 'Today', version: 1, cards: familyCards },
   { id: 'home', name: 'Home', version: 1, cards: homeIds.map(houseCard) },
   { id: 'office', name: 'Office', version: 1, ownerId, cards: [
-    houseCard('h2'), houseCard('h1'), houseCard('h12'),
+    houseCard('h2'), houseCard('h1'), houseCard('h12'), houseCard('h13'), houseCard('h14'),
     { kind: 'personal', card: 'tasks', size: 'half', ownerId },
     { kind: 'personal', card: 'hours', size: 'half', ownerId },
     { kind: 'personal', card: 'training', size: 'full', ownerId },

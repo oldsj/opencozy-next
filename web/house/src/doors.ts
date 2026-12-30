@@ -1,4 +1,5 @@
 import { label, type Device } from './client';
+import type { Order } from './access';
 
 export interface Entrance {
   id: string;
@@ -54,15 +55,20 @@ function status({ sensor, lock }: Entrance) {
   return unknown;
 }
 
-// A previous failure must never prevent another attempt.
-export function doorStatus(entrance: Entrance, padAvailable = false) {
-  const { sensor, lock } = entrance;
-  const sign = status(entrance);
+export function doorActions({ sensor, lock }: Entrance, padAvailable: boolean, unknownLongEnough: boolean, order?: Order) {
+  const actions: ('Lock' | 'Unlock')[] = [];
+  if (sensor?.state !== 'closed' || !lock) return actions;
+  const unknown = lock.state === 'unknown' && unknownLongEnough;
+  if (order?.pending && !(unknown && order.retry)) return actions;
   // An extended bolt that may miss the frame is reported as "unlocked".
   // The house requires the bolt to retract before it can lock again.
-  const extended = lock?.state === 'locked' || (lock?.state === 'unlocked' && lock.bolt === 'may_not_hold_door');
-  const action = sensor?.state !== 'closed' ? null
-    : extended ? (padAvailable ? 'Unlock' : null)
-    : lock?.state === 'unlocked' || lock?.state === 'jammed' ? 'Lock' : null;
-  return { ...sign, action, reason: 'reason' in sign ? sign.reason : undefined };
+  const extended = lock.state === 'locked' || (lock.state === 'unlocked' && lock.bolt === 'may_not_hold_door');
+  if (unknown || (!extended && (lock.state === 'unlocked' || lock.state === 'jammed'))) actions.push('Lock');
+  if (padAvailable && (unknown || extended)) actions.push('Unlock');
+  return actions;
+}
+
+export function doorStatus(entrance: Entrance) {
+  const sign = status(entrance);
+  return { ...sign, reason: 'reason' in sign ? sign.reason : undefined };
 }

@@ -55,8 +55,9 @@ and refresh it when inventory or access changes. Never recycle an ID.
 Intersect the house's device list and rights with the current display's
 permissions before sending anything, including group members. Recheck every
 change, still and live stream, and stop subscriptions on revocation. A view
-cannot grant access. Keep the agent's unconditional refusal to unlock. Leave
-PIN cameras closed until the agent can enforce a separate camera pass.
+cannot grant access. Keep the agent's unconditional refusal to unlock,
+open a garage door or set an alarm. Leave PIN cameras closed until the
+agent can identify the screen and enforce a separate camera pass.
 
 A confirmed removal hides the card and leaves a removable entry in the
 editor. A lost connection keeps the permitted labels and space, drops
@@ -75,15 +76,17 @@ and public Worker free of house state, camera pictures and PINs.
   selection with ordered checkboxes. Keep device permissions separate.
 - In `web/src/routes/wall-view.tsx` (12–54), extend `cardLabels` and dispatch
   the authorized list through the single layout in `house/src/Layout.tsx`.
-  Resolve house IDs locally and reuse the same door and camera components on
-  every tab. The office can keep its own full-screen arrangement of that list.
+  Resolve house IDs locally and reuse the same door, garage, alarm and camera
+  components on every tab. The office has its own arrangement of that list.
   In `web/src/routes/today.tsx` (82, 164, 211), render the session's tabs,
   keep Rewards, and pass both the people board and keyed child cards directly.
   Keep the clock, notices, ticks and saved day with TodayBoard.
 - Mount HouseProvider for a paired wall in `web/src/routes/display.tsx` (26)
   and a connected parent in `web/src/shell.tsx` (105). Key it by pairing,
   remove it on unpair and pass the installed DoorPad only when present.
-  The default browser pad cannot unlock or grant camera access. Use
+  A plain browser can lock a closed door through the agent, including
+  when the bolt has been unknown for three seconds.
+  Unlock, Open, Turn on, Turn off and PIN camera access need the app. Use
   `loadPicture={loadStill}` from `house/src/Cameras.tsx`. The thumbnail and
   open view share a request. The agent must accept a decimal timestamp on
   `/house/cameras/NAME/still.jpg?t=NUMBER`.
@@ -98,6 +101,56 @@ The separate Arrange list, `extra` and `allowed` props are gone. Once wired,
 drop the temporary types in `src/views.ts`, demo store, editor, mock grants,
 ID table, pad and Vite substitutions. Use generated types, the real view
 form, display session and agent catalog. Move the wall styles into the app.
+
+## Doors and alarms
+
+The local catalog gives each garage door and alarm its own card beside the
+doors. In Tide Cottage these are `h13` and `h14`. The click-through shares
+one cottage and five practice tries across the phone, wall and office in a
+single visit. The three screens use the same cards. In Try more, choose
+The alarm rings, then Fail the next change and try Turn off with the
+practice PIN 271828. The reading goes from Ringing to Not known and
+back to Ringing. Try again or wait 20 seconds for “Check the alarm.”
+With Fail the next change, Open goes through Moving back to Closed,
+and Unlock leaves the bolt unknown. After a missed Turn on the alarm
+is unknown. Fail the next change again and try Turn off to see it ring.
+The alarm can also start ringing while the practice pad is up.
+To test a stalled door, choose Garage door gets stuck
+before it opens. After one minute of Moving, the card says “Check the door.”
+and offers Open again. Start again resets the pretend house.
+
+In the installed app, implement the three methods in `house/src/client.ts`
+with the screen's own rights at the house. The agent can only see these
+devices. The app asks for a parent PIN for `openGarage` and `alarmOff`,
+including while ringing. It sends `alarmOn` itself without a PIN. There
+is no close order. Keep the real pad, key, ticket and PIN outside the page.
+Only the changes stream supplies readings. Even a `ringing` reply to
+`alarmOn` cannot tell the page whether the alarm is still ringing.
+
+The `DoorPad` methods return only the final answer. Set `HouseProvider`'s
+`padFor` to the device name while the app shows the pad and clear it on
+dismissal, as in `demo/main.tsx`. The page uses this hint only for progress
+and timing. It expires with the request. A missing or stale hint cannot
+disable controls or make a ringing alarm wait for another device's pad.
+
+The app cancels after two idle minutes and answers within 45 seconds of
+PIN entry or an `alarmOn` call. Keep the same provider through a stream
+reconnect. The page waits 45 seconds from Turn on or from pad dismissal.
+Without a dismissal it waits up to 180 seconds from the tap.
+
+Keep progress until the answer, the requested state or a newer order.
+Moving does not confirm Open. Ringing does not confirm Off. Turn off
+can interrupt Turn on as soon as the alarm rings. Offer another try
+when Ringing appears or after three seconds of continued ringing.
+If the app leaves the alarm's own pad visible and no order reaches the
+house, Turn off returns with the answer or at the three-minute limit.
+Failures clear on a fresh reading or after ten seconds.
+
+An unlock clears the old bolt reading until the house confirms a new
+one. A closed door with an unknown bolt gets Lock after three continuous
+seconds and Unlock beside it with an installed pad. A missing, open or
+unknown door sensor never permits either action. The same checks apply
+when the page sends the order. Try Front door → Not known for this case.
 
 ## Check Home with the local programs
 

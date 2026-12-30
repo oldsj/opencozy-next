@@ -1,4 +1,4 @@
-import type { Camera, Device, Send, Setting, Snapshot } from '../src/client';
+import type { Camera, Device, DoorPad, Send, Setting, Snapshot } from '../src/client';
 import type { HouseId } from '../src/views';
 
 export const doorStates = ['Locked', 'Unlocked', 'Open', 'Jammed', 'Locking failed', 'Unlocked too long', 'Loose bolt', 'Not known'] as const;
@@ -27,6 +27,8 @@ const cottage: Snapshot = {
     { name: 'kelp-sink', room: 'Kitchen', label: 'Sink', kind: 'leak', state: 'dry' },
     { name: 'driftwood-door', room: 'Hall', label: 'Front door', kind: 'door', state: 'closed' },
     { name: 'barnacle-bolt', room: 'Hall', label: 'Front door', kind: 'lock', state: 'locked' },
+    { name: 'pelican-garage', room: 'Outside', label: 'Garage door', kind: 'garage', state: 'closed' },
+    { name: 'foghorn-alarm', room: 'Hall', label: 'Alarm', kind: 'alarm', state: 'off' },
     { name: 'den-air', room: 'Den', label: 'Temperature', kind: 'temperature', state: { fahrenheit: 69 } },
     { name: 'kitchen-air', room: 'Kitchen', label: 'Temperature', kind: 'temperature', state: { fahrenheit: 71 } },
   ],
@@ -100,6 +102,7 @@ export function makeCottage() {
     if (init.method !== 'PATCH' || typeof init.body !== 'string') return refuse('not_allowed', 'Not available.');
     const { state: change } = JSON.parse(init.body) as { state: Setting | string };
     if (change === 'unlocked') return refuse('door_needs_app', 'Use the app to unlock.');
+    if (change === 'open' || change === 'off' || change === 'on') return refuse('needs_app', 'Use the app.');
     await new Promise(resolve => setTimeout(resolve, 750));
     if (init.signal?.aborted || state.house === 'silent') return refuse('house_silent', 'No word from the house.');
     const device = state.devices.find(d => '/house/devices/' + encodeURIComponent(d.name) === path);
@@ -115,7 +118,8 @@ export function makeCottage() {
     }
     if (device.kind === 'lock' && change === 'locked') {
       if (!closed(device)) return refuse('door_open', 'Close the door first.');
-      if (device.state !== 'unlocked') return refuse('jammed', 'Check the lock.');
+      if (device.state !== 'unlocked' && device.state !== 'unknown') return refuse('jammed', 'Check the lock.');
+      latest.delete(device);
       setLock(device, 'Locked');
     } else if (typeof device.state === 'object' && 'on' in device.state && typeof change === 'object') {
       device.state = { ...device.state, ...change };
@@ -123,16 +127,96 @@ export function makeCottage() {
     emit('device', device);
     return new Response(null, { status: 204 });
   };
+  const latest = new Map<Device, symbol>();
   function door(value: DoorState) {
     for (const d of state.devices) {
       if (d.name === 'driftwood-door') d.state = value === 'Open' ? 'open' : 'closed';
       else if (d.name === 'barnacle-bolt') setLock(d, value);
       else continue;
+      latest.delete(d);
       emit('device', d);
     }
   }
+  function report(device: Device, reading: Device['state']) {
+    device.state = reading;
+    emit('device', device);
+  }
+  async function change(device: Device, target: 'open' | 'on' | 'off' | 'unlocked') {
+    const initial = device.state;
+    const missed = fail;
+    fail = false;
+    const request = Symbol();
+    latest.set(device, request);
+    // An unlock clears the old bolt reading as soon as the lock takes it.
+    if (target === 'unlocked') {
+      setLock(device, 'Not known');
+      emit('device', device);
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      if (latest.get(device) !== request) return 'device_failed';
+      if (missed) {
+        await new Promise(resolve => setTimeout(resolve, 20_000));
+        return 'device_failed';
+      }
+      setLock(device, 'Unlocked');
+      emit('device', device);
+      return 'done';
+    }
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    if (latest.get(device) !== request) return 'device_failed';
+    report(device, 'unknown');
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    if (latest.get(device) !== request) return 'device_failed';
+    if (target === 'open') {
+      report(device, 'moving');
+      await new Promise(resolve => setTimeout(resolve, 1800));
+      if (latest.get(device) !== request) return 'device_failed';
+    }
+    if (missed) {
+      if (target === 'on') return 'device_failed';
+      report(device, target === 'open' ? 'closed' : initial === 'unknown' ? 'ringing' : initial);
+      await new Promise(resolve => setTimeout(resolve, 20_000));
+      return 'device_failed';
+    }
+    report(device, target);
+    return 'done';
+  }
+  const controls: Pick<DoorPad, 'openGarage' | 'alarmOn' | 'alarmOff'> = {
+    async openGarage(name) {
+      if (state.house === 'silent') return 'house_silent';
+      const garage = state.devices.find(d => d.name === name && d.kind === 'garage');
+      if (!garage || garage.state === 'open') return 'device_failed';
+      return change(garage, 'open');
+    },
+    async alarmOn(name) {
+      if (state.house === 'silent') return 'house_silent';
+      const alarm = state.devices.find(d => d.name === name && d.kind === 'alarm');
+      if (!alarm) return 'device_failed';
+      if (alarm.state === 'ringing') return 'ringing';
+      return change(alarm, 'on');
+    },
+    async alarmOff(name) {
+      if (state.house === 'silent') return 'house_silent';
+      const alarm = state.devices.find(d => d.name === name && d.kind === 'alarm');
+      if (!alarm) return 'device_failed';
+      return change(alarm, 'off');
+    },
+  };
   return {
-    send, door,
+    send, door, ...controls,
+    ring() {
+      const alarm = state.devices.find(d => d.kind === 'alarm');
+      if (!alarm || alarm.state === 'ringing') return;
+      latest.delete(alarm);
+      // Stage the whole scene, including someone turning the alarm on first.
+      if (alarm.state !== 'on') report(alarm, 'on');
+      report(alarm, 'ringing');
+    },
+    stall() {
+      const garage = state.devices.find(d => d.kind === 'garage');
+      if (!garage || garage.state === 'open') return;
+      latest.delete(garage);
+      report(garage, 'moving');
+    },
     secondDoor(show: boolean) {
       if (show === state.devices.some(d => d.name === 'shell-door')) return;
       if (show) state.devices.push(
@@ -151,13 +235,11 @@ export function makeCottage() {
       if (!quiet) emit('all', state);
     },
     // The stand-in for the installed app speaks straight to this made-up house.
-    unlock(name: string) {
+    async unlock(name: string) {
       if (state.house === 'silent') return 'house_silent';
       const lock = state.devices.find(d => d.name === name && d.kind === 'lock');
-      if (!lock || lock.state !== 'locked' || !closed(lock)) return 'door_failed';
-      setLock(lock, 'Unlocked');
-      emit('device', lock);
-      return 'done';
+      if (!lock || (lock.state !== 'locked' && lock.state !== 'unknown') || !closed(lock)) return 'door_failed';
+      return await change(lock, 'unlocked') === 'done' ? 'done' : 'door_failed';
     },
   } as const;
 }
@@ -170,6 +252,7 @@ export const houseIds = new Map<string, HouseId>([
   ['rules', 'h4'], ['room-Den', 'h5'], ['room-Kitchen', 'h6'],
   ['camera-garden-gate', 'h7'], ['camera-front-step', 'h8'], ['camera-pond', 'h9'],
   ['camera-shed', 'h10'], ['camera-den', 'h11'], ['door-tide-bolt', 'h12'],
+  ['garage-pelican-garage', 'h13'], ['alarm-foghorn-alarm', 'h14'],
 ]);
 
 export const initialList = {

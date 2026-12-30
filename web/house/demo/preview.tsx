@@ -16,7 +16,7 @@ type Place = keyof typeof places;
 type State = keyof typeof states;
 export interface Options {
   place: Place; state: State; real: boolean; dark: boolean; away: boolean; browser: boolean;
-  door?: DoorState; fail?: number;
+  door?: DoorState; fail?: number; ring?: number; stall?: number;
   second: boolean; frozen: boolean;
 }
 
@@ -91,7 +91,7 @@ export function Preview() {
   return <>
     {start && <main className="launcher house-stack">
       <PageHeader title="Any card on any page" description="On the phone, open Home and tap “Show on Today” on the front door. Then open the family wall. To move cards there, tap Edit. The practice PIN is 271828." />
-      <Widget title="Maple House" action={picker}>
+      <Widget title="Tide Cottage" action={picker}>
         <div className="house-stack">
           <div className="house-picture"><Drawing camera={{ name: 'garden-gate', label: 'Garden gate' }} live={false} /></div>
           <div className="place-links">
@@ -130,6 +130,8 @@ export function Preview() {
             <label>Front door <select value={current.door ?? ''} onChange={e => { go({ door: e.target.value as DoorState }); }}>
               <option disabled value="">Choose</option>{doorStates.map(value => <option key={value}>{value}</option>)}
             </select></label>
+            <Button onClick={() => { go({ ring: (current.ring ?? 0) + 1 }); }}>The alarm rings</Button>
+            <Button onClick={() => { go({ stall: (current.stall ?? 0) + 1 }); }}>Garage door gets stuck</Button>
             <Button onClick={() => { go({ fail: (current.fail ?? 0) + 1 }); }}>Fail the next change</Button>
             {reset}
           </div>

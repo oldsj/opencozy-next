@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Sheet } from '@app/design';
 import { demoFetch, DemoSocket, setOffline } from '../../demo/api';
 import { household } from '../../demo/family';
 import { client } from '../../src/api/client';
@@ -19,6 +20,7 @@ import { discoverDoor } from './view-state';
 import './demo.css';
 
 const key = 'home-tab:practice-wall:' + crypto.randomUUID();
+household.name = 'Tide Cottage';
 storage.name = () => key;
 globalThis.fetch = demoFetch;
 globalThis.WebSocket = DemoSocket as unknown as typeof WebSocket;
@@ -53,7 +55,7 @@ function Family({ options, switchPlace }: { options: Options; switchPlace: () =>
   const [query] = useState(() => new QueryClient({
     defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false }, mutations: { networkMode: 'always' } },
   }));
-  const { pad, view, cancel, askToEdit, editing } = useDemoPad();
+  const { pad, view, cancel, askToEdit, editing, padFor } = useDemoPad();
   const quiet = state === 'silent' || (offline && away && !wall && place !== 'office');
   useEffect(() => {
     let active = true;
@@ -69,18 +71,21 @@ function Family({ options, switchPlace }: { options: Options; switchPlace: () =>
   }, [wall, offline]);
   useEffect(() => {
     agent.silent(quiet);
-    if (quiet && view && !editing) cancel();
-  }, [quiet, view, cancel, editing]);
+    if (quiet && view && !editing && !padFor) cancel();
+  }, [quiet, view, cancel, editing, padFor]);
   if (!ready) return null;
-  const plain = options.browser || place === 'office';
+  const plain = options.browser;
   return (
     <QueryClientProvider client={query}>
-      <HouseProvider send={agent.send} loadPicture={loadDrawing} pad={plain ? browserPad : pad}>
+      <HouseProvider send={agent.send} loadPicture={loadDrawing} pad={plain ? browserPad : pad} padFor={padFor}>
         {wall ? (
           <WallDisplay enabled={enabled} askToEdit={plain ? undefined : askToEdit} pad={view} cancel={cancel}>
             <DisplayPage />
           </WallDisplay>
-        ) : place === 'office' ? <Office absent={!enabled} offline={offline} />
+        ) : place === 'office' ? <>
+          <Office absent={!enabled} offline={offline} />
+          {view && <Sheet title="Parent PIN" open onClose={cancel} className="wall-pad">{view}</Sheet>}
+        </>
           : <Phone enabled={enabled} offline={offline} away={away} switchPlace={switchPlace} pad={view} cancel={cancel} />}
       </HouseProvider>
     </QueryClientProvider>
@@ -97,6 +102,8 @@ function Screen() {
       if (!event.data?.place) return;
       const next = event.data;
       if (next.fail && next.fail !== last?.fail) agent.failNext();
+      if (next.ring && next.ring !== last?.ring) agent.ring();
+      if (next.stall && next.stall !== last?.stall) agent.stall();
       if (next.door && next.door !== last?.door) agent.door(next.door);
       if (next.second !== last?.second) {
         agent.secondDoor(next.second);

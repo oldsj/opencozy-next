@@ -4,6 +4,7 @@ import { entrances, type Entrance } from './doors';
 // All names, device references and room membership stay on the local side.
 export type HouseItem = { key: string; title: string } & (
   | { kind: 'door'; entrance: Entrance }
+  | { kind: 'garage' | 'alarm'; device: Device }
   | { kind: 'room'; devices: Device[] }
   | { kind: 'camera'; camera: Camera }
   | { kind: 'cameras'; cameras: Camera[] }
@@ -22,8 +23,15 @@ export function inventory(view: Snapshot, list?: LocalList): HouseItem[] {
     if ((entry.sensor && !visible(entry.sensor)) || (entry.lock && !visible(entry.lock))) continue;
     items.push({ key: entry.id, title: entry.title, kind: 'door', entrance: entry });
   }
+  const other: Device[] = [];
+  for (const device of view.devices) {
+    const { kind, name } = device;
+    if (!visible(device) || kind === 'lock' || kind === 'door') continue;
+    if (kind === 'garage' || kind === 'alarm') {
+      items.push({ kind, key: kind + '-' + name, title: label(device), device });
+    } else other.push(device);
+  }
   if (cameras.length) items.push({ key: 'cameras', title: 'Cameras', kind: 'cameras', cameras });
-  const other = view.devices.filter(d => d.kind !== 'lock' && d.kind !== 'door' && visible(d));
   for (const title of new Set([...view.rooms, ...other.map(d => roomOf(d.room))])) {
     const devices = other.filter(d => roomOf(d.room) === title);
     if (devices.length) items.push({ key: 'room-' + title, title, kind: 'room', devices });
