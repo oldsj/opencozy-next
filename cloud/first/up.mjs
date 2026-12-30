@@ -267,10 +267,30 @@ async function theTeam() {
 
   // The shortest global session, and the second check at every sign-in. Only an application that asks for the check gets it.
   const allowed_authenticators = [...new Set([...(org.mfa_config?.allowed_authenticators ?? []), "biometrics", "security_key"])];
-  const wanted = { session_duration: "15m", mfa_config: { ...org.mfa_config, allowed_authenticators, session_duration: "0m" } };
-  if (differs(wanted, org).length) await must("switch on the second check", MAY.team, "PUT", "access/organizations", { ...org, ...wanted });
-  const other = differs(wanted, await read());
-  if (other.length) stop(`Access didn't take these settings of the team: ${other.join(", ")}. Nobody signs in like this.`);
+  const wanted = { session_duration: "15m", mfa_config: { allowed_authenticators, session_duration: "0m" } };
+  const missing = (got) => {
+    const skips = got.mfa_config?.amr_matching_session_duration; // a check at Google would count as the second one
+    return [...differs(wanted, got), ...(skips && seconds(skips) !== 0 ? ["mfa_config.amr_matching_session_duration"] : [])];
+  };
+  if (missing(org).length) {
+    // Only these two: Access refuses the team's settings when all of them are sent back. One by one shows which one it doesn't take.
+    for (const part of [wanted, { mfa_config: wanted.mfa_config }, { session_duration: wanted.session_duration }]) {
+      const { ok, why } = await ask("PATCH", "access/organizations", part);
+      if (ok && part === wanted) break;
+      if (!ok) note(`     Access refused ${Object.keys(part).join(" and ")}: ${why} (the second check is allowed here: ${org.mfa_configuration_allowed})`);
+    }
+  }
+  // Whoever sets it by hand gets the same check of it. It doesn't go on without.
+  for (let left; (left = missing(await read())).length; ) {
+    say(`   These settings of the team aren't right yet: ${left.join(", ")}. Set them by hand, in OpenCozy's own account:
+     Zero Trust > Access controls > Access settings.
+     Set your global session duration: 15 minutes. Save.
+     Allow multi-factor authentication (MFA): ${allowed_authenticators.length > 2 ? "also " : "only "}Biometrics and Security key.
+     Authentication duration: Require every login. "Use identity provider MFA" stays off. Save.`);
+    browse("https://one.dash.cloudflare.com/");
+    if (typed("Press Enter when that is set, or type stop:", /^(stop)?$/)) stop(`Access doesn't have these settings of the team: ${left.join(", ")}. Nobody signs in like this.`);
+  }
+  note("yes  The second check is on, at every sign-in");
   return { team, google: google.id };
 }
 

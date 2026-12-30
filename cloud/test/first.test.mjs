@@ -187,6 +187,37 @@ test("the first version goes online, also after failures on the way, and nothing
   }
 });
 
+test("when Access refuses the second check, it is set by hand, and nothing goes up before it is right", { timeout: 60_000 }, async () => {
+  const cloud = await account();
+  try {
+    cloud.zone = "active";
+    cloud.fails = (_, { method, url }) => (method === "PATCH" && url.endsWith("/access/organizations") ? { before: Response.json({ success: false, errors: [{ code: 12062, message: "access.api.error.invalid_org_config" }] }, { status: 400 }) } : undefined);
+    const byHand = [
+      { allowed_authenticators: ["biometrics", "security_key"], session_duration: "24h" },
+      { allowed_authenticators: ["biometrics", "security_key"], session_duration: "0m", amr_matching_session_duration: "24h" },
+    ];
+    const answers = answersFor(cloud);
+    const stopped = await run(cloud, undefined, { ...answers, "Press Enter when that is set": () => {
+      const mfa_config = byHand.shift();
+      if (!mfa_config) return "stop";
+      cloud.org = { ...cloud.org, session_duration: "15m", mfa_config };
+      return "";
+    } });
+    assert.equal(stopped.code, 1, stopped.screen);
+    assert.match(stopped.report, /STOPPED: Access doesn't have these settings of the team: mfa_config.amr_matching_session_duration/);
+    assert.deepEqual([byHand.length, cloud.app, cloud.rules], [0, undefined, []]);
+
+    // Set right by hand, it goes on to the rules without asking Access to change anything.
+    cloud.org.mfa_config = { allowed_authenticators: ["security_key", "biometrics"], session_duration: "0h0m0s" };
+    const refuses = cloud.fails;
+    cloud.fails = (name, asked) => refuses(name, asked) ?? (asked.method === "POST" && asked.url.endsWith("/access/apps") ? { before: Response.json({ success: false, errors: [{ code: 1, message: "not yet" }] }, { status: 400 }) } : undefined);
+    const on = await run(cloud, undefined, answers);
+    assert.match(on.report, /yes {2}The second check is on[^]*STOPPED: Cloudflare refused to turn on Access's start page/);
+  } finally {
+    await cloud.close();
+  }
+});
+
 const first = (rule, more) => ({ ...rule, policies: [{ ...rule.policies[0], ...more }] });
 const wrong = {
   "a session that lasts": { change: (rule) => ({ ...rule, session_duration: "24h" }) },

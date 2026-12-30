@@ -101,7 +101,7 @@ export async function account({ change = (rule) => rule, rules = [] } = {}) {
       case "PUT r2/buckets/opencozy-backups/lock": of.lock = body.rules; return ok({});
       case "GET r2/buckets/opencozy-backups/domains/managed": return ok({ enabled: false });
       case "GET access/organizations": return ok(of.org);
-      case "PUT access/organizations": of.org = body; return ok(of.org);
+      case "PATCH access/organizations": of.org = { ...of.org, ...body }; return ok(of.org);
       case "GET access/identity_providers": return ok(of.logins);
       case "POST access/identity_providers": of.logins.push({ ...body, id: "google" }); return ok({ id: "google" });
       case "DELETE access/identity_providers/google": of.logins.pop(); return ok(null);
