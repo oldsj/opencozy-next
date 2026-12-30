@@ -71,17 +71,21 @@ function settings() {
   const lines = [
     'listen = "127.0.0.1:7225"', 'time_zone = "America/New_York"',
     '[[callers]]', 'name = "agent"', 'devices = "all"',
-    'may = ["read", "control", "lock"]', 'key_hash = "' + hash + '"',
+    'may = ["read", "control", "lock", "see_garage", "see_alarm"]', 'key_hash = "' + hash + '"',
   ]
-  for (const [name, kind, room] of [
+  for (const [name, kind, room, label] of [
     ['gull-fan', 'fan', 'Deck'], ['jellyfish-lamp', 'light', 'Deck'],
     ['porthole-fan', 'fan', 'Den'], ['lantern-fish', 'light', 'Den'],
     ['mermaid-fan', 'fan', 'Kitchen'], ['whale-kettle', 'plug', 'Kitchen'],
     ['kelp-sink', 'leak', 'Kitchen'], ['driftwood-door', 'door', 'Hall'],
     ['barnacle-bolt', 'lock', 'Hall'],
+    ['pelican-garage', 'garage', 'Outside', 'Garage door'],
+    ['foghorn-alarm', 'alarm', 'Hall', 'Alarm'],
   ]) {
     lines.push('[[devices]]', 'name = "' + name + '"', 'kind = "' + kind + '"', 'room = "' + room + '"')
-    if (['door', 'leak', 'lock'].includes(kind)) lines.push('silent_after_minutes = 5')
+    if (label) lines.push('label = "' + label + '"')
+    if (['garage', 'alarm'].includes(kind)) lines.push('pretend = true')
+    if (['door', 'leak', 'lock', 'garage', 'alarm'].includes(kind)) lines.push('silent_after_minutes = 5')
     if (kind === 'lock') lines.push('pretend = true', 'door = "driftwood-door"')
   }
   save('house.toml', lines.join('\n') + '\n')
@@ -108,7 +112,7 @@ async function snapshot() {
 
 async function ready() {
   const devices = await snapshot()
-  if (devices.length !== 9 || devices.some(d => d.state === 'unknown')) throw Error()
+  if (devices.length !== 11 || devices.some(d => d.state === 'unknown')) throw Error()
   const wall = await get('/display')
   if (!wall.ok || !(await wall.text())) throw Error()
   if (camera) {
@@ -156,10 +160,24 @@ async function orders() {
   step = 'The unlock refusal check failed.'
   const denied = await patch('barnacle-bolt', 'unlocked')
   if (denied.status !== 403 || (await denied.json()).error.code !== 'door_needs_app') throw Error()
+  step = 'The garage door or alarm check failed.'
+  const before = await snapshot()
+  const guarded = [['pelican-garage', 'garage', 'closed'], ['foghorn-alarm', 'alarm', 'off']]
+  for (const [name, kind, state] of guarded) {
+    if (!before.some(d => d.name === name && d.kind === kind && d.state === state)) throw Error()
+    for (const word of ['open', 'off', 'on']) {
+      const reply = await patch(name, word)
+      if (reply.status !== 403 || (await reply.json()).error.code !== 'needs_app') throw Error()
+    }
+  }
   step = 'The devices did not report the requested states.'
   const devices = await snapshot()
   if (devices.find(d => d.name === 'gull-fan').state.speed !== 60 ||
       devices.find(d => d.name === 'barnacle-bolt').state !== 'locked') throw Error()
+  for (const [name, , state] of guarded) {
+    if (devices.find(d => d.name === name).state !== state) throw Error()
+  }
+  console.log('All six orders refused with 403. Garage still closed. Alarm still off.')
   console.log('Fan at 60%. Lock confirmed. Unlock refused with 403. Both states read back.')
 }
 
@@ -187,7 +205,7 @@ try {
   }
   console.log(origin + '/display')
   if (check === 'yes') {
-    console.log('Nine devices on the house stream. Wall ready.' + (camera ? ' Pond still received.' : ''))
+    console.log('Eleven devices on the house stream. Wall ready.' + (camera ? ' Pond still received.' : ''))
     step = 'An offline file was missing.'
     await offlineFiles()
     await orders()

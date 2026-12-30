@@ -70,7 +70,18 @@ impl Device {
             self.label.get_mut(..1)?.make_ascii_uppercase();
         }
         let bytes = serde_json::to_vec(self).ok()?;
-        (bytes.len() <= 2048 && !agent.key.appears_in(&bytes)).then_some(())
+        if bytes.len() > 2048 || agent.key.appears_in(&bytes) {
+            return None;
+        }
+        let known = match self.kind.as_str() {
+            "garage" => matches!(self.state.as_str(), Some("closed" | "open" | "moving")),
+            "alarm" => matches!(self.state.as_str(), Some("off" | "on" | "ringing")),
+            _ => true,
+        };
+        if !known {
+            self.state = json!("unknown");
+        }
+        Some(())
     }
 
     fn forget(&mut self) {

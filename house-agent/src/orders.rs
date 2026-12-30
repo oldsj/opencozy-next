@@ -15,6 +15,11 @@ const APP: Problem = Problem(
     "door_needs_app",
     "Use the app to unlock the door.",
 );
+const NEEDS_APP: Problem = Problem(
+    StatusCode::FORBIDDEN,
+    "needs_app",
+    "Use the app for the garage door or alarm.",
+);
 const SILENT: Problem = Problem(
     StatusCode::SERVICE_UNAVAILABLE,
     "house_silent",
@@ -53,26 +58,30 @@ struct Setting {
 // For the refusal code, inspect every decoded JSON string in source order.
 // Looking in a parsed object would miss a value hidden by a duplicate key.
 // Only the typed allowlist below can authorize sending anything.
-fn unlocking(mut bytes: &[u8]) -> bool {
+fn check_words(mut bytes: &[u8]) -> Result<(), Problem> {
+    let mut refusal = Ok(());
     while let Some(pos) = bytes.iter().position(|b| *b == b'"') {
         let (_, rest) = bytes.split_at(pos);
         let mut strings = serde_json::Deserializer::from_slice(rest).into_iter::<String>();
-        let Some(Ok(word)) = strings.next() else {
-            break;
-        };
-        if word.trim().eq_ignore_ascii_case("unlocked") {
-            return true;
+        let word = strings.next().ok_or(BAD)?.map_err(|_| BAD)?;
+        bytes = rest.get(strings.byte_offset()..).ok_or(BAD)?;
+        // "on" is also the field name for a light. Only a key can be
+        // followed by a colon in the already validated JSON.
+        if word == "on" && bytes.trim_ascii_start().starts_with(b":") {
+            continue;
         }
-        bytes = rest.get(strings.byte_offset()..).unwrap_or_default();
+        match word.trim().to_ascii_lowercase().as_str() {
+            "unlocked" => return Err(APP),
+            "open" | "on" | "off" => refusal = Err(NEEDS_APP),
+            _ => {}
+        }
     }
-    false
+    refusal
 }
 
 fn rebuild(bytes: &[u8]) -> Result<(Bytes, bool), Problem> {
     let original: Value = serde_json::from_slice(bytes).map_err(|_| BAD)?;
-    if unlocking(bytes) {
-        return Err(APP);
-    }
+    check_words(bytes)?;
 
     // Parse the bytes as structs so duplicate fields can't disappear into a map.
     let order: Order = serde_json::from_slice(bytes).map_err(|_| BAD)?;

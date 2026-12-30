@@ -25,7 +25,7 @@ house-agent/together.sh ../home-nextgen web/dist house-agent/cameras
 ```
 
 The script builds both Rust programs and creates a temporary house with
-nine pretend devices and a fresh key. Only the agent on 7220, the house on
+eleven pretend devices and a fresh key. Only the agent on 7220, the house on
 7225 and the optional camera guard and drawings on 7240–7241 listen, all on
 `127.0.0.1`. It prints the wall address once the pages, house stream and any
 requested camera service answer. Control-C stops the programs and removes
@@ -33,7 +33,9 @@ the temporary settings and key.
 
 Add `--check` before the folders for a run that ends by itself. It checks
 the wall's offline files when present, changes a fan, orders the door locked,
-checks that unlocking is refused and reads both states back. The pretend
+checks that unlocking is refused and reads both states back. It also tries
+`open`, `off` and `on` against both the garage door and the alarm. All six
+must be refused and the door must stay closed and the alarm off. The pretend
 lock starts locked and can miss its first order. After a 504 `no_answer`,
 the check issues one more lock order. Allow about 30 seconds after the build.
 
@@ -44,7 +46,8 @@ Paths are relative to the settings file. Put the pretend house caller's key
 in `house-agent/local/house.key`, outside the pages, owned by the account
 running the agent with mode `0600`. Use a fresh test key. Never put it in a
 command, settings, version control or a page. The house must give that caller
-only `read`, `control` and `lock` and an explicit list of devices or `"all"`.
+only `read`, `control`, `lock`, `see_garage` and `see_alarm`, with an explicit
+list of devices or `"all"`.
 The agent cannot inspect the rights attached to a key.
 
 ```sh
@@ -78,11 +81,15 @@ agent's rights. Keep it off the network and use made-up data only.
   with unknown states. The agent tries again every two seconds and needs a
   full list before showing anything as current. A quiet open connection to a
   screen gets a comment every 12 seconds. New device fields the agent
-  doesn't recognize are left out.
+  doesn't recognize are left out. A garage door reports `closed`, `open` or
+  `moving`. An alarm reports `off`, `on` or `ringing`. Any other state for
+  either of these is `unknown`.
 - `PATCH /house/devices/NAME` accepts a state with `on`, `speed` or
   `brightness`, or the word `locked`. Only a house confirmation returns 204.
-  There is no way to request a ticket or send a PIN. Unlocking belongs to the
-  installed app. The house still decides which device can do what.
+  There is no way to request a ticket or send a PIN. Unlocking, opening a garage
+  door and setting an alarm belong to the installed app. The agent refuses
+  the word `unlocked` with 403 `door_needs_app` and the words `open`, `off`
+  and `on` with 403 `needs_app` for every device, even when the house is silent.
 - A live picture is a multipart JPEG stream for a same-origin image. Close
   it when hidden. Clear stale pictures on failure. No motion reports are
   available yet, so `moved_at` is null.
