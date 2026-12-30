@@ -8,8 +8,10 @@ import { createAppRouter } from '../../src/router';
 import { browser } from '../../src/signin';
 import { useWaiting } from '../../src/shell';
 import { household } from '../../demo/family';
-import { Home, HomeLine } from '../src/Home';
-import { Rules, WallSettings } from './preferences';
+import { HomeLine } from '../src/Home';
+import { PhoneCards } from './cards';
+import { ConnectedHome } from './phone-today';
+import { WallSettings } from './preferences';
 import type { ReactNode } from 'react';
 
 export function Phone({ enabled, offline, away, switchPlace, pad, cancel }: {
@@ -45,7 +47,7 @@ export function Phone({ enabled, offline, away, switchPlace, pad, cancel }: {
       {page === 'home' && (
         <main className="phone-content">
           <div className="phone-title"><h1>Home</h1><p>{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p></div>
-          <Home extra={[{ id: 'rules', content: <Rules parent /> }]} />
+          <PhoneCards />
         </main>
       )}
       {page === 'settings' && (
@@ -63,7 +65,7 @@ export function Phone({ enabled, offline, away, switchPlace, pad, cancel }: {
       <div className="family-pages" hidden={page !== 'family'}>
         {enabled && top === 'today' && <HomeLine open={() => { select('home'); }} />}
         {offline ? <p className="phone-content">The family pages need the internet. The wall keeps today’s chores.</p>
-          : <RouterProvider router={app.router} />}
+          : <ConnectedHome value={enabled}><RouterProvider router={app.router} /></ConnectedHome>}
       </div>
       <TabBar items={tabs.map(item => ({
         href: '#' + item.id, label: item.label, icon: item.icon, current: item.id === top,

@@ -1,73 +1,121 @@
 # Adding Home to OpenCozy
 
-The click-through imports the real family, parent router, display and Today board.
-Only its Vite resolver supplies two missing slots in TodayBoard. It imports
-`demo/wall.tsx` there for the extended TabBar and WallView. No demo module belongs
-in the app build.
+The click-through uses the app's family, parent router, display and Today board.
+Its Vite resolver supplies the missing places in TodayBoard and the parent's
+Overview. The page keeps the views and the display's tabs in memory for one
+visit. The local house resolves card IDs. No demo module belongs in the app build.
+
+## One list of cards
+
+Line numbers refer to the branch before the Home tab. Change the source contract
+first and run `make gen`.
+
+- In `api/src/views.yaml` (25, 138, 180–258), extend `ViewCard` with two
+  closed variants. A house card is just
+  `{"kind":"house","houseCardId":"h3","size":"half"}`. A personal card has
+  `kind: personal`, an owner ID, a `card` of `tasks`, `hours` or `training`, and
+  a size. A personal view has the same owner. Keep the full-width `today`
+  group, or use `today` with a child ID for each child placed separately.
+  Individual cards can be half or full. Keep at least one card, increase the
+  eight-card limit to fit a mixed view, and bound the IDs and request sizes.
+  Keep the view name, version, expected version and idempotency checks.
+- In `api/src/displays.yaml` (37, 179–192, 236–246) and the display choice
+  request in `views.yaml` (231), replace the single view ID with an ordered,
+  unique list of `viewIds`. The first opens at startup. Return only authorized
+  views and cards in the display session. Migrate each existing selection to
+  a one-item list. Keep the standard wall for unconfigured displays. A new
+  connected family starts with Today and Home. Replace the old Home tile
+  placeholder with local cards when the home is set up.
+- In `cloud/crates/worker/src/household/views.rs` (23–38, 46–97, 103–142),
+  migrate the view owner and ordered wall assignments. Check the caller,
+  household, active child IDs, unique tab IDs and each card's fields on write.
+  Check uniqueness by kind plus child, house ID or personal card as applicable.
+  Reject mixing the children's group with its individual children. Validate
+  only opaque house IDs here. Keep the existing Views change notification.
+- In that same module and `displays.rs` (99, 179–186), check scopes on every
+  read, including refreshes. TVs need `tv` and house cards need `home`.
+  Require the same verified owner on the caller, display, view and personal
+  card before returning personal data. Omit private views from family lists
+  and editors altogether. Apply the same validation to `import.rs` (215) and
+  limit `export.rs` (55) to what the caller may export.
+- Keep editing with signed-in parents. Wall edits need a separate, approved
+  way for the installed app to prove parental approval to the server, limited
+  to that display and view. Expire it after two idle minutes and on exit.
+  Never send a PIN to the page, agent or cloud. An unlock ticket cannot
+  authorize editing. The practice pad only simulates this interaction.
+
+## What stays at home
+
+The agent needs a persistent private map from opaque IDs to rooms, doors,
+camera groups, single cameras and rules. `demo/cottage.ts` shows the split.
+Keep names, device IDs, membership and readings out of cloud views and logs.
+Send the permitted local catalog with the initial `/house/changes` snapshot
+and refresh it when inventory or access changes. Never recycle an ID.
+
+Intersect the house's device list and rights with the current display's
+permissions before sending anything, including group members. Recheck every
+change, still and live stream, and stop subscriptions on revocation. A view
+cannot grant access. Keep the agent's unconditional refusal to unlock. Leave
+PIN cameras closed until the agent can enforce a separate camera pass.
+
+A confirmed removal hides the card and leaves a removable entry in the
+editor. A lost connection keeps the permitted labels and space, drops
+readings and pictures, and shows “Not known” until a fresh snapshot arrives.
+Family cards can still use the saved day. Keep the service worker, saved day
+and public Worker free of house state, camera pictures and PINs.
+
+## Where to connect the screens
+
+- In `web/src/routes/views.tsx` (19, 119), extend `missingCards` and the
+  existing form to use card identities, the local catalog, widths, move,
+  remove and undo. Offer the same form after wall approval. A parent can
+  see which cards the display cannot show. On a restricted display, give
+  unavailable cards a generic label and Remove.
+- In `web/src/routes/displays.tsx` (144–180), replace ChooseView's single
+  selection with ordered checkboxes. Keep device permissions separate.
+- In `web/src/routes/wall-view.tsx` (12–54), extend `cardLabels` and dispatch
+  the authorized list through the single layout in `house/src/Layout.tsx`.
+  Resolve house IDs locally and reuse the same door and camera components on
+  every tab. The office can keep its own full-screen arrangement of that list.
+  In `web/src/routes/today.tsx` (82, 164, 211), render the session's tabs,
+  keep Rewards, and pass both the people board and keyed child cards directly.
+  Keep the clock, notices, ticks and saved day with TodayBoard.
+- Mount HouseProvider for a paired wall in `web/src/routes/display.tsx` (26)
+  and a connected parent in `web/src/shell.tsx` (105). Key it by pairing,
+  remove it on unpair and pass the installed DoorPad only when present.
+  The default browser pad cannot unlock or grant camera access. Use
+  `loadPicture={loadStill}` from `house/src/Cameras.tsx`. The thumbnail and
+  open view share a request. The agent must accept a decimal timestamp on
+  `/house/cameras/NAME/still.jpg?t=NUMBER`.
+- Register adult Home in `web/src/router.tsx` (107, 377) and
+  `web/src/shell.tsx` (64). In `web/src/routes/home.tsx` (142), show the
+  parent's pinned cards after the children. “Show on Today” updates the
+  existing Today view. Offer connection in `web/src/routes/household.tsx` (19).
+  Add the house source to `web/src/index.css` (2) and route `/house` through
+  the development proxy in `web/vite.config.ts` only for local development.
+
+The separate Arrange list, `extra` and `allowed` props are gone. Once wired,
+drop the temporary types in `src/views.ts`, demo store, editor, mock grants,
+ID table, pad and Vite substitutions. Use generated types, the real view
+form, display session and agent catalog. Move the wall styles into the app.
 
 ## Check Home with the local programs
 
-`joined/main.tsx` mounts just the wall's Home cards. HouseProvider uses its
-default same-origin client, the browser pad and the JPEG loader. The agent
-serves the files and sets the page policy. The demo uses a separate entry
-and build folder.
+`joined/main.tsx` mounts just the local Home cards with the same-origin
+client, browser pad and JPEG loader. It has its own build folder.
 
-With the web toolchain, Rust and the drawn cameras installed, run
+With the web toolchain, Rust and drawn cameras installed, run
 `web/house/joined.sh` from the repository root. It builds into the ignored
 `web/house/dist-joined` folder and runs the agent's `together.sh --check`.
 The check starts a temporary house, agent and camera guard, reads the
 stream and a still, tries orders and shuts down. To supply other checkouts,
-pass the agent directory, the house repository and the camera directory,
-in that order. For an interactive run, use `joined.sh --build-only` and
-pass the house repository, built folder and camera directory to
-`together.sh`. Open its printed address and stop it with Control-C.
+pass the agent directory, house repository and camera directory in that order.
+For an interactive run, use `joined.sh --build-only` and pass the house
+repository, built folder and camera directory to `together.sh`. Open its
+printed address and stop it with Control-C.
 
-## Where the app needs a change
-
-Line numbers refer to the branch before the Home tab.
-
-- In `web/src/routes/display.tsx` at Display (line 26), mount HouseProvider for a
-  paired wall with a home. In `web/src/shell.tsx` at AdultShell (105), do the same
-  for a connected parent. Key the provider by pairing and remove it when that
-  pairing ends. Pass `loadPicture={loadStill}` from `house/src/Cameras.tsx` or
-  another LoadPicture that returns one frame and honors cancellation. The grid
-  and the open view share one request per camera. The agent must accept
-  `/house/cameras/NAME/still.jpg?t=NUMBER` with one decimal timestamp.
-  Pass the installed DoorPad if present. The default browser pad
-  cannot unlock or grant camera access. Never supply the demo pad here.
-- In `web/src/routes/today.tsx` (82, 171, 211), add Home to the wall's tab choices
-  when enabled, pass the choice into WallView, and keep the device notices,
-  people board, TV requests and clock mounted on both Today and Home. Leave the
-  child's own page alone.
-- In `web/src/routes/wall-view.tsx` (40–43), give Home its own scrolling region
-  below the people and TVs. Render HomeLine on Today and Home in that region on
-  its tab. Use the layout in `house/demo/wall.tsx` as an example, keeping the
-  real display's scopes and chosen view. Don't also show the old Home tiles.
-  Move the wall layout rules from `house/demo/demo.css` into the display styles.
-- In `web/src/router.tsx` (107, 377) register an adult route for Home beside
-  Overview, gated by the same signed-in parent check. Add it to
-  `web/src/shell.tsx` (64) and add HomeLine to `web/src/routes/home.tsx` (142).
-  The demo adds its own phone tabs. Where the shell lives can change without
-  changing the cards in `house/src`.
-- In `web/src/routes/household.tsx` (19), offer connection when no home is
-  configured. Wall choices need a parent-only settings contract. The demo keeps
-  them only for this visit. Card order and display choices confer no rights.
-- In `web/src/index.css` (2), add a Tailwind source for `../house/src` when
-  integrating. In `web/vite.config.ts` (server proxy), route `/house` to the
-  local agent only for the approved development setup. The installed app uses
-  one origin. Leave the public Worker, sign-in, service worker and saved day
-  free of camera pictures, house state and PINs.
-
-## Contract questions
-
-Only the agent supplies readings and confirms changes. Its stream and PATCH
-transport are in `house/src/client.ts`. The demo answers those same calls
-in memory. The screen pairs a lock with a door only when both are unique in
-the same named room. In other rooms it lists sensors separately and marks
-the locks unknown. More precise pairing would need an explicit association.
-
-The temperature readings are demo extensions. The rule list and its pause
-switch are examples in the demo only. Version 1 has no endpoints for these,
-wall preferences or camera passes. Even after the app pad succeeds the
-agent must enforce camera access. Keep real PIN cameras closed until it can.
-No sign-in, real pad or ticket flow is implemented here.
+The local transport is in `house/src/client.ts`. Pair a lock with a sensor
+only when both are unique in the same named room. Other locks stay unknown.
+More precise pairing needs an explicit association. Version 1 also lacks
+the catalog, temperature and rule examples, display permissions, camera
+passes and wall edit approval. No real sign-in, pad or ticket flow is here.

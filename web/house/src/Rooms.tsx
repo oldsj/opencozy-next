@@ -66,12 +66,14 @@ function Leak({ device }: { device: Device }) {
 export function RoomCard({ room, devices, open, fullLabels = false }: {
   room: string; devices: Device[]; open?: () => void; fullLabels?: boolean;
 }) {
+  const { view } = useHouse();
   const temperature = devices.find(d => d.kind === 'temperature')?.state;
-  const degrees = typeof temperature === 'object' && 'fahrenheit' in temperature ? String(temperature.fahrenheit) + '°F' : '';
+  const degrees = typeof temperature === 'object' && 'fahrenheit' in temperature ? String(temperature.fahrenheit) + '°F'
+    : temperature ? 'Not known' : '';
   return (
     <Widget title={room} icon={rooms[room] ?? Lamp} className="house-room"
       action={open ? (
-        <button className="house-more" type="button" aria-label={'Open ' + room} onClick={open}>
+        <button className="house-more" type="button" aria-label={'Open ' + room} disabled={view.house === 'silent'} onClick={open}>
           {degrees || 'More'}<ChevronRight size={19} aria-hidden />
         </button>
       ) : degrees}>

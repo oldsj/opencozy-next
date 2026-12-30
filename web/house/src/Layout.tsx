@@ -1,14 +1,10 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
+import type { ViewCard } from './views';
 
-export interface Card {
+export interface Slot {
   id: string;
+  size: ViewCard['size'];
   content: ReactNode;
-}
-
-export interface Arrangement {
-  id: string;
-  large: boolean;
-  hidden: boolean;
 }
 
 const regular = '(min-width: 40rem)';
@@ -18,20 +14,16 @@ function subscribe(resize: () => void) {
   return () => { width.removeEventListener('change', resize); };
 }
 
-/** In the family's order, fill left then right. A full-width card starts a new pair of stacks. */
-export function Layout({ cards, arrangement }: { cards: Card[]; arrangement?: Arrangement[] | undefined }) {
+// Compact screens follow the list. On wide screens alternate half cards
+// between independent columns. A full card starts a fresh pair of columns.
+export function Layout({ cards }: { cards: Slot[] }) {
   const wide = useSyncExternalStore(subscribe, () => matchMedia(regular).matches);
-  const known = new Map(cards.map(card => [card.id, card.content]));
-  const order = [...(arrangement ?? []), ...cards.filter(card => !arrangement?.some(row => row.id === card.id))
-    .map(({ id }) => ({ id, large: false, hidden: false }))];
-  const items = order.filter(row => !row.hidden && known.has(row.id));
-  if (!items.length) return <p>There’s nothing here yet.</p>;
-
+  if (!cards.length) return <p>There’s nothing here yet.</p>;
   const groups: ReactNode[] = [];
   let left: ReactNode[] = [];
   let right: ReactNode[] = [];
   function flush() {
-    if (!left.length && !right.length) return;
+    if (!left.length) return;
     groups.push(
       <div key={groups.length} className="house-grid">
         <div className="house-column">{left}</div>
@@ -41,16 +33,12 @@ export function Layout({ cards, arrangement }: { cards: Card[]; arrangement?: Ar
     left = [];
     right = [];
   }
-
-  for (const { id, large } of items) {
-    const slot = <div key={id} className={large ? 'house-slot house-wide' : 'house-slot'} data-card={id}>{known.get(id)}</div>;
-    if (!wide || large) {
+  for (const { id, content, size } of cards) {
+    const slot = <div key={id} className={size === 'full' ? 'house-slot house-wide' : 'house-slot'} data-card={id}>{content}</div>;
+    if (!wide || size === 'full') {
       flush();
       groups.push(slot);
-    } else {
-      const second = arrangement ? left.length > right.length : id === 'cameras' || id === 'rules';
-      (second ? right : left).push(slot);
-    }
+    } else (left.length > right.length ? right : left).push(slot);
   }
   flush();
   return <div className="house-column">{groups}</div>;

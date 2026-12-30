@@ -16,6 +16,9 @@ export default defineConfig({
       name: 'demo-wall-slots',
       enforce: 'pre',
       resolveId(source, importer) {
+        if (importer?.endsWith('/src/routes/home.tsx') && source === '@app/design') {
+          return resolve(root, 'demo/phone-today.tsx');
+        }
         if (importer?.endsWith('/src/routes/today.tsx') && (source === '@app/design' || source === './wall-view')) {
           return resolve(root, 'demo/wall.tsx');
         }

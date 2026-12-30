@@ -1,4 +1,5 @@
 import type { Camera, Device, Send, Setting, Snapshot } from '../src/client';
+import type { HouseId } from '../src/views';
 
 export const doorStates = ['Locked', 'Unlocked', 'Open', 'Jammed', 'Locking failed', 'Unlocked too long', 'Loose bolt', 'Not known'] as const;
 export type DoorState = typeof doorStates[number];
@@ -161,3 +162,18 @@ export function makeCottage() {
   } as const;
 }
 export const agent = makeCottage();
+
+// This lookup belongs to the local agent. An ID stays bound to one card,
+// including while that device is missing. Only IDs go into a saved view.
+export const houseIds = new Map<string, HouseId>([
+  ['door-barnacle-bolt', 'h1'], ['cameras', 'h2'], ['room-Deck', 'h3'],
+  ['rules', 'h4'], ['room-Den', 'h5'], ['room-Kitchen', 'h6'],
+  ['camera-garden-gate', 'h7'], ['camera-front-step', 'h8'], ['camera-pond', 'h9'],
+  ['camera-shed', 'h10'], ['camera-den', 'h11'], ['door-tide-bolt', 'h12'],
+]);
+
+export const initialList = {
+  devices: [...cottage.devices.map(d => d.name), 'shell-door', 'tide-bolt'],
+  cameras: cottage.cameras.map(c => c.name),
+  rules: true,
+};

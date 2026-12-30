@@ -43,10 +43,23 @@ export function Picture({ camera, live = false, children }: {
   return children ? children(picture, frame.picture !== null) : picture;
 }
 
-export function Cameras({ cameras, open }: { cameras: Camera[]; open: (camera: Camera) => void }) {
+export function Cameras({ cameras, open, single = false }: { cameras: Camera[]; open: (camera: Camera) => void; single?: boolean }) {
   const { view } = useHouse();
   const connected = view.house === 'connected';
   const focus = cameras.find(c => !needsPin(c));
+  const only = single && cameras[0];
+  if (only) {
+    const locked = needsPin(only);
+    return (
+      <Widget title={label(only)} icon={locked ? LockKeyhole : CameraIcon} className="house-cameras">
+        <button type="button" className="house-feature" disabled={!connected} onClick={() => { open(only); }}>
+          <span className="house-picture">
+            {!connected ? 'Not known' : locked ? <span>Parent PIN needed</span> : <Picture camera={only} />}
+          </span>
+        </button>
+      </Widget>
+    );
+  }
   return (
     <Widget title="Cameras" icon={CameraIcon} className="house-cameras">
       {focus && (
@@ -55,7 +68,7 @@ export function Cameras({ cameras, open }: { cameras: Camera[]; open: (camera: C
           <span className="house-caption">
             <strong>{label(focus)}</strong>
             {focus.moved_at && <span className="house-moved">Movement · {time(focus.moved_at)}</span>}
-            {!connected && 'No picture'}
+            {!connected && 'Not known'}
           </span>
         </button>
       )}
@@ -65,7 +78,7 @@ export function Cameras({ cameras, open }: { cameras: Camera[]; open: (camera: C
             <span className="house-thumb">
               {!connected ? <VideoOff /> : needsPin(c) ? <LockKeyhole /> : <Picture camera={c} />}
             </span>
-            <span>{label(c)}{needsPin(c) ? ' · PIN' : c.moved_at ? ' · Movement' : ''}</span>
+            <span>{label(c)}{!connected && !focus ? ' · Not known' : needsPin(c) ? ' · PIN' : c.moved_at ? ' · Movement' : ''}</span>
           </button>
         ))}
       </div>

@@ -14,7 +14,8 @@ import { Office } from './Office';
 import { useDemoPad } from './Pad';
 import { Phone } from './phone';
 import { Preview, type Options } from './preview';
-import { WallContext } from './wall';
+import { WallDisplay } from './wall';
+import { discoverDoor } from './view-state';
 import './demo.css';
 
 const key = 'home-tab:practice-wall:' + crypto.randomUUID();
@@ -48,12 +49,11 @@ function Family({ options, switchPlace }: { options: Options; switchPlace: () =>
   const wall = place === 'wall';
   const enabled = state !== 'none';
   const offline = state === 'offline';
-  const [home, show] = useState(enabled);
   const [ready, readyWall] = useState(!wall || !offline);
   const [query] = useState(() => new QueryClient({
     defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false }, mutations: { networkMode: 'always' } },
   }));
-  const { pad, view, cancel } = useDemoPad();
+  const { pad, view, cancel, askToEdit, editing } = useDemoPad();
   const quiet = state === 'silent' || (offline && away && !wall && place !== 'office');
   useEffect(() => {
     let active = true;
@@ -69,15 +69,17 @@ function Family({ options, switchPlace }: { options: Options; switchPlace: () =>
   }, [wall, offline]);
   useEffect(() => {
     agent.silent(quiet);
-    if (quiet && view) cancel();
-  }, [quiet, view, cancel]);
+    if (quiet && view && !editing) cancel();
+  }, [quiet, view, cancel, editing]);
   if (!ready) return null;
   const plain = options.browser || place === 'office';
   return (
     <QueryClientProvider client={query}>
       <HouseProvider send={agent.send} loadPicture={loadDrawing} pad={plain ? browserPad : pad}>
         {wall ? (
-          <WallContext value={{ home, show(value) { if (!value) cancel(); show(value); }, enabled, pad: view }}><DisplayPage /></WallContext>
+          <WallDisplay enabled={enabled} askToEdit={plain ? undefined : askToEdit} pad={view} cancel={cancel}>
+            <DisplayPage />
+          </WallDisplay>
         ) : place === 'office' ? <Office absent={!enabled} offline={offline} />
           : <Phone enabled={enabled} offline={offline} away={away} switchPlace={switchPlace} pad={view} cancel={cancel} />}
       </HouseProvider>
@@ -96,7 +98,10 @@ function Screen() {
       const next = event.data;
       if (next.fail && next.fail !== last?.fail) agent.failNext();
       if (next.door && next.door !== last?.door) agent.door(next.door);
-      if (next.second !== last?.second) agent.secondDoor(next.second);
+      if (next.second !== last?.second) {
+        agent.secondDoor(next.second);
+        if (next.second) discoverDoor();
+      }
       document.documentElement.dataset.frozen = String(next.frozen);
       document.documentElement.dataset.theme = next.dark ? 'dark' : 'light';
       document.documentElement.dataset.preview = next.real ? 'real' : next.place;

@@ -5,7 +5,7 @@ import type { DoorPad } from '../src/client';
 import { agent } from './cottage';
 
 type Result = Awaited<ReturnType<DoorPad['showCameras']>>;
-interface Question { device?: string; finish: (answer: Result) => void }
+interface Question { device?: string; editing?: boolean; finish: (answer: Result) => void }
 let tries = 3;
 let until = 0;
 
@@ -20,14 +20,15 @@ export function useDemoPad() {
     showCameras: () => new Promise<Result>(finish => { set({ finish }); }),
   }));
   useEffect(() => () => { question?.finish('cancelled'); }, [question]);
-  const view = question && <Pad device={question.device} finish={answer => {
+  const view = question && <Pad device={question.device} editing={!!question.editing} finish={answer => {
     question.finish(answer);
     set(null);
   }} />;
-  return { pad, view, cancel: () => { question?.finish('cancelled'); set(null); } };
+  const askToEdit = () => new Promise<Result>(finish => { set({ editing: true, finish }); });
+  return { pad, view, askToEdit, editing: !!question?.editing, cancel: () => { question?.finish('cancelled'); set(null); } };
 }
 
-function Pad({ device, finish }: { device: string | undefined; finish: Question['finish'] }) {
+function Pad({ device, finish, editing }: { device: string | undefined; finish: Question['finish']; editing: boolean }) {
   const [digits, set] = useState('');
   const [wrong, miss] = useState(false);
   const [seconds, tick] = useState(() => Math.max(0, Math.ceil((until - Date.now()) / 1000)));
@@ -59,7 +60,7 @@ function Pad({ device, finish }: { device: string | undefined; finish: Question[
     }
   }
   return (
-    <Widget title={device === 'tide-bolt' ? 'Unlock deck door' : device ? 'Unlock front door' : 'See the den'} icon={LockKeyhole} className="practice">
+    <Widget title={editing ? 'Edit this view' : device === 'tide-bolt' ? 'Unlock deck door' : device ? 'Unlock front door' : 'See the den'} icon={LockKeyhole} className="practice">
       <p className="house-meta">Practice pad · Use 271828. The app draws the real one.</p>
       <div className="practice-status" role="status">
         {seconds ? 'Paused · Try again in ' + String(seconds) + ' seconds'
