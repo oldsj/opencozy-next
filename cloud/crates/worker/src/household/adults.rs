@@ -93,8 +93,8 @@ pub fn add(change: &Change, name: &str, address: &str) -> Result<Uuid, Fault> {
     Ok(id)
 }
 
-/// They are out everywhere, at once. The calendars of their Google accounts and their own views go too, and
-/// perhaps what they paired, made or added. What they did stays in the history.
+/// They are out everywhere, at once. The calendars of their Google accounts go too, and perhaps what they
+/// paired, made or added. What they did stays in the history.
 pub fn remove(change: &Change, id: Uuid, with_made: bool) -> Result<(), Fault> {
     let address: Option<String> = change
         .returning(
@@ -105,7 +105,6 @@ pub fn remove(change: &Change, id: Uuid, with_made: bool) -> Result<(), Fault> {
         .pop();
     shut_out(change, id, &address.ok_or_else(not_found)?)?;
     google::disconnect_all_of(change, id)?;
-    views::remove_all_of(change, id)?;
     if with_made {
         credentials::remove_made_by(change, id)?;
         calendar::remove_links_of(change, id)?;
@@ -158,7 +157,8 @@ fn let_in(change: &Change, address: &str) -> Result<(), Fault> {
 }
 
 /// Their address leads nowhere now, and all their sessions end, on phones, in assistants and on their own
-/// wall screens too. What they have offered to a new device is no offer any more.
+/// wall screens too. What they have offered to a new device is no offer any more. Their own views go, so that
+/// whoever comes in with another address doesn't find them.
 fn shut_out(change: &Change, id: Uuid, address: &str) -> Result<(), Fault> {
     let door = must(door::of_address(change.env, address))?;
     credentials::close_door(change, &door)?;
@@ -168,7 +168,7 @@ fn shut_out(change: &Change, id: Uuid, address: &str) -> Result<(), Fault> {
     )?;
     devices::withdraw_offers(change, id)?;
     credentials::remove_all_of(change, id)?;
-    Ok(())
+    views::remove_all_of(change, id)
 }
 
 /// Every parent who hasn't been removed: their ID and address.

@@ -4512,7 +4512,7 @@ pub struct ViewList {
 limited!(ViewList);
 impl Limits for ViewList {
     fn check(&self) -> Result<(), Invalid> {
-        count("views", &self.views, 0, 20)?;
+        count("views", &self.views, 0, 40)?;
         Ok(())
     }
 }

@@ -21,7 +21,7 @@ use api::{
 use serde_json::json;
 use uuid::Uuid;
 
-/// Of those that one parent sees. If another's own ones counted, this would tell that there are some.
+/// Of the family's, and as many of each parent's own.
 const MOST_VIEWS: usize = 20;
 
 pub const STEPS: &[&str] = &[
@@ -76,8 +76,11 @@ pub fn change(change: &Change, caller: &Caller, wanted: ViewsChange) -> Result<A
                 None
             };
             check(change, &body.cards, mine)?;
-            if views(change, caller, None)?.len() >= MOST_VIEWS {
-                let words = format!("You can have at most {MOST_VIEWS} views.");
+            let there = views(change, caller, None)?;
+            if there.iter().filter(|view| view.mine == mine).count() >= MOST_VIEWS {
+                let words = format!(
+                    "There can be at most {MOST_VIEWS} views for the family, and {MOST_VIEWS} only for you."
+                );
                 return refuse(422, "too_many_views", words);
             }
             let id = change.new_id()?;

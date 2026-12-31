@@ -61,7 +61,8 @@ export function DisplaysPage() {
   const about = (d: Display) => {
     if (d.owner && d.owner.id !== me) return `only for ${d.owner.name}`;
     const names = d.viewIds.flatMap((id) => views.data?.views.find((v) => v.id === id)?.name ?? []);
-    return `${d.owner ? 'only for you · ' : ''}${names.join(', ') || 'Standard wall'}`;
+    const shows = d.viewIds.length === 0 ? 'Standard wall' : names.join(', ') || `${String(d.viewIds.length)} views`;
+    return `${d.owner ? 'only for you · ' : ''}${shows}`;
   };
 
   const openPair = () => { reauth.first(() => { create.reset(); setName(''); setCode(''); setScopes(['today']); setMine(false); setPairing(true); }); };
@@ -79,6 +80,7 @@ export function DisplaysPage() {
         }
       />
       {displays.isError && <Notice tone="error">{errorMessage(displays.error)}</Notice>}
+      {views.isError && <Notice tone="error" actions={<Button onClick={() => { void views.refetch(); }}>Try again</Button>}>{errorMessage(views.error)}</Notice>}
       {displays.data?.length ? (
         <Section title="Paired displays" count={displays.data.length}>
           <List aria-label="Paired displays">
@@ -131,7 +133,7 @@ export function DisplaysPage() {
           <Checkbox label="Only for me" hint="Such as the screen on your desk: only you choose what it shows, and it can show views that are only for you." checked={mine} onChange={(e) => { setMine(e.target.checked); }} />
         </form>
       </EditSheet>
-      {choosing && <ChooseViews key={choosing.id} me={me} onUnpair={() => { setUnpairing(choosing); }} display={choosing} views={views.data?.views ?? []} onClose={() => { setChoosing(null); }} />}
+      {choosing && <ChooseViews key={choosing.id} me={me} onUnpair={() => { setUnpairing(choosing); }} display={choosing} views={views.data?.views} onClose={() => { setChoosing(null); }} />}
       <ConfirmDialog
         open={unpairing !== null}
         title={unpairing ? `Unpair ${unpairing.name}?` : ''}
@@ -152,19 +154,20 @@ export function DisplaysPage() {
 }
 
 /** The pages of one display: views in the order of its tabs, or none for the standard wall. */
-function ChooseViews({ display, views, me, onClose, onUnpair }: { onUnpair: () => void; display: Display; views: View[]; me: string | undefined; onClose: () => void }) {
+function ChooseViews({ display, views, me, onClose, onUnpair }: { onUnpair: () => void; display: Display; views: View[] | undefined; me: string | undefined; onClose: () => void }) {
   const queryClient = useQueryClient();
   const save = $api.useMutation('put', '/displays/{displayId}/views', { onSuccess: () => queryClient.invalidateQueries({ queryKey: ['get', '/displays'] }) });
   const attempts = useAttempts();
   const [viewIds, setViewIds] = useState(display.viewIds);
   const theirs = display.owner !== undefined && display.owner.id !== me;
   // One's own views are only on one's own display.
-  const possible = views.filter((v) => !v.mine || display.owner);
+  const possible = views?.filter((v) => !v.mine || display.owner) ?? [];
   const chosen = viewIds.flatMap((id) => possible.find((v) => v.id === id) ?? []);
   const missing = missingCards(chosen, display);
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
-    const body = { viewIds: chosen.map((v) => v.id) };
+    // With one that isn't in the list here yet, which another parent may just have added.
+    const body = { viewIds };
     const attempt = JSON.stringify(body);
     save.mutate(
       { params: { ...attempts.params(attempt), path: { displayId: display.id } }, body },
@@ -178,7 +181,7 @@ function ChooseViews({ display, views, me, onClose, onUnpair }: { onUnpair: () =
       destructive={<Button variant="danger" onClick={onUnpair}>Unpair…</Button>}
       onClose={onClose}
       title={`What ${display.name} shows`}
-      footer={!theirs && <ButtonPrimary type="submit" form="display-views" disabled={save.isPending}>Save</ButtonPrimary>}
+      footer={!theirs && <ButtonPrimary type="submit" form="display-views" disabled={save.isPending || !views}>Save</ButtonPrimary>}
     >
       {theirs ? (
         <Notice>{`This is ${display.owner?.name ?? 'another parent'}’s own display. Only they choose what it shows. You can unpair it.`}</Notice>
@@ -192,7 +195,7 @@ function ChooseViews({ display, views, me, onClose, onUnpair }: { onUnpair: () =
                 label={v.name}
                 hint={v.mine ? 'Only for you' : undefined}
                 checked={viewIds.includes(v.id)}
-                disabled={!viewIds.includes(v.id) && chosen.length >= MOST_PAGES}
+                disabled={!viewIds.includes(v.id) && viewIds.length >= MOST_PAGES}
                 onChange={(e) => { setViewIds(e.target.checked ? [...viewIds, v.id] : viewIds.filter((id) => id !== v.id)); }}
               />
             ))}
@@ -206,10 +209,10 @@ function ChooseViews({ display, views, me, onClose, onUnpair }: { onUnpair: () =
                   meta={i === 0 ? 'It starts with this one.' : undefined}
                   trailing={
                     <>
-                      <Button variant="quiet" aria-label={`Move ${v.name} up`} disabled={i === 0} onClick={() => { setViewIds(moved(chosen, i, -1).map((c) => c.id)); }}>
+                      <Button variant="quiet" aria-label={`Move ${v.name} up`} disabled={i === 0} onClick={() => { setViewIds(moved(viewIds, viewIds.indexOf(v.id), -1)); }}>
                         <ArrowUp aria-hidden="true" size={20} />
                       </Button>
-                      <Button variant="quiet" aria-label={`Move ${v.name} down`} disabled={i === chosen.length - 1} onClick={() => { setViewIds(moved(chosen, i, 1).map((c) => c.id)); }}>
+                      <Button variant="quiet" aria-label={`Move ${v.name} down`} disabled={i === chosen.length - 1} onClick={() => { setViewIds(moved(viewIds, viewIds.indexOf(v.id), 1)); }}>
                         <ArrowDown aria-hidden="true" size={20} />
                       </Button>
                     </>
