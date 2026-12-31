@@ -184,9 +184,13 @@ pub fn household(look: &Look) -> Result<Household, Fault> {
     )?)
 }
 
-pub fn read_household(look: &Look, _: &Caller, wanted: HouseholdRead) -> Result<Answer, Fault> {
+pub fn read_household(
+    look: &Look,
+    caller: &Caller,
+    wanted: HouseholdRead,
+) -> Result<Answer, Fault> {
     match wanted {
-        HouseholdRead::ExportHousehold => export::everything(look),
+        HouseholdRead::ExportHousehold => export::everything(look, caller),
         HouseholdRead::GetHousehold => ok(&household(look)?),
         HouseholdRead::GetSinceSwitch => since_switch::read(look),
         HouseholdRead::GetStarted => Err(not_found()), // the Worker answers it: `front.rs`

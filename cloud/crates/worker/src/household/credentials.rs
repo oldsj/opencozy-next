@@ -76,6 +76,9 @@ pub const STEPS: &[&str] = &["
 ", "
     -- The parent who paired or made it, whoever it acts for. Older ones don't say.
     ALTER TABLE credential ADD COLUMN maker TEXT REFERENCES adult (id);
+", "
+    -- The parent whose own wall screen it is. It isn't `adult`: what is done on it is still a child's doing.
+    ALTER TABLE credential ADD COLUMN owner TEXT REFERENCES adult (id) CHECK (owner IS NULL OR kind = 'display');
 "];
 
 /// Whoever is asking. The household has checked it for this very request.
@@ -306,6 +309,14 @@ pub fn add(change: &Change, id: Uuid, new: &New, door: &str) -> Result<(), Fault
     open_door(change, door, until)
 }
 
+/// From now on this wall screen is this parent's own.
+pub fn give(change: &Change, wall: Uuid, owner: Uuid) -> Result<(), Fault> {
+    change.run(
+        "UPDATE credential SET owner = ?1->>'owner' WHERE id = ?1->>'wall'",
+        json!({"wall": wall, "owner": owner}),
+    )
+}
+
 /// Every credential, with its door.
 pub fn all(look: &Look) -> Result<Vec<(Uuid, Kind, String)>, Fault> {
     look.rows(
@@ -325,12 +336,17 @@ pub fn remove(change: &Change, kinds: &[Kind], of: &str) -> Result<bool, Fault> 
     end(change, &one)
 }
 
-/// Ends everything that this parent has or that acts for them.
-pub fn remove_all_of(change: &Change, adult: Uuid) -> Result<bool, Fault> {
-    let theirs = change.rows(
-        "SELECT json_quote(id) AS json FROM credential WHERE adult = ?1->>'adult'",
+/// Everything that this parent has or that acts for them, and their own wall screens.
+pub fn all_of(look: &Look, adult: Uuid) -> Result<Vec<Uuid>, Fault> {
+    look.rows(
+        "SELECT json_quote(id) AS json FROM credential WHERE ?1->>'adult' IN (adult, owner)",
         json!({"adult": adult}),
-    )?;
+    )
+}
+
+/// Ends all of that.
+pub fn remove_all_of(change: &Change, adult: Uuid) -> Result<bool, Fault> {
+    let theirs = all_of(change, adult)?;
     end(change, &theirs)
 }
 

@@ -2,7 +2,7 @@
 //!
 //! Every column is written here as `table.column`. `test/export.test.mjs` goes through all of them and asks
 //! about each that isn't: it goes into a list below, or into the test, with the reason why it stays out.
-use super::{people, work::Look};
+use super::{credentials::Caller, people, work::Look};
 use crate::{
     answer::{Answer, text},
     fault::Fault,
@@ -17,7 +17,8 @@ const ABOUT: &str = "Everything that OpenCozy has about your family. Times are i
 /// empty.
 type List = (&'static str, &'static str);
 
-/// What belongs to the whole family. The words are the contract's, where it has them.
+/// What belongs to the whole family, and the own views of the parent who asks, whose ID is `me`. Another
+/// parent's own ones aren't in it. The words are the contract's, where it has them.
 const FAMILY: &[List] = &[
     (
         "parents",
@@ -31,7 +32,10 @@ const FAMILY: &[List] = &[
     (
         "devicesAndSessions",
         "SELECT json_patch('{}', json_object('kind', credential.kind, 'name', nullif(credential.name, ''),
-            'parent', adult.name, 'madeBy', maker.name, 'platform', device.platform, 'shows', view.name, 'mayUse', json(nullif(credential.scopes, '[]')),
+            'parent', adult.name, 'madeBy', maker.name, 'platform', device.platform, 'onlyFor', owner.name,
+            'shows', json(nullif((SELECT json_group_array(name) FROM (SELECT view.name FROM wall_page JOIN view ON view.id = wall_page.view
+                WHERE wall_page.wall = credential.id AND (view.owner IS NULL OR view.owner = ?1->>'me')
+                ORDER BY wall_page.place)), '[]')), 'mayUse', json(nullif(credential.scopes, '[]')),
             'children', json(iif(credential.children IS NULL, 'null', (SELECT json_group_array(child.name) FROM child
                 WHERE child.id IN (SELECT value FROM json_each(credential.children))))),
             'since', strftime('%FT%TZ', credential.created, 'unixepoch'),
@@ -40,7 +44,7 @@ const FAMILY: &[List] = &[
             'until', strftime('%FT%TZ', credential.until, 'unixepoch'))) AS json
          FROM credential LEFT JOIN adult ON adult.id = credential.adult
             LEFT JOIN adult AS maker ON maker.id = credential.maker LEFT JOIN device ON device.id = credential.id
-            LEFT JOIN wall_view ON wall_view.wall = credential.id LEFT JOIN view ON view.id = wall_view.view
+            LEFT JOIN adult AS owner ON owner.id = credential.owner
          ORDER BY credential.created, credential.rowid",
     ),
     (
@@ -53,7 +57,10 @@ const FAMILY: &[List] = &[
     ),
     (
         "views",
-        "SELECT json_object('name', view.name, 'cards', json(view.cards)) AS json FROM view ORDER BY view.name, view.id",
+        "SELECT json_patch('{}', json_object('name', view.name, 'onlyForYou', json(iif(view.owner IS NULL, 'null', 'true')),
+            'cards', json((SELECT json_group_array(json_patch('{}', json_object('kind', value->>'kind', 'size', value->>'size',
+                'child', (SELECT child.name FROM child WHERE child.id = value->>'childId')))) FROM json_each(view.cards))))) AS json
+         FROM view WHERE view.owner IS NULL OR view.owner = ?1->>'me' ORDER BY view.name, view.id",
     ),
     (
         "homeTiles",
@@ -248,7 +255,7 @@ const CHILD: &[List] = &[
 ];
 
 /// One row per line, so that it can be read in any editor.
-pub fn everything(look: &Look) -> Result<Answer, Fault> {
+pub fn everything(look: &Look, caller: &Caller) -> Result<Answer, Fault> {
     let mut file = String::from("{\n");
     let about = json!({"about": ABOUT, "madeAt": look.time()?});
     file += &inside(&about.to_string());
@@ -261,7 +268,7 @@ pub fn everything(look: &Look) -> Result<Answer, Fault> {
             json!({}),
         )?
         .concat();
-    lists(&mut file, look, FAMILY, &json!({}))?;
+    lists(&mut file, look, FAMILY, &json!({"me": caller.adult}))?;
     file += ",\n\"children\": [";
     for (number, child) in people::children(look, None)?.iter().enumerate() {
         let values = json!({"child": child.id});

@@ -59,7 +59,8 @@ example. The shared files get one line each, in alphabetical order.
    - The rules decide (`crates/rules`): load the state, call the rule, store the state. Its refusals become answers with `?`.
 4. **Points** only through `points::moved`. **The inbox:** a line in `inbox.rs` with your `waiting` and `decide`.
 5. **Live messages.** `change.tell(Topic::Today, Some(child))`, for each topic whose data changed. The sockets sleep
-   with the household; `live.rs` knows which wall may hear what.
+   with the household; `live.rs` knows which wall may hear what. What is one parent's own goes
+   through `change.tell_only`, to that parent's credentials.
 6. **Jobs.** `change.later(Kind::…, key, when)` has something done at that time; a line for the kind and one in `run`,
    in `jobs.rs`. A handler never waits: whatever asks the outside world is a job. It can run twice, so store what
    it has done. Rows with an end get a `clean`, called from `clean_up`. What a child did gets thinner with age in

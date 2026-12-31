@@ -1,5 +1,9 @@
 //! What a handler gets to work with: `Look` for reading, `Change` for everything else.
-use super::{jobs, live::Topic, people};
+use super::{
+    jobs,
+    live::{Told, Topic},
+    people,
+};
 use crate::{
     fault::{Fault, must},
     runtime,
@@ -75,7 +79,7 @@ pub struct Change<'a> {
 /// What has to happen once the change is stored.
 #[derive(Default)]
 pub struct Effects {
-    pub told: Vec<(Topic, Option<Uuid>)>,
+    pub told: Vec<Told>,
     pub ended: Vec<Uuid>,
     pub jobs: bool,
     pub doors: bool,
@@ -140,9 +144,26 @@ impl<'a> Change<'a> {
 
     /// Tells the open screens to fetch this again, once the change is stored.
     pub fn tell(&self, topic: Topic, child: Option<Uuid>) {
+        self.hear(Told {
+            topic,
+            child,
+            only: None,
+        });
+    }
+
+    /// The same, but only those that belong to these credentials.
+    pub fn tell_only(&self, topic: Topic, credentials: Vec<Uuid>) {
+        self.hear(Told {
+            topic,
+            child: None,
+            only: Some(credentials),
+        });
+    }
+
+    fn hear(&self, told: Told) {
         let mut effects = self.effects.borrow_mut();
-        if !effects.told.contains(&(topic, child)) {
-            effects.told.push((topic, child));
+        if !effects.told.contains(&told) {
+            effects.told.push(told);
         }
     }
 

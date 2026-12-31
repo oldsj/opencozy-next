@@ -49,7 +49,7 @@ const NOT_MOVED = {
   tv_session: "who watched there. Its seconds are off the balance",
   unlock: "nothing runs, and its seconds are off the balance",
   wall_network: "where a wall was",
-  wall_view: "a wall is paired again",
+  wall_page: "a wall is paired again",
 };
 
 const at = (day, time = "12:00") => `${day}T${time}:00Z`;
@@ -287,6 +287,7 @@ test("what doesn't add up leaves nothing", async () => {
     "an event paid twice": [changed(is("learningAward"), (line) => [line, { learningAward: { ...line.learningAward, id: id(), event: line.learningAward.event.toLowerCase() } }]), "bad_line"],
     "a website on both lists": [more("blockedSites", undefined, { games: ["portal.example.test"] }), "on_both_lists"],
     "a website that isn't one": [more("blockedSites", undefined, { games: ["cat"] }), "invalid_domain"],
+    "a view with a card it can't have": [more("view", undefined, { cards: [{ kind: "tasks", size: "full" }] }), "wrong_card"],
     "two TVs with one number": [more("tv", undefined, { number: 2 }), "bad_line"],
     "a reward that wasn't paid for": [changed(is("entry", (entry) => entry.for.redemption === whole.bought)), "loose_end"],
   };
