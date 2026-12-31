@@ -2,7 +2,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 import { $api, errorCode, errorMessage, useAttempts } from '../../api/client';
 import type { components } from '../../api/schema.gen';
-import { retentionWarning } from './terms';
+import { retentionWarning, TERMS } from './terms';
 
 type S = components['schemas'];
 export type Help = S['Help'];
@@ -52,7 +52,7 @@ export function status(help: Help) {
   if (!help.setup) return 'Off · Choose a service to get started.';
   if (help.on) return `On · ${services[help.setup.service]}`;
   if (help.yours === 'yes') return `Waiting for ${new Intl.ListFormat('en').format(help.waitsFor) || 'the other parents'}`;
-  if (help.yours === 'old') return 'Off · The service or terms changed.';
+  if (help.yours === 'old') return 'Off · The setup or terms changed.';
   return help.yours === 'no' ? 'Off · You chose not to use it.' : 'Off · Ready for your answer.';
 }
 
@@ -75,9 +75,10 @@ export function useAnswerHelp() {
     onSuccess: updates.replace,
     onError: updates.refresh,
   });
-  const decide = (help: Help, yes: boolean, done: (response: Help) => void) => {
+  const decide = (help: Help, yes: boolean, done: (response: Help) => void = () => undefined) => {
     if (!help.setup || answer.isPending) return;
-    const body = { yes, terms: help.terms, service: help.setup.service, version: help.setup.version };
+    // The words that this page showed, which aren't always those that the server counts now.
+    const body = { yes, terms: TERMS, service: help.setup.service, version: help.setup.version };
     const attempt = JSON.stringify(body);
     answer.mutate({ params: attempts.params(attempt), body }, { onSuccess: done, onSettled: attempts.settleIfAnswered(attempt) });
   };
@@ -105,7 +106,7 @@ const errors: Record<string, string> = {
   no_such_model: 'Check the model name against the list at the service.',
   service_unreachable: 'We couldn’t reach the service. Check the address or try again later.',
   not_included: 'This household needs a key of its own. Choose your own key.',
-  other_terms: 'The service or terms changed. Read the new details before you decide.',
+  other_terms: 'The setup or terms changed. Read the new details before you decide.',
   version_conflict: 'Another parent changed the setup. Check the latest settings before saving.',
   not_on: 'AI help is off. Every parent has to agree in Household first.',
   not_set_up: 'Set up AI help in Household first.',

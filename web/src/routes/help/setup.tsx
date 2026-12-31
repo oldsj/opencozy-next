@@ -13,6 +13,7 @@ import { addressProblem, googleWarning, retentionWarning } from './terms';
 // The click-through never takes a real key.
 export const PretendHelp = createContext(false);
 const defaultModel = (service: Setup['service']) => service === 'anthropic' ? 'claude-opus-5-6' : '';
+const mostQuestions = { own: 2000, included: 200 };
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
 export function SetupHelp({ help }: { help: Help }) {
@@ -53,7 +54,7 @@ export function SetupHelp({ help }: { help: Help }) {
         <Panel heading="This month">
           <p className="tabular-nums">
             {help.usedThisMonth}{setup && ` of ${String(setup.questionsAMonth)}`} questions for the family
-            {help.centsThisMonth !== undefined && ` · About ${usd.format(help.centsThisMonth / 100)}`}
+            {help.centsThisMonth !== undefined && ` · At least ${usd.format(help.centsThisMonth / 100)}`}
           </p>
           {setup && <div className="mt-3">
             {help.on ? <RouterButtonLink to="/help">Ask a question</RouterButtonLink>
@@ -92,6 +93,7 @@ function SetupForm({ help, busy, onSave, onEdit }: { help: Help; busy: boolean; 
 
   const custom = service === 'compatible';
   const addressError = custom && addressProblem(address);
+  const most = mostQuestions[pays];
   const needsRetention = service === 'openai' && !zeroRetention;
   const canKeep = setup?.service === service && setup.pays === 'own' && (!custom || address === '' || URL.parse(address)?.host === setup.host);
   const submit = (event: SyntheticEvent) => {
@@ -140,7 +142,13 @@ function SetupForm({ help, busy, onSave, onEdit }: { help: Help; busy: boolean; 
             hint={<>{setup?.host && <>Currently {setup.host}. Enter the full address again to save. </>}{googleWarning} For OpenAI, choose OpenAI above.</>}
           />}
           {help.included && <Field label="Who pays" htmlFor="help-pays">
-            <select id="help-pays" value={pays} onChange={(event) => { setPays(event.target.value as Setup['pays']); setKey(''); setRetention(false); }}>
+            <select id="help-pays" value={pays} onChange={(event) => {
+              const value = event.target.value as Setup['pays'];
+              setPays(value);
+              if (Number(limit) > mostQuestions[value]) setLimit(String(mostQuestions[value]));
+              setKey('');
+              setRetention(false);
+            }}>
               <option value="own">Our own key</option>
               <option value="included">Included</option>
             </select>
@@ -167,10 +175,10 @@ function SetupForm({ help, busy, onSave, onEdit }: { help: Help; busy: boolean; 
           />}
           <Input label="Model name" required maxLength={100} autoCapitalize="none" spellCheck={false}
             value={model} onChange={(event) => { setModel(event.target.value); }} hint="Use the name the service gives it." />
-          <Input label="Questions a month" type="number" inputMode="numeric" min={1} max={2000} required
-            value={limit} onChange={(event) => { setLimit(event.target.value); }} hint="For the whole family, from 1 to 2,000." />
-          {setup && (setup.service !== service || custom) && (
-            <Notice tone="attention">Changing the service or its address turns AI help off, forgets past questions and asks every parent again.</Notice>
+          <Input label="Questions a month" type="number" inputMode="numeric" min={1} max={most} required
+            value={limit} onChange={(event) => { setLimit(event.target.value); }} hint={`For the whole family, from 1 to ${most.toLocaleString('en-US')}.`} />
+          {setup && (setup.service !== service || setup.pays !== pays || custom) && (
+            <Notice tone="attention">Changing the service, its address or who pays turns AI help off, forgets past questions and asks every parent again.</Notice>
           )}
           <div><ButtonPrimary type="submit" formNoValidate={needsRetention || !!addressError}>{busy ? 'Checking…' : setup ? 'Save' : 'Save and continue'}</ButtonPrimary></div>
         </fieldset>
@@ -186,8 +194,9 @@ function StopHelp({ help, busy }: { help: Help; busy: boolean }) {
   const remove = $api.useMutation('delete', '/help/setup', { onSuccess: updates.refresh });
   const off = action === 'off';
   const offText = 'Turning it off deletes your questions and answers. The setup, other parents’ conversations and anything you added stay.';
-  const removeLabel = help.setup?.pays === 'own' ? 'Remove the key' : 'Remove setup';
-  const removeText = 'Removing the setup turns off AI help and deletes any saved key, every parent’s consent and all conversations. Meals and chores you added stay.';
+  const ownKey = help.setup?.pays === 'own';
+  const removeLabel = ownKey ? 'Remove the key' : 'Remove setup';
+  const removeText = `Removing the setup turns off AI help and deletes any saved key, every parent’s consent and all conversations. Meals and chores you added stay.${ownKey ? ' Backups hold the key, sealed, for up to 30 days, so delete it at the service too.' : ''}`;
   const pending = remove.isPending || answer.isPending;
   const close = () => { setAction(undefined); remove.reset(); answer.reset(); };
 

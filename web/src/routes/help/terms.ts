@@ -1,5 +1,11 @@
 import type { Setup } from './state';
 
+/**
+ * The number of the words that parents say yes to: `recipient` below, and the page in start.tsx. Whoever changes what they
+ * promise raises it here and in cloud/crates/worker/src/household/help.rs. A test there fails when the two differ.
+ */
+export const TERMS = 1;
+
 export function recipient({ service, host }: { service: Setup['service']; host?: string }): { text: string; link?: string } {
   switch (service) {
     case 'anthropic':

@@ -1,7 +1,7 @@
 // Pretend answers come from the same family as Meals, Chores and the wall. No service or key.
 import type { components } from '../src/api/schema.gen';
 import { addDays, dayLabel } from '../src/routes/calendar';
-import { addressProblem, retentionWarning } from '../src/routes/help/terms';
+import { addressProblem, retentionWarning, TERMS } from '../src/routes/help/terms';
 import { gone, must, ok, on, refuse } from './api';
 
 type S = components['schemas'];
@@ -76,7 +76,7 @@ export function registerHelp(family: Family) {
   const state = (): S['Help'] => {
     const waitsFor = family.parents().filter((p) => p.you ? yours !== 'yes' : !others.has(p.id)).map((p) => p.name);
     return {
-      available: true, included: true, on: !!setup && !waitsFor.length, terms: 1, waitsFor,
+      available: true, included: true, on: !!setup && !waitsFor.length, terms: TERMS, waitsFor,
       ...(setup && { setup }), ...(yours && { yours }), usedThisMonth: used,
       ...(setup?.service === 'anthropic' && { centsThisMonth: used * 2 }),
     };
@@ -90,7 +90,8 @@ export function registerHelp(family: Family) {
     const url = body.address && URL.parse(body.address);
     const problem = body.service === 'compatible' && addressProblem(body.address ?? '');
     if (problem) return refuse(422, 'service_unreachable', problem);
-    if (setup?.service !== body.service || address !== body.address) reset();
+    if (body.pays === 'included' && body.questionsAMonth > 200) return refuse(400, 'invalid_request', 'At most 200 questions a month are included.');
+    if (setup?.service !== body.service || address !== body.address || setup.pays !== body.pays) reset();
     address = body.address;
     setup = {
       model: body.model, service: body.service, pays: body.pays, questionsAMonth: body.questionsAMonth, version: body.expectedVersion + 1,
@@ -100,7 +101,8 @@ export function registerHelp(family: Family) {
   });
   on('delete', '/help/setup', () => { setup = undefined; address = undefined; reset(); return gone(); });
   on('put', '/help/answer', ({ body }) => {
-    if (body.service !== setup?.service || body.terms !== 1 || (body.yes && body.version !== setup.version)) return refuse(409, 'other_terms', 'The service changed.');
+    if (!setup) return refuse(422, 'not_set_up', 'Choose a service first.');
+    if (body.yes && (body.service !== setup.service || body.terms !== TERMS || body.version !== setup.version)) return refuse(409, 'other_terms', 'The service changed.');
     yours = body.yes ? 'yes' : 'no';
     if (!body.yes) questions = [];
     else {

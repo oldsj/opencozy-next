@@ -1,11 +1,11 @@
 import { useEffect } from 'react';
 import { Navigate, useNavigate } from '@tanstack/react-router';
 
-import { Button, ChoiceGroup, Notice, PageHeader, Panel } from '@app/design';
+import { Button, ButtonPrimary, ChoiceGroup, Notice, PageHeader, Panel } from '@app/design';
 
 import { RouterButtonLink } from '../../link';
 import { helpError, status, useAnswerHelp, useHelp, type Help } from './state';
-import { recipient } from './terms';
+import { recipient, TERMS } from './terms';
 
 export function HelpPanel() {
   const { data: help } = useHelp();
@@ -64,6 +64,18 @@ export function StartHelp({ help }: { help: Help }) {
     </>
   );
 
+  const notNow = () => { answer.decide(help, false, () => { void navigate({ to: '/', replace: true }); }); };
+  if (help.terms !== TERMS) return (
+    <>
+      <PageHeader title="AI help" />
+      <Notice tone="attention" actions={<>
+        <ButtonPrimary onClick={() => { window.location.reload(); }}>Reload</ButtonPrimary>
+        <Button disabled={answer.isPending} onClick={notNow}>Not now</Button>
+      </>}>This page is old. Reload it to read what counts now.</Notice>
+      {answer.error && <Notice tone="error">{helpError(answer.error)}</Notice>}
+    </>
+  );
+
   const who = recipient(setup);
   return (
     <>
@@ -71,7 +83,7 @@ export function StartHelp({ help }: { help: Help }) {
       <Panel>
         <div className="grid gap-4">
           <p><strong>What it does.</strong> An AI service answers your questions from what is in OpenCozy. It can suggest meals and chores. Nothing changes until you tap. It can be wrong.</p>
-          <p><strong>What it reads.</strong> Only when you ask, and only the parts that the question needs: your children’s first names, their chores and routines and what is done, points and rewards, the meals with their notes, and the family calendar’s titles and times, all as you typed them. Your last three questions and their answers go along. Never screen time, a place, a guest or a note of an event, and never your email address.</p>
+          <p><strong>What it reads.</strong> Only when you ask, and only the parts that the question needs: your children’s first names, their chores and routines and what is done, points and rewards, the meals with their notes, and the family calendar’s titles, times and who an event is for, all as you typed them. Your last three questions and their answers go along. Never a calendar that you keep off the wall display, never screen time, a place, a guest or a note of an event, and never your email address.</p>
           <p>
             <strong>Who gets it.</strong> {who.text}
             {who.link && <a className="flex min-h-11 w-fit items-center text-meta" href={who.link} target="_blank" rel="noopener noreferrer">Their own words</a>}
@@ -85,9 +97,8 @@ export function StartHelp({ help }: { help: Help }) {
             choices={[{ value: 'no', label: 'Not now' }, { value: 'yes', label: 'Turn on' }]}
             busy={answer.isPending}
             onChoose={(choice) => {
-              answer.decide(help, choice === 'yes', () => {
-                if (choice === 'no') void navigate({ to: '/', replace: true });
-              });
+              if (choice === 'no') notNow();
+              else answer.decide(help, true);
             }}
           />
         </div>
