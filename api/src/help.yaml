@@ -1,0 +1,478 @@
+# AI help for parents: a question about the family's day, answered by an AI service that a parent chose. Off until a
+# parent sets it up and every parent has said yes. It only reads. What it suggests is added by a parent's tap.
+help:
+  get:
+    operationId: getHelp
+    summary: Whether AI help is on, who said yes, and who answers
+    description: |
+      `available` is false on a server that hasn't got AI help switched on. Then nothing is ever sent, and
+      every other operation here is 422 `not_available`.
+    tags: [help]
+    x-actors: [adult]
+    responses:
+      '200':
+        description: How it stands
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/Help'
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      default:
+        $ref: common.yaml#/responses/Error
+setup:
+  put:
+    operationId: setUpHelp
+    summary: Choose who answers and who pays
+    description: |
+      The service is asked first whether it takes the key and has the model, with its free list of models:
+      422 `bad_key`, `no_such_model` or `service_unreachable` if not, and nothing changes. The key is kept
+      encrypted and never shown again, only how it ends. Without `key` the one from before stays, but only for
+      the same service at the same address: otherwise 422 `key_needed`. `included` needs a server that pays:
+      422 `not_included`.
+
+      A yes counts for one service. After a change of the service or its address every parent is asked again.
+      What was said with the one before is forgotten.
+    tags: [help]
+    x-actors: [adult]
+    x-recent-auth: true
+    x-command: true
+    x-record-response: false
+    x-body-limit: 2048
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/schemas/HelpSetup'
+          example: { pays: own, service: anthropic, model: claude-opus-5-6, key: made-up-key-for-an-example, questionsAMonth: 300, expectedVersion: 0 }
+    responses:
+      '200':
+        description: Set up
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/Help'
+      '400':
+        $ref: common.yaml#/responses/BadRequest
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '409':
+        $ref: common.yaml#/responses/Conflict
+      '413':
+        $ref: common.yaml#/responses/TooLarge
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
+      default:
+        $ref: common.yaml#/responses/Error
+  delete:
+    operationId: removeHelp
+    summary: Remove the key, every yes and every conversation
+    tags: [help]
+    x-actors: [adult]
+    x-command: true
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    responses:
+      '204':
+        description: Removed
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
+      default:
+        $ref: common.yaml#/responses/Error
+answer:
+  put:
+    operationId: answerHelp
+    summary: Say yes or no to AI help, for oneself
+    description: |
+      AI help is on while every parent's last answer is yes to these terms and this service, so one parent's no
+      turns it off for everybody. A no also forgets that parent's questions. `terms` and `service` are what the
+      page showed: 409 `other_terms` if they aren't what counts now.
+    tags: [help]
+    x-actors: [adult]
+    x-command: true
+    x-body-limit: 256
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/schemas/HelpAnswer'
+          example: { yes: true, terms: 1, service: anthropic }
+    responses:
+      '200':
+        description: Noted
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/Help'
+      '400':
+        $ref: common.yaml#/responses/BadRequest
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '409':
+        $ref: common.yaml#/responses/Conflict
+      '413':
+        $ref: common.yaml#/responses/TooLarge
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
+      default:
+        $ref: common.yaml#/responses/Error
+questions:
+  get:
+    operationId: listHelpQuestions
+    summary: The caller's own questions of the last 24 hours
+    description: Nobody else sees them, the other parent neither. After 24 hours they are deleted.
+    tags: [help]
+    x-actors: [adult]
+    responses:
+      '200':
+        description: The oldest first
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/HelpQuestionList'
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
+      default:
+        $ref: common.yaml#/responses/Error
+  post:
+    operationId: askHelp
+    summary: Ask a question
+    description: |
+      Answers when the service has answered, which can take a minute. Whoever loses the connection finds the
+      question in listHelpQuestions. 422, and nothing is sent: `not_on` while a parent's yes is missing,
+      `not_set_up` without a key, `one_at_a_time` while the caller's last question is being answered,
+      `enough_today` and `enough_this_month` at a limit.
+
+      When the service gives no answer the question is `failed`, with a `problem`.
+    tags: [help]
+    x-actors: [adult]
+    x-command: true
+    x-body-limit: 4096
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/schemas/NewHelpQuestion'
+          example: { text: What’s on tomorrow? }
+    responses:
+      '200':
+        description: The question, answered or failed
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/HelpQuestion'
+      '400':
+        $ref: common.yaml#/responses/BadRequest
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '413':
+        $ref: common.yaml#/responses/TooLarge
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
+      default:
+        $ref: common.yaml#/responses/Error
+  delete:
+    operationId: forgetHelpQuestions
+    summary: Delete the caller's questions and answers now
+    tags: [help]
+    x-actors: [adult]
+    x-command: true
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+    responses:
+      '204':
+        description: Deleted
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
+      default:
+        $ref: common.yaml#/responses/Error
+addSuggestion:
+  post:
+    operationId: addHelpSuggestion
+    summary: Add what was suggested, exactly as it was shown
+    description: |
+      Plans the meal or makes the chore as the caller, with the rules of setMeal and createChore. A meal goes
+      only into an empty slot: 409 `slot_taken` otherwise. 409 `already_added` the second time.
+    tags: [help]
+    x-actors: [adult]
+    x-command: true
+    x-body-limit: 1
+    parameters:
+      - $ref: common.yaml#/parameters/IdempotencyKey
+      - name: questionId
+        in: path
+        required: true
+        schema:
+          $ref: common.yaml#/schemas/Id
+      - name: suggestionId
+        in: path
+        required: true
+        schema:
+          $ref: common.yaml#/schemas/Id
+    responses:
+      '200':
+        description: The question, with that suggestion added
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/HelpQuestion'
+      '400':
+        $ref: common.yaml#/responses/BadRequest
+      '401':
+        $ref: common.yaml#/responses/Unauthorized
+      '403':
+        $ref: common.yaml#/responses/Forbidden
+      '404':
+        $ref: common.yaml#/responses/NotFound
+      '409':
+        $ref: common.yaml#/responses/Conflict
+      '422':
+        $ref: common.yaml#/responses/UnprocessableEntity
+      default:
+        $ref: common.yaml#/responses/Error
+
+schemas:
+  HelpService:
+    type: string
+    description: |
+      Who answers. `compatible` is any service on the internet that speaks like OpenAI's, at an address that a
+      parent types.
+    enum: [anthropic, openai, google, compatible]
+  HelpPays:
+    type: string
+    description: The family with a key of its own, or whoever runs this server. Nothing changes from one to the other by itself.
+    enum: [own, included]
+  HelpModel:
+    type: string
+    description: The model's name, as the service writes it
+    minLength: 1
+    maxLength: 100
+    pattern: '^[A-Za-z0-9][A-Za-z0-9._:/@-]*$'
+  HelpAddress:
+    type: string
+    description: Only for `compatible`, and then required. It begins with https and names a place on the internet.
+    minLength: 9
+    maxLength: 300
+    pattern: '^https://'
+  QuestionsAMonth:
+    type: integer
+    description: Where it stops, for the whole family
+    minimum: 1
+    maximum: 2000
+  HelpSetup:
+    type: object
+    additionalProperties: false
+    required: [pays, service, model, questionsAMonth, expectedVersion]
+    properties:
+      pays:
+        $ref: '#/schemas/HelpPays'
+      service:
+        $ref: '#/schemas/HelpService'
+      model:
+        $ref: '#/schemas/HelpModel'
+      address:
+        $ref: '#/schemas/HelpAddress'
+      key:
+        type: string
+        description: From the service's own page for keys. Only with `pays` own.
+        minLength: 8
+        maxLength: 400
+        pattern: '^[!-~]+$'
+      questionsAMonth:
+        $ref: '#/schemas/QuestionsAMonth'
+      expectedVersion:
+        type: integer
+        description: 0 the first time
+        minimum: 0
+        maximum: 2147483647
+  HelpSetupShown:
+    type: object
+    required: [pays, service, model, questionsAMonth, version]
+    properties:
+      pays:
+        $ref: '#/schemas/HelpPays'
+      service:
+        $ref: '#/schemas/HelpService'
+      model:
+        type: string
+      host:
+        type: string
+        description: For `compatible`, where the questions go
+      keyEnding:
+        type: string
+        description: The key's last four characters
+      questionsAMonth:
+        type: integer
+      version:
+        $ref: common.yaml#/schemas/Version
+  HelpAnswer:
+    type: object
+    additionalProperties: false
+    required: ['yes', terms, service]
+    properties:
+      'yes':
+        type: boolean
+      terms:
+        type: integer
+        minimum: 1
+        maximum: 1000
+      service:
+        $ref: '#/schemas/HelpService'
+  Help:
+    type: object
+    required: [available, included, 'on', terms, waitsFor, usedThisMonth]
+    properties:
+      available:
+        type: boolean
+      included:
+        type: boolean
+        description: Whether this server can pay (`pays` included)
+      'on':
+        type: boolean
+        description: It is set up and every parent said yes
+      terms:
+        type: integer
+        description: Which words on the page count now
+      setup:
+        $ref: '#/schemas/HelpSetupShown'
+      yours:
+        type: string
+        description: |
+          The caller's own answer. `old` is a yes to other terms or another service, which doesn't count. Missing
+          when they never answered.
+        enum: ['yes', 'no', old]
+      waitsFor:
+        type: array
+        description: The names of the parents whose yes is missing
+        maxItems: 20
+        items:
+          type: string
+      usedThisMonth:
+        type: integer
+        description: Questions sent this month, by the whole family
+      centsThisMonth:
+        type: integer
+        description: |
+          About how many US cents that came to at the service's list price, rounded up. Missing for a model whose price
+          this server doesn't know.
+  NewHelpQuestion:
+    type: object
+    additionalProperties: false
+    required: [text]
+    properties:
+      text:
+        type: string
+        minLength: 1
+        maxLength: 500
+        pattern: \S
+  HelpPart:
+    type: string
+    description: |
+      A part of the family's data that a question may need. `day`: the children's first names, their chores and
+      routines, and what is done. `calendar`: titles and times. `meals`: what is planned. `points`: each child's points,
+      and the rewards.
+    enum: [day, calendar, meals, points]
+  HelpProblem:
+    type: string
+    description: |
+      `bad_key`: the service doesn't take the key any more. `no_credit`: its account is empty or at its own limit.
+      `busy`: too many questions at the service, or it is down. `wont_answer`: it declined. `our_mistake`: it didn't take
+      what was sent, or no longer has the model. `unfinished`: no answer that could be read.
+    enum: [bad_key, no_credit, busy, wont_answer, our_mistake, unfinished]
+  HelpSuggestion:
+    type: object
+    description: |
+      Something to add with one tap. This server checked it, and the page words it from these fields. `meal` has a
+      `date` and a `slot`; `chore` has a `childId`, `points`, and either `days` or a `date`.
+    required: [id, kind, title, added]
+    properties:
+      id:
+        $ref: common.yaml#/schemas/Id
+      kind:
+        type: string
+        enum: [meal, chore]
+      title:
+        type: string
+      date:
+        type: string
+        format: date
+      slot:
+        $ref: meals.yaml#/schemas/MealSlot
+      childId:
+        $ref: common.yaml#/schemas/Id
+      points:
+        type: integer
+      days:
+        $ref: chores.yaml#/schemas/Days
+      added:
+        type: boolean
+  HelpQuestion:
+    type: object
+    required: [id, at, text, state, lookedAt, suggestions]
+    properties:
+      id:
+        $ref: common.yaml#/schemas/Id
+      at:
+        type: string
+        format: date-time
+      text:
+        type: string
+      state:
+        type: string
+        enum: [asked, answered, failed]
+      answer:
+        type: string
+        description: The service's own words. Show them as plain text, never as links, pictures or HTML.
+      problem:
+        $ref: '#/schemas/HelpProblem'
+      service:
+        $ref: '#/schemas/HelpService'
+      lookedAt:
+        type: array
+        description: Which parts were sent with this question
+        maxItems: 4
+        items:
+          $ref: '#/schemas/HelpPart'
+      suggestions:
+        type: array
+        maxItems: 21
+        items:
+          $ref: '#/schemas/HelpSuggestion'
+  HelpQuestionList:
+    type: object
+    required: [questions]
+    properties:
+      questions:
+        type: array
+        maxItems: 100
+        items:
+          $ref: '#/schemas/HelpQuestion'
