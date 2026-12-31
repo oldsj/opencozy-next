@@ -108,16 +108,23 @@ fn rebuild(bytes: &[u8]) -> Result<(Bytes, bool), Problem> {
 }
 
 impl Agent {
-    pub async fn order(&self, name: &str, bytes: &[u8]) -> Result<Answer, Problem> {
+    pub async fn order(
+        &self,
+        name: &str,
+        bytes: &[u8],
+        connection: &http::Connection,
+    ) -> Result<Answer, Problem> {
         let (body, locking) = rebuild(bytes)?;
         let feed = self.feed.lock().await;
         if feed.silent() {
             return Err(SILENT);
         }
-        // Even a misplaced "locked" sent to a lamp cannot spend a lock's turn.
+        // Even a misplaced "locked" sent to a lamp cannot spend a lock's turn,
+        // and lamps that never answer cannot fill the places of a lock.
         let allowance = if locking && feed.is_lock(name) {
             &self.locks
         } else {
+            connection.reserve(&self.changes)?;
             &self.controls
         };
         drop(feed);

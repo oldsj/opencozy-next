@@ -24,10 +24,16 @@ function reject(res, status = 404) {
   res.writeHead(status, { 'Cache-Control': 'no-store' }).end()
 }
 
+// Only the agent and go2rtc ask here. A page in a browser, whatever name it
+// uses for this computer, sends another host or says that it is a page.
+function outsider(req, port) {
+  return req.headers.host !== host + ':' + port || 'origin' in req.headers || 'sec-fetch-site' in req.headers
+}
+
 // Only draw while go2rtc holds a source open. A slow reader skips frames.
 const drawings = createServer((req, res) => {
   const name = cameras.find(n => req.url === '/' + n)
-  if (!name || req.method !== 'GET') return reject(res)
+  if (!name || req.method !== 'GET' || outsider(req, 7241)) return reject(res)
   if (name === 'den') return locked(res)
   const draw = scene(name)
   res.writeHead(200, { 'Content-Type': multipart, 'Cache-Control': 'no-store' })
@@ -56,7 +62,7 @@ const config = {
 // to go2rtc. Its JPEG handler can otherwise create a source on demand.
 const guard = createServer((req, res) => {
   const name = routes.get(req.url)
-  if (req.method !== 'GET' || !name || req.headers.host !== host + ':7240') return reject(res)
+  if (req.method !== 'GET' || !name || outsider(req, 7240)) return reject(res)
   if (name === 'den') return locked(res)
   const type = req.url.startsWith(paths[0]) ? 'image/jpeg' : multipart
   const upstream = request({ socketPath, path: req.url, agent: false }, reply => {

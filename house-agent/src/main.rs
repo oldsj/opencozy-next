@@ -35,6 +35,7 @@ struct Agent {
     ticks: Allowance,
     screens: Screens,
     ordinary: Arc<Semaphore>,
+    changes: Arc<Semaphore>,
     live: Arc<Semaphore>,
     stills: Arc<Semaphore>,
 }
@@ -75,7 +76,9 @@ impl Agent {
             controls: Allowance::default(),
             ticks: Allowance::default(),
             screens: Screens::default(),
-            ordinary: Arc::new(Semaphore::new(http::CONNECTIONS - 8)),
+            // The last eight places are for lock orders alone.
+            ordinary: Arc::new(Semaphore::new(http::CONNECTIONS - 16)),
+            changes: Arc::new(Semaphore::new(8)),
             live: Arc::new(Semaphore::new(4)),
             stills: Arc::new(Semaphore::new(8)),
         })
@@ -141,9 +144,10 @@ impl Agent {
             && query.is_none()
             && name_ok(name)
         {
-            return self.order(name, &http::read(body, 1024).await?).await;
+            let body = http::read(body, 1024).await?;
+            return self.order(name, &body, connection).await;
         }
-        connection.reserve_ordinary(&self.ordinary)?;
+        connection.reserve(&self.ordinary)?;
         match (&head.method, parts.as_slice()) {
             (&Method::GET, ["", "house", "cameras", name, file]) => {
                 self.camera(name, file, query, connection).await

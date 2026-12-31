@@ -102,8 +102,9 @@ agent's rights. Keep it off the network and use made-up data only.
 
 ## Limits
 
-Of 48 connections, reads and chore ticks can occupy at most 40. That leaves
-eight places for device orders. Request headers and bodies each get five
+Of 56 connections, reads and chore ticks can occupy at most 40, and changes
+to lamps, fans and plugs eight. That leaves eight places for lock orders, even
+when a lamp never answers. Request headers and bodies each get five
 seconds. Once a fixed answer is ready, the connection gets three seconds
 to write it. Each of eight still picture slots stays taken through delivery
 or disconnect. There can also be four live pictures. Camera reads get five

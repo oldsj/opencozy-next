@@ -58,7 +58,7 @@ pub fn fixed(mime: &'static str, bytes: impl Into<Bytes>) -> Answer {
     answer
 }
 
-pub const CONNECTIONS: usize = 48;
+pub const CONNECTIONS: usize = 56;
 
 enum Delivery {
     Write,
@@ -69,14 +69,14 @@ enum Delivery {
 // Keep both permits with the connection, which serves just one request.
 pub struct Connection {
     pub peer: IpAddr,
-    ordinary: OnceLock<OwnedSemaphorePermit>,
+    place: OnceLock<OwnedSemaphorePermit>,
     still: OnceLock<OwnedSemaphorePermit>,
     ready: mpsc::Sender<Delivery>,
 }
 
 impl Connection {
-    pub fn reserve_ordinary(&self, slots: &Arc<Semaphore>) -> Result<(), Problem> {
-        self.ordinary
+    pub fn reserve(&self, slots: &Arc<Semaphore>) -> Result<(), Problem> {
+        self.place
             .set(slots.clone().try_acquire_owned().map_err(|_| BUSY)?)
             .map_err(|_| BUSY)
     }
@@ -201,7 +201,7 @@ pub async fn serve(listener: TcpListener, agent: Arc<Agent>) {
             let state = Connection {
                 peer: peer.ip(),
                 ready,
-                ordinary: OnceLock::new(),
+                place: OnceLock::new(),
                 still: OnceLock::new(),
             };
             let service = service_fn(|req| answer(&agent, req, &state));

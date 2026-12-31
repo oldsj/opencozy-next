@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { get } from 'node:http'
 
 const base = 'http://127.0.0.1:7240'
 assert.equal((await fetch('http://127.0.0.1:7241/den')).status, 403)
@@ -11,6 +12,14 @@ for (const path of ['/api/frame.jpeg', '/api/stream.mjpeg']) {
   const locked = await fetch(base + path + '?src=den')
   assert.equal(locked.status, 403)
   assert.equal((await locked.json()).error.code, 'pin_needed')
+}
+for (const headers of [{ Origin: 'http://example.test' }, { 'Sec-Fetch-Site': 'cross-site' }]) {
+  for (const url of [base + '/api/frame.jpeg?src=pond', 'http://127.0.0.1:7241/pond']) {
+    const status = await new Promise((resolve, reject) => {
+      get(url, { headers, agent: false }, res => { res.destroy(); resolve(res.statusCode) }).on('error', reject)
+    })
+    assert.equal(status, 404)
+  }
 }
 const still = await fetch(base + '/api/frame.jpeg?src=garden-gate-4k', { signal: AbortSignal.timeout(5000) })
 assert.equal(still.headers.get('content-type'), 'image/jpeg')

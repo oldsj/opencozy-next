@@ -36,7 +36,8 @@ on TCP. No frame timer runs without a source reader.
 Path filtering alone misses two things in the [JPEG handlers](https://github.com/AlexxIT/go2rtc/blob/v1.11.0/internal/mjpeg/mjpeg.go).
 The still handler uses [GetOrPatch](https://github.com/AlexxIT/go2rtc/blob/v1.11.0/internal/streams/streams.go),
 which can create or change streams. The live handler accepts uploads by POST.
-Only exact, predefined GET targets cross the socket. Keep the socket private.
+Only exact, predefined GET targets cross the socket, and none from a page
+in a browser. Keep the socket private.
 Stay with JPEG inputs because H.264/H.265 snapshots can invoke a converter.
 Keep /api/streams, /api/config, /api/log, /api/restart, /api/exit, /api/ws
 and all other paths closed. They can expose settings, change sources, control
