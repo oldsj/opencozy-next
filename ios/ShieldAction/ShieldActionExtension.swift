@@ -29,8 +29,10 @@ final class ShieldActionExtension: ShieldActionDelegate {
         switch action {
         case .primaryButtonPressed:
             // `.defer` keeps the app in front: with the shield lifted the child carries on.
-            if case .unlocked = lock.useOneMoreMinute() { return .defer }
-            return .close
+            // Also while iOS has yet to call the monitor, which then lifts it.
+            guard let outcome = lock.useOneMoreMinute() else { return .close }
+            if case .unlocked = outcome { return .defer }
+            return lock.waitsForMonitor() ? .defer : .close
         case .secondaryButtonPressed:
             TimeRequestQueue.ask(store: lock.store)
             if #available(iOS 26.5, *) { return .openParentalControlsApp }

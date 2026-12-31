@@ -44,6 +44,8 @@ final class AppModel {
     @ObservationIgnored private var reported: (report: DeviceLockReport, at: ClockReading)?
     /// Right after a start the system can say for a moment that there is no permission.
     @ObservationIgnored var permissionDelay: Duration = .seconds(10)
+    /// How long the app waits for iOS to call the monitor before it says that a device couldn't be opened.
+    @ObservationIgnored var monitorDelay: Duration = .seconds(10)
     /// The clock a late lock is measured with. Tests bring their own: the time since the last start counts.
     @ObservationIgnored var clockNow: () -> ClockReading = { .now() }
     var errorMessage: String?
@@ -240,7 +242,21 @@ final class AppModel {
         repeat {
             refreshQueued = false
             await syncOnce()
+            // It has opened since, and the server doesn't know.
+            if await monitorAnswered() { refreshQueued = true }
         } while refreshQueued
+    }
+
+    /// Waits while the lock waits for the monitor (`ScreenTimeLock.waitsForMonitor`). Returns whether the device
+    /// has opened since the app last looked. If the app is suspended here, the monitor opens it all the same.
+    @discardableResult
+    private func monitorAnswered() async -> Bool {
+        guard enforces, lockOutcome == .shielded else { return false }
+        let deadline = ContinuousClock.now + monitorDelay
+        while lock.waitsForMonitor(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(250)) }
+        guard !lock.waitsForMonitor() else { return false }
+        apply(lock.reconcile())
+        return lockOutcome != .shielded
     }
 
     private func syncOnce() async {
@@ -479,7 +495,7 @@ final class AppModel {
     /// What the screens say about the lock.
     private func show(_ outcome: ScreenTimeLock.Outcome) {
         lockOutcome = outcome
-        openedByParentUntil = lock.openedByParent()
+        openedByParentUntil = outcome == .shielded ? nil : lock.openedByParent()
         childsTimeUntil = lock.childsTime()
     }
 
@@ -638,11 +654,14 @@ final class AppModel {
 
     /// Opens the locked apps for 30 minutes, without asking a server. Only the page behind the PIN
     /// calls this. Returns a message if they didn't open.
-    func openForParent() -> String? {
+    func openForParent() async -> String? {
         if let openingNeeds { return openingNeeds }
         apply(lock.openForParent())
-        return openedByParentUntil != nil ? nil
-            : "This device couldn't set the time to lock again, so the 30 minutes didn't start. Try again in a minute."
+        await monitorAnswered()
+        if openedByParentUntil != nil { return nil }
+        // Not later either, when nobody expects it.
+        if lock.openedByParent() != nil { closeForParent() }
+        return "This device couldn't set the time to lock again, so the 30 minutes didn't start. Try again in a minute."
     }
 
     /// "Lock now", behind the PIN: ends those 30 minutes. The child's own time runs on.

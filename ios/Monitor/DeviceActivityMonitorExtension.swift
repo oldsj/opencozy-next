@@ -13,11 +13,13 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
 
     override func intervalDidStart(for activity: DeviceActivityName) {
         super.intervalDidStart(for: activity)
+        lock.monitorCalled()
         if activity == .selfTest {
             lock.answerSelfTest()
             return
         }
-        // Shields an expired window; never arms (see `LockDecision.Context.intervalStart`).
+        // Shields an expired window, and opens one that waited for this call. Never arms
+        // (see `LockDecision.Context.intervalStart`).
         lock.reconcile(context: .intervalStart)
     }
 
@@ -25,12 +27,14 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
     /// (see `MonitorPlan`).
     override func intervalWillEndWarning(for activity: DeviceActivityName) {
         super.intervalWillEndWarning(for: activity)
+        lock.monitorCalled()
         guard activity != .selfTest else { return }
         lock.reconcile(context: .intervalEnd)
     }
 
     override func intervalDidEnd(for activity: DeviceActivityName) {
         super.intervalDidEnd(for: activity)
+        lock.monitorCalled()
         guard activity != .selfTest else { return }
         // The end of a round says nothing about a window: like a start, it only shields one that is over.
         lock.reconcile(context: DeviceActivityName.rounds.contains(activity) ? .intervalStart : .intervalEnd)

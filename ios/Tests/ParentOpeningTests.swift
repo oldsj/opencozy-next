@@ -180,9 +180,9 @@ struct ParentOpeningTests {
 /// What the app hears while the parent's 30 minutes run, through the real lock.
 @MainActor
 struct ParentOpeningSyncTests {
-    private func opened(_ api: any OpenCozyAPI) throws -> AppModel {
+    private func opened(_ api: any OpenCozyAPI) async throws -> AppModel {
         let model = AppModel(preview: api, config: BothServersTests.isolatedConfig(), lock: try StandInSystem().lock())
-        #expect(model.openForParent() == nil)
+        #expect(await model.openForParent() == nil)
         #expect(isOpen(model))
         return model
     }
@@ -196,7 +196,7 @@ struct ParentOpeningSyncTests {
     /// No time, time that a parent ended elsewhere, no connection, somebody else's page.
     @Test func onlyTheServersOwnRefusalEndsIt() async throws {
         let server = StandInServer(LockTests.answers(minutes: 45))
-        let model = try opened(server.deviceAPI())
+        let model = try await opened(server.deviceAPI())
         await model.refresh()
         #expect(try #require(model.unlockedUntil).timeIntervalSinceNow > 44 * 60, "the child's own time ends later")
         let goesOn: [StandInServer.Answers] = [LockTests.answers(minutes: nil), LockTests.answers(minutes: nil, ending: LockTests.window),
@@ -212,23 +212,35 @@ struct ParentOpeningSyncTests {
         #expect(model.lockOutcome == .shielded && model.openedByParentUntil == nil)
     }
 
+    /// The parent is told, and it doesn't open later, when nobody expects it.
+    @Test func withoutACallFromIOSItDoesNotOpen() async throws {
+        let system = StandInSystem(), lock = try system.lock()
+        system.calls = false
+        let model = AppModel(preview: FixtureAPI(), config: BothServersTests.isolatedConfig(), lock: lock)
+        model.monitorDelay = .zero
+        #expect(await model.openForParent() != nil)
+        lock.monitorCalled()
+        #expect(lock.reconcile(context: .intervalStart) == .shielded)
+        #expect(model.openedByParentUntil == nil)
+    }
+
     @Test func anotherChildEndsIt() async throws {
-        let model = try opened(FixtureAPI())
+        let model = try await opened(FixtureAPI())
         model.lock.store.childId = "00000000-0000-4000-8000-0000000000c2"
         await model.refresh()
         #expect(model.childId == FixtureAPI.childId)
         #expect(model.lockOutcome == .shielded && model.openedByParentUntil == nil)
     }
 
-    @Test func unpairingEndsIt() throws {
-        let model = try opened(FixtureAPI())
+    @Test func unpairingEndsIt() async throws {
+        let model = try await opened(FixtureAPI())
         model.unpair()
         #expect(model.lockOutcome == .shielded && model.openedByParentUntil == nil)
     }
 
     /// Paired again with the same server it goes on; with another one it ends.
     @Test func pairingWithAnotherServerEndsIt() async throws {
-        let model = try opened(FixtureAPI())
+        let model = try await opened(FixtureAPI())
         func pair(_ origin: String) async throws {
             _ = try await model.pair(.code(origin: URL(string: origin)!, code: "ABCD-EFGH"), deviceName: "Tablet",
                                      pairing: PairingFlowTests.FakePairing(recorder: PairingFlowTests.Recorder()))

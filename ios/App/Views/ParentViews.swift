@@ -202,6 +202,7 @@ struct ParentSetupView: View {
     @State private var selfTesting = false
     @State private var pairing = PairingFlow()
     @State private var openError: String?
+    @State private var opening = false
 
     var body: some View {
         Form {
@@ -244,11 +245,15 @@ struct ParentSetupView: View {
                 }
             } else {
                 Button("Open for 30 minutes") {
-                    let problem = model.openForParent()
-                    openError = problem
-                    announceLock(problem)
+                    opening = true
+                    Task {
+                        let problem = await model.openForParent()
+                        opening = false
+                        openError = problem
+                        announceLock(problem)
+                    }
                 }
-                .disabled(model.openingNeeds != nil)
+                .disabled(opening || model.openingNeeds != nil)
             }
         } header: {
             Text("Open the locked apps")
