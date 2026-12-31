@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { browserPad, createHouse, type Device, type DoorPad, type Snapshot } from './client';
 
+const mark = { 'X-OpenCozy-House': '1' };
 const all: Snapshot = {
   house: 'connected', since: null, rooms: ['Deck'],
   devices: [{ name: 'gull-fan', kind: 'fan', room: 'Deck', state: { on: false } }],
@@ -18,7 +19,7 @@ async function open(devices = all.devices, sent = vi.fn()) {
     if (path === '/house/changes') return Promise.resolve(new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }));
     sent(path, init);
     if (!path.startsWith('/house/cameras/')) expect(init.method).toBe('PATCH');
-    return Promise.resolve(Response.json({ error: { code: 'device_failed', message: 'The fan didn’t start.' } }, { status: 502 }));
+    return Promise.resolve(Response.json({ error: { code: 'device_failed', message: 'The fan didn’t start.' } }, { status: 502, headers: mark }));
   });
   stop = house.start();
   write('event: all\r\ndata: ' + JSON.stringify({ ...all, devices }) + '\r\n\r\n');
@@ -58,7 +59,7 @@ it('asks for a fresh list when an order hears that the house is silent', async (
   let streams = 0;
   const house = createHouse(path => {
     if (path !== '/house/changes') {
-      return Promise.resolve(Response.json({ error: { code: 'house_silent', message: 'The house isn’t answering.' } }, { status: 503 }));
+      return Promise.resolve(Response.json({ error: { code: 'house_silent', message: 'The house isn’t answering.' } }, { status: 503, headers: mark }));
     }
     streams++;
     return Promise.resolve(new Response(new ReadableStream<Uint8Array>({
@@ -481,7 +482,7 @@ it('stops naming things at the first answer that isn’t the house’s, and find
   const asked: string[] = [];
   const house = createHouse(path => {
     asked.push(path);
-    if (away) return Promise.resolve(new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } }));
+    if (away) return Promise.resolve(Response.json({ error: { code: 'wrong_host', message: 'Not here.' } }, { status: 421 }));
     return Promise.resolve(new Response(new ReadableStream<Uint8Array>({
       start(controller) { controller.enqueue(new TextEncoder().encode('event: all\ndata: ' + JSON.stringify(all) + '\n\n')); },
     }), { headers: { 'Content-Type': 'text/event-stream' } }));

@@ -1,6 +1,6 @@
 import { accessStatus, canAsk, padRequests, retryDelay, type Order, type PadAction } from './access';
 import type { LoadPicture } from './frames';
-import { here, openStream, quietMs, waitFor, type Send, type Stream } from './stream';
+import { here, houseMark, openStream, quietMs, waitFor, type Send, type Stream } from './stream';
 import { doorActions, entrances } from './doors';
 
 // The agent is a separate, same-origin service. OpenCozy's /api still uses src/api/client.
@@ -264,23 +264,30 @@ export function createHouse(send: Send = here) {
     return view[group].find(item => item.name === name);
   }
 
-  // The house answers with a code of its own. Any other answer comes from
-  // somewhere else (the page moved to another network) or means that our list
-  // is old. Stop then, before another name goes out, and ask for a new list.
+  // An answer without the house's mark comes from somewhere else: the page
+  // moved to another network. Stop then, before another name goes out.
+  async function ask(path: string, init: RequestInit) {
+    const current = connection;
+    const response = await send(path, { ...init, cache: 'no-store', mode: 'same-origin', redirect: 'manual' });
+    if (response.headers.has(houseMark)) return response;
+    if (current) lost(current);
+    throw new Error('Not the house');
+  }
+
+  // These refusals mean that our list is old. Only a new one can end that.
   async function refusal(response: Response) {
     const current = connection;
     const error = await response.json().then((body: { error?: { code?: string; message?: string } } | null) => body?.error, () => undefined);
-    const ours = error?.code && !['not_found', 'no_such_device', 'house_silent'].includes(error.code);
-    if (!ours && current) lost(current);
+    if (current && ['not_found', 'no_such_device', 'house_silent'].includes(error?.code ?? '')) lost(current);
     return error?.message;
   }
 
   // Share one decoded frame between the thumbnail and the open camera.
   const loadStill: LoadPicture = async (camera, at, signal) => {
     const path = '/house/cameras/' + encodeURIComponent(camera.name) + '/still.jpg?t=' + String(at);
-    const response = await send(path, { signal, cache: 'no-store', mode: 'same-origin', redirect: 'manual' });
-    if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) {
-      if (!signal.aborted) await refusal(response);
+    const response = await ask(path, { signal });
+    if (!response.ok) {
+      await refusal(response);
       throw new Error('No picture');
     }
     const image = await createImageBitmap(await response.blob());
@@ -330,8 +337,8 @@ export function createHouse(send: Send = here) {
     const timeout = setTimeout(() => { job.abort(); }, 45_000);
     let answer: Order = { pending: false };
     try {
-      const response = await send('/house/devices/' + encodeURIComponent(name), {
-        method: 'PATCH', mode: 'same-origin', redirect: 'manual', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+      const response = await ask('/house/devices/' + encodeURIComponent(name), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ state }), signal: job.signal,
       });
       if (response.status !== 204) answer = { pending: false, problem: await refusal(response) || noAnswer };

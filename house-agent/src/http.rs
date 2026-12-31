@@ -181,6 +181,8 @@ async fn answer(
             "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
         ),
         ("cache-control", "no-store"),
+        // The app names a device or a camera only to whoever says this.
+        ("x-opencozy-house", "1"),
     ] {
         headers.insert(name, HeaderValue::from_static(value));
     }

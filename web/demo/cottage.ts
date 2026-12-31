@@ -1,4 +1,5 @@
 import type { Camera, Device, DoorPad, Send, Setting, Snapshot } from '../src/house/client';
+import { houseMark } from '../src/house/stream';
 
 type DoorState = 'Locked' | 'Unlocked' | 'Locking failed' | 'Not known';
 const fan = (name: string, room: string, on: boolean): Device =>
@@ -29,7 +30,7 @@ const cottage: Snapshot = {
 };
 
 function refuse(code: string, message: string) {
-  return Response.json({ error: { code, message } }, { status: 403 });
+  return Response.json({ error: { code, message } }, { status: 403, headers: { [houseMark]: '1' } });
 }
 
 function setLock(lock: Device, value: DoorState) {
@@ -108,7 +109,7 @@ function makeCottage() {
       device.state = { ...device.state, ...change };
     } else return refuse('not_allowed', 'That can’t be changed.');
     emit('device', device);
-    return new Response(null, { status: 204 });
+    return new Response(null, { status: 204, headers: { [houseMark]: '1' } });
   };
   const latest = new Map<Device, symbol>();
   function report(device: Device, reading: Device['state']) {

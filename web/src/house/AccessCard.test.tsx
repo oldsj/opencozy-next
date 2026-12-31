@@ -17,7 +17,7 @@ function mount(pad: DoorPad) {
   const body = new ReadableStream<Uint8Array>({ start(controller) { stream = controller; } });
   const send = vi.fn<Send>(path => Promise.resolve(path === '/house/changes'
     ? new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
-    : new Response(null, { status: 204 })));
+    : new Response(null, { status: 204, headers: { 'X-OpenCozy-House': '1' } })));
   const page = (padFor?: string) => <HomeSource value={{ pad, padFor, send }}>
     <LocalHome enabled><Cards /></LocalHome>
   </HomeSource>;

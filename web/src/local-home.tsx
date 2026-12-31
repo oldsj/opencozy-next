@@ -44,10 +44,11 @@ export function LocalHome({ enabled, children }: { enabled: boolean; children: R
     if (!enabled) return;
     let stop: (() => void) | undefined;
     const cancel = discover(send, async stream => {
+      const before = Date.now();
       const { connect } = await import('./house/connected');
       if (stream.controller.signal.aborted) return;
       // What waited in the stream meanwhile would look current. Ask anew.
-      if (Date.now() - stream.started > 5000) throw new Error('Home took too long to load');
+      if (Date.now() - before > 5000) throw new Error('Home took too long to load');
       const next = connect(send, stream, source.loadPicture);
       stop = next.stop;
       set(next);

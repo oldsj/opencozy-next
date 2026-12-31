@@ -83,6 +83,11 @@ async fn answer_at(host: &str, path: &str, headers: &str, body: &str, status: u1
             .contains("\r\ncross-origin-resource-policy: same-origin\r\n")
     );
     assert!(text.contains("frame-ancestors 'none'") && text.contains("nosniff"));
+    // Without it the app takes the answer for a stranger's.
+    assert!(
+        text.to_ascii_lowercase()
+            .contains("\r\nx-opencozy-house: 1\r\n")
+    );
     text.split_once("\r\n\r\n").unwrap().1.to_string()
 }
 

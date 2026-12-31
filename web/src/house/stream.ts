@@ -4,6 +4,8 @@
 export type Send = (path: string, init: RequestInit) => Promise<Response>;
 export const here: Send = (path, init) => globalThis.fetch(path, init);
 export const quietMs = 40_000;
+/** The house's program puts this on each of its answers (house-agent/src/http.rs). */
+export const houseMark = 'x-opencozy-house';
 export const retryMs = 2500;
 /** 2.5 seconds after the first miss, then twice as long each time, up to half a minute. */
 export const waitFor = (misses: number) => Math.min(30_000, retryMs * 2 ** misses);

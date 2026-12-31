@@ -136,10 +136,12 @@ network failure, a 429 or a 5xx retries, with longer and longer waits up
 to 30 seconds. Any other first response rules out Home until reload. Once
 a house has answered, the page keeps asking.
 
-**Give the agent an address of its own, never the app's host name.** The
-page trusts the address it came from. If one name led to the house at home
-and to the cloud elsewhere, a page that moves could ask the cloud for a
-camera by name before it notices.
+**Give the agent an address on another domain than the app's.** The page
+trusts the address it came from. If one name led to the house at home and
+to the cloud elsewhere, a page that moves could ask the cloud for a camera
+by name once before it notices. It notices by the header `X-OpenCozy-House`,
+which every answer of the agent has. A proxy in front of the agent has to
+keep that header, and an error of its own ends the page's connection.
 
 A broken stream clears readings and pictures. The saved day keeps only
 family cards. The click-through in `web/demo` supplies drawings, a practice
