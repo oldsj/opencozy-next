@@ -150,7 +150,9 @@ struct DeviceLockReport: Encodable, Equatable, Sendable {
     init(_ lock: ScreenTimeLock, permitted: Bool, clock: ClockReading = .now()) {
         state = !permitted ? .noPermission : lock.needsApps ? .needsApps : .locked
         if state == .locked, let left = LockDecision.remaining(state: lock.store.unlockState, bonus: lock.store.oneMoreMinute,
-                                                               parent: lock.store.openedByParent, clock: clock), lock.store.openUntil != nil {
+                                                               parent: lock.store.openedByParent, clock: clock),
+           // Or it opens any moment, perhaps when this app can't say so any more. The server wakes it at the end.
+           lock.store.openUntil != nil || lock.waitsForMonitor(clock: clock) {
             state = .open
             openSeconds = min(max(1, Int(left.rounded(.up))), Self.longest)
             // Whoever's time ends last is why it is open that long.

@@ -190,6 +190,7 @@ public struct SharedStore: Sendable {
     private static let lateLockKey = "lateLock.v1"
     private static let tokensVoidKey = "tokensVoid.v1"
     private static let shieldStoresKey = "shieldStores.v1"
+    private static let monitorCalledKey = "monitorCalled.v1"
 
     private let suiteName: String?
 
@@ -250,6 +251,12 @@ public struct SharedStore: Sendable {
     public var armedAtMonotonic: TimeInterval? {
         get { decode(TimeInterval.self, Self.armedKey) }
         nonmutating set { encode(newValue, Self.armedKey) }
+    }
+
+    /// iOS has called the monitor since the grant schedule was last armed (`ScreenTimeLock.waitsForMonitor`).
+    public var monitorCalled: Bool {
+        get { decode(Bool.self, Self.monitorCalledKey) ?? false }
+        nonmutating set { encode(newValue ? true : nil, Self.monitorCalledKey) }
     }
 
     /// Setup self-test: the app writes a nonce, the monitor extension echoes it.
