@@ -11,7 +11,7 @@ import { schedule } from '../chores';
 import { slotLabels } from '../meals';
 import { helpError, remember, useHelpUpdates, type Question, type Suggestion } from './state';
 
-function detail(item: Suggestion, kids: Child[] | undefined) {
+export function suggestionDetail(item: Omit<Suggestion, 'title'>, kids: Child[] | undefined) {
   const date = item.date && dayLabel(item.date);
   if (item.kind === 'meal') return [date, item.slot && slotLabels[item.slot]].filter(Boolean).join(' · ');
   const child = kids?.find((k) => k.id === item.childId);
@@ -22,11 +22,11 @@ function detail(item: Suggestion, kids: Child[] | undefined) {
   ].filter(Boolean).join(' · ');
 }
 
-function Added({ item }: { item: Suggestion }) {
+export function Added({ item, name, describedBy }: { item: Pick<Suggestion, 'kind' | 'date'>; name: string; describedBy?: string }) {
   const label = <><Check size={17} aria-hidden="true" />Added</>;
   return item.kind === 'meal' && item.date
-    ? <RouterButtonLink variant="quiet" to="/meals" search={{ week: item.date }} aria-label={`Added ${item.title}, see Meals`}>{label}</RouterButtonLink>
-    : <RouterButtonLink variant="quiet" to="/chores" aria-label={`Added ${item.title}, see Chores`}>{label}</RouterButtonLink>;
+    ? <RouterButtonLink variant="quiet" to="/meals" search={{ week: item.date }} aria-label={`Added ${name}, see Meals`} aria-describedby={describedBy}>{label}</RouterButtonLink>
+    : <RouterButtonLink variant="quiet" to="/chores" aria-label={`Added ${name}, see Chores`} aria-describedby={describedBy}>{label}</RouterButtonLink>;
 }
 
 export function Suggestions({ question, blocked, onBusy }: { question: Question; blocked: boolean; onBusy: (busy: boolean) => void }) {
@@ -95,11 +95,11 @@ export function Suggestions({ question, blocked, onBusy }: { question: Question;
       {children.isError && <p role="alert">{helpError(children.error)}</p>}
       <List>
         {items.map((item) => {
-          const meta = detail(item, kids);
+          const meta = suggestionDetail(item, kids);
           return (
             <ListRow
               key={item.id} title={item.title} meta={meta}
-              trailing={item.added ? <Added item={item} /> : (
+              trailing={item.added ? <Added item={item} name={item.title} /> : (
                 <Button disabled={blocked || !available(item)} aria-label={`Add ${item.title}, ${meta}`} onClick={() => { void addItems([item]); }}>
                   {pending === item.id ? 'Adding…' : 'Add'}
                 </Button>
