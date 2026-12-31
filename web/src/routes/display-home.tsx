@@ -6,7 +6,6 @@ import { Reading, Widget, type ReadingStatus } from '@app/design';
 import { client } from '../api/client';
 import type { components } from '../api/schema.gen';
 import { usePoll } from '../offline/on-device';
-import { keep } from '../offline/saved';
 import { clockSkew, useTicking } from './tv';
 
 export type HomeTile = components['schemas']['HomeTile'];
@@ -60,7 +59,7 @@ export function DisplayHome() {
       return { ...data, skew: clockSkew(data.serverTime, Date.now()) };
     },
     refetchInterval: usePoll(5 * 60_000),
-    ...keep,
+    gcTime: 0,
   }).data;
   const now = useTicking(Boolean(home?.tiles.length));
   if (!home?.tiles.length) return null;
