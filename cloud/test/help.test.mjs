@@ -3,6 +3,7 @@
 // answer says changes anything by itself.
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { after, afterEach, test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import * as ai from "../local/outside/ai.mjs";
@@ -61,6 +62,8 @@ test("nothing is sent before everybody's yes, nor after one no, a new parent or 
   const { adult, ash, key, ask, help, say, change, sent } = home;
   const no = async (why, who) => assert.deepEqual([code(await ask(who)), sent().length], [why, 0]);
   await no("not_set_up");
+  const words = readFileSync(new URL("../../web/src/routes/help/terms.ts", import.meta.url), "utf8");
+  assert.equal(Number(/^export const TERMS = (\d+);$/m.exec(words)?.[1]), (await help()).terms, "raise both when the words change");
   assert.equal(code(await say(adult)), "not_set_up");
   assert.equal((await change({ key })).status, 200);
   await no("not_on");
@@ -126,14 +129,22 @@ test("a server without the switch sends nothing, and one that pays does so only 
 
     const home = await family({ on: false, at: pays });
     assert.equal((await home.help()).included, true);
-    const included = { pays: "included", key: undefined };
+    const included = { pays: "included", key: undefined, questionsAMonth: 200 };
     for (const other of [{ service: "openai", model: "gpt-made-up", zeroRetention: true }, compatible]) assert.equal(code(await home.change({ ...included, ...other })), "not_included");
+    assert.deepEqual([code(await home.change({ ...included, questionsAMonth: 201 })), (await home.help()).setup], ["invalid_request", undefined]);
     const { body } = await home.change(included);
     assert.deepEqual([body.setup.model, body.setup.keyEnding, body.on], ["claude-haiku-4-5", undefined, false]);
     await agree(home);
     assert.equal((await home.ask()).body.state, "answered");
     assert.equal(ai.asked.at(-1).key, "made-up-of-the-server");
     assert.equal((await home.help()).centsThisMonth, 1);
+    // Somebody else pays: everybody is asked again, both ways.
+    for (const pays of [{ key: home.key }, included]) {
+      assert.equal((await home.change(pays)).status, 200);
+      assert.deepEqual([(await home.help()).yours, await home.asked(), code(await home.ask())], ["old", [], "not_on"]);
+      await agree(home);
+      assert.equal((await home.ask()).body.state, "answered");
+    }
   } finally {
     await Promise.all([off.close(), pays.close()]);
   }
@@ -159,6 +170,20 @@ test("a no, a removed key or a deleted question also ends the one that is being 
   }
 });
 
+test("today's list is the one on every screen, without what was done yesterday", async () => {
+  const home = await family();
+  const { adult } = home;
+  const chore = (title) => adult.made("/chores", { childId: home.children[0], title, points: 1, date: day() });
+  const { id } = await chore("Done yesterday");
+  await chore("Missed yesterday");
+  assert.equal((await adult.post(`/today/chores/${id}/complete`)).status, 200);
+  await home.pass(24 * 60 * 60);
+  says(wants("day"), { answer: "Here you are.", suggestions: [] });
+  await home.ask();
+  const { list } = message(home.sent().at(-1)).family.day;
+  assert.deepEqual(list, [{ child: "c1", kind: "chore", title: "Missed yesterday", state: "missed" }]);
+});
+
 test("only the parts that it asked for are sent, and of those only what is on the page", async () => {
   const home = await family();
   const { adult, sent } = home;
@@ -167,8 +192,10 @@ test("only the parts that it asked for are sent, and of those only what is on th
   const more = ["LOCATION:12 Secret Street", "DESCRIPTION:A secret note", "ORGANIZER:mailto:guest@example.test", "ATTENDEE;CN=Secret Guest:mailto:guest@example.test"];
   files.set(url, calendar(at("one", day(1), "160000", "Swimming", ...more), whole("two", day(2), "Picture day"), at("three", day(3), "100000", "Secret visit", "CLASS:PRIVATE"), at("later", day(40), "100000", "Far away")));
   await adult.made("/calendars", { name: "olive.secret@example.test", url, color: "butter", showOnDisplay: true });
+  files.set(`${url}?adults`, calendar(at("four", day(1), "170000", "Secret surprise")));
+  await adult.made("/calendars", { name: "Not on the wall", url: `${url}?adults`, color: "sky", showOnDisplay: false });
   const events = async () => (await adult.get(`/calendar?from=${day()}&to=${day(5)}`)).body.events;
-  const [swimming] = await until(async () => ((await events()).length === 3 ? events() : undefined));
+  const [swimming] = await until(async () => ((await events()).length === 4 ? events() : undefined));
   await adult.send("PUT", `/calendar/events/${swimming.id}/children`, { children: [robin], scope: "series" });
   await adult.made("/chores", { childId: robin, title: "Feed the cat", points: 5 });
   await adult.made("/routines", { childId: wren, title: "Bedtime", points: 2, steps: ["A secret step"] });
@@ -275,17 +302,18 @@ test("a suggestion is checked, changes nothing before the tap, and is added once
   await adult.send("PUT", `/meals/${day(1)}/dinner`, { title: "Soup", expectedVersion: 0 });
   const meal = (date, more) => ({ kind: "meal", title: "Curry", date, slot: "dinner", child: null, points: null, weekdays: null, ...more });
   const chore = (more) => ({ kind: "chore", title: "Sweep the porch", date: null, slot: null, child: "c1", points: 3, weekdays: ["monday", "friday"], ...more });
-  const good = [meal(day(2)), chore(), chore({ date: day(60), weekdays: null, points: 20 })];
+  // Nothing invisible, but what joins letters or emoji.
+  const good = [meal(day(2), { title: "\u202ECur\u200Bry 👩‍🍳❤️ می‌خواهم\uFEFF" }), chore(), chore({ date: day(60), weekdays: null, points: 20 })];
   const bad = [
-    ...[meal(day(1)), meal(day(2)), meal(day(-1)), meal(day(61)), meal("soon"), meal(null), meal(day(3), { slot: "snack" }), meal(day(3), { title: " " }), meal(day(3), { title: "x".repeat(161) })],
-    ...[chore({ child: "c3" }), chore({ child: robin }), chore({ child: null }), chore({ points: 21 }), chore({ points: -1 }), chore({ date: day(1) }), chore({ weekdays: null }), chore({ weekdays: ["someday"] }), chore({ title: "x".repeat(81) })],
+    ...[meal(day(1)), meal(day(2)), meal(day(-1)), meal(day(61)), meal("soon"), meal(null), meal(day(3), { slot: "snack" }), meal(day(3), { title: " " }), meal(day(3), { title: "\u200B \u200D\u2800" }), meal(day(3), { title: "x".repeat(161) })],
+    ...[chore({ child: "c3" }), chore({ child: robin }), chore({ child: null }), chore({ points: 21 }), chore({ points: -1 }), chore({ points: null }), chore({ points: 2.5 }), chore({ points: "3" }), chore({ date: day(1) }), chore({ weekdays: null }), chore({ weekdays: ["someday"] }), chore({ title: "x".repeat(81) })],
     { kind: "removeChild", title: "Robin", child: "c1" },
   ];
   says(wants("day", "meals"), { answer: "I can suggest these.", suggestions: [...good, ...bad] });
   const { body: question } = await home.ask();
   const { suggestions } = question;
   assert.deepEqual(suggestions.map(({ id: _, ...one }) => one), [
-    { kind: "meal", title: "Curry", date: day(2), slot: "dinner", added: false },
+    { kind: "meal", title: "Curry 👩‍🍳❤️ می‌خواهم", date: day(2), slot: "dinner", added: false },
     { kind: "chore", title: "Sweep the porch", childId: robin, points: 3, days: [1, 5], added: false },
     { kind: "chore", title: "Sweep the porch", childId: robin, points: 20, date: day(60), added: false },
   ]);
@@ -329,6 +357,13 @@ test("the limits hold for five at once, and a question is sent once", async () =
   await home.change({ key: undefined, questionsAMonth: 2000 });
   await home.rows("UPDATE help_day SET questions = 30 RETURNING 'true' AS json");
   assert.deepEqual([code(await home.ask()), sent().length], ["enough_today", 4]);
+});
+
+test("a number of tokens that can't be true leaves the month's sums whole", async () => {
+  const home = await family();
+  ai.now.answer = ({ body }) => body && Response.json({ ...ai.said(body.model, [{ type: "text", text: '{"answer":"Hello","parts":[]}' }]), usage: { input_tokens: 9e18, output_tokens: 9e18 } });
+  for (const _ of [1, 2]) assert.equal((await home.ask()).body.state, "answered");
+  assert.equal((await home.help()).centsThisMonth, 2 * 240, "for 100,000 in and out each");
 });
 
 test("a question that waits holds up nobody, and its answer is there after the connection is lost", async () => {

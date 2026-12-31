@@ -2,7 +2,7 @@
 //! the service, and `help_family.rs` has all that it sees.
 //!
 //! Nothing is sent unless this server has it switched on, a parent has set it up, and every parent has said yes to
-//! `TERMS` and to this service. That is looked at again before each request and before the answer is stored.
+//! `TERMS`, to this service and to who pays. That is looked at again before each request and before the answer is stored.
 //!
 //! A question takes up to three requests, and waits for them here, not as a job: it is stored and counted first, so
 //! it never costs twice, and nothing in this family waits for it. What was said is sealed, only the parent
@@ -38,12 +38,15 @@ use uuid::Uuid;
 use worker::{Delay, Url};
 
 /// What parents say yes to: the words on the page. Whoever sends more than they say, or keeps it longer, changes
-/// the words and this number, and every parent is asked again.
+/// the words, this number and the one beside the words (web/src/routes/help/terms.ts), and every parent is asked again.
 const TERMS: i64 = 1;
 /// How long a question and its answer stay.
 pub const KEEP_S: i64 = 24 * 60 * 60;
 /// For each parent.
 const A_DAY: i64 = 30;
+/// The most questions a month that a family can choose when this server pays. With a key of its own the contract's
+/// limit counts.
+const INCLUDED_A_MONTH: i64 = 200;
 /// A question that is still being asked after this was cut off, by a new version of this server for example. Three
 /// requests and the time between them are shorter.
 const CUT_OFF_S: i64 = 240;
@@ -82,7 +85,8 @@ pub const STEPS: &[&str] = &["
         version INTEGER NOT NULL
     ) STRICT;
 
-    -- Each parent's last answer. A yes counts for these terms, this service and this address.
+    -- Each parent's last answer. A yes counts for these terms, this service and this address. When any of that or who
+    -- pays changes, `address` is emptied, and then it counts for nothing.
     CREATE TABLE help_answer (
         adult TEXT PRIMARY KEY REFERENCES adult (id),
         yes INTEGER NOT NULL CHECK (yes IN (0, 1)),
@@ -226,8 +230,10 @@ impl Setup {
         self.pays == HelpPays::Own || Included::from(change.env).is_some()
     }
 
-    fn is_at(&self, service: &Service) -> bool {
-        self.service == service.kind && self.address == service.address.as_str()
+    /// Whoever said yes to it has said yes to this too.
+    fn is_same(&self, service: &Service, pays: HelpPays) -> bool {
+        let place = (self.service, self.address.as_str());
+        place == (service.kind, service.address.as_str()) && self.pays == pays
     }
 
     /// For `compatible` alone: the others have one place each.
@@ -469,6 +475,10 @@ fn plan(change: &Change, wanted: &HelpSetup) -> Result<Plan, Fault> {
         let words = "This server doesn't pay for this service.";
         return refuse(422, "not_included", words);
     }
+    if !own && wanted.questions_a_month > INCLUDED_A_MONTH {
+        let words = format!("questionsAMonth: at most {INCLUDED_A_MONTH} when this server pays");
+        return refuse(400, "invalid_request", words);
+    }
     if wanted.service == HelpService::Openai && wanted.zero_retention != Some(true) {
         let words = "OpenAI has to approve zero data retention for this account first.";
         return refuse(422, "zero_retention_needed", words);
@@ -484,7 +494,7 @@ fn plan(change: &Change, wanted: &HelpSetup) -> Result<Plan, Fault> {
     };
     let same = before
         .as_ref()
-        .filter(|before| before.is_at(&service) && before.pays == wanted.pays);
+        .filter(|before| before.is_same(&service, wanted.pays));
     let key = match (included.filter(|_| !own), &wanted.key, same) {
         (Some(included), ..) => {
             service.model = included.model;
@@ -578,7 +588,7 @@ fn keep(change: &Change, plan: &Plan, body: &HelpSetup, takes: Takes) -> Result<
         }),
     )?;
     let before = plan.before.as_ref();
-    if before.is_some_and(|before| !before.is_at(service)) {
+    if before.is_some_and(|before| !before.is_same(service, body.pays)) {
         // Also after a change back: everybody is asked again.
         change.run("UPDATE help_answer SET address = ''", json!({}))?;
         change.run("DELETE FROM help_question", json!({}))?;
@@ -812,7 +822,8 @@ async fn ask(household: &Household, asked: &Asked, id: Uuid) -> Result<Answer, F
     household.change(&now, |change| told(change, &caller, id))
 }
 
-/// One request to learn which parts the service needs to see, one with those parts, and one more when it was busy.
+/// One request to learn which parts the service needs to see, one with those parts, and one more when it was busy or
+/// didn't get the shape of its answer right.
 async fn talk(household: &Household, asked: &Asked, id: Uuid) -> Result<(), Fault> {
     let version = household.change(&household.now()?, |change| Ok(ready(change)?.version))?;
     let mut wants: Option<Wants> = None;
@@ -962,10 +973,11 @@ fn finish(
     children: &[Uuid],
 ) -> Result<(), Fault> {
     let answer = said.get("answer").and_then(Value::as_str);
-    let answer = answer.map(|answer| family::plain(answer.trim()));
-    let Some(answer) = answer.filter(|answer| !answer.is_empty()) else {
+    let answer = family::plain(answer.unwrap_or_default());
+    let answer = answer.trim();
+    if answer.is_empty() {
         return fail(change, id, Problem::Unfinished);
-    };
+    }
     let question = question(change, must(caller.adult)?, id)?;
     let words = Words {
         answer: Some(answer.chars().take(LONGEST).collect()),

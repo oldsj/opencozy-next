@@ -1,12 +1,12 @@
 //! What the AI service sees of the family, which is all in this file, and what it may suggest back.
 //!
 //! It sees only the parts that it asked for, and of a child only the first name and a code that means nothing
-//! elsewhere (`c1`). It never sees a place, a note or a guest of an event, which calendar one is from, time on a
-//! screen, a TV, an address, the family's name or an ID of ours. A new field in here is one more thing that leaves
-//! this server, so it has to be on the page where parents say yes, too.
+//! elsewhere (`c1`). It never sees a calendar that the family keeps off the wall, a place, a note or a guest of an
+//! event, which calendar one is from, time on a screen, a TV, an address, the family's name or an ID of ours. A new
+//! field in here is one more thing that leaves this server, so it has to be on the page where parents say yes, too.
 use super::{
     calendar,
-    chores::{self, Kind},
+    chores::{self, Kind, Task},
     credentials::Caller,
     meals, people, points, rewards, today,
     work::{Change, Look},
@@ -18,8 +18,8 @@ use api::{
 };
 use jiff::civil::Date;
 use rules::{
-    chores::State,
-    day::{Days, add_days},
+    chores::{Occurrence, State},
+    day::add_days,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -206,7 +206,7 @@ pub fn family(look: &Look, caller: &Caller, wants: &Wants, room: usize) -> Resul
             }
             HelpPart::Calendar => {
                 let (from, to) = wants.calendar;
-                let events = calendar::between(look, caller, (from, add_days(to, 1)))?;
+                let events = calendar::between_on_wall(look, caller, (from, add_days(to, 1)))?;
                 let mut all = Vec::new();
                 for event in events {
                     let of = event.children.iter().filter_map(|child| code(*child));
@@ -240,41 +240,24 @@ fn minute(time: &str) -> String {
     time.get(..16).unwrap_or_default().replace('T', " ")
 }
 
-/// Each chore and routine of a day, and whose it is, as `today::read` has them for today.
+/// Each chore and routine on the list of a day, and whose it is.
 fn day(look: &Look, date: Date) -> Result<Vec<(Uuid, Value)>, Fault> {
     let today = look.now.today();
-    let mut all = Vec::new();
-    for task in chores::tasks(look, None)? {
-        let rule = task.rule();
-        // For today also the date of a chore that was missed.
-        let day = match date == today {
-            true => rule.days.day_for(today, today),
-            false => date,
-        };
-        let on_day = today::on(look, &task, day)?;
-        let mut begun = day >= look.now.first_day;
-        if let Days::Weekly(_) = rule.days {
-            begun &= day >= rule.since;
-        }
-        if on_day.state == State::Open && !(begun && rule.days.has(day)) {
-            continue;
-        }
+    let told = |(task, on_day): (Task, Occurrence)| {
         let kind = match task.kind {
             Kind::Chore => "chore",
             Kind::Routine => "routine",
         };
         let state = match on_day.state {
-            State::Open if day < today => "missed",
+            State::Open if on_day.day < today => "missed",
             State::Open => "open",
             State::Waiting(_) => "waits for a parent",
             State::Done(_) => "done",
         };
-        all.push((
-            on_day.child,
-            json!({"kind": kind, "title": task.title, "state": state}),
-        ));
-    }
-    Ok(all)
+        let one = json!({"kind": kind, "title": task.title, "state": state});
+        (on_day.child, one)
+    };
+    Ok(today::list(look, date)?.into_iter().map(told).collect())
 }
 
 fn planned(look: &Look, date: Date) -> Result<Value, Fault> {
@@ -336,7 +319,7 @@ fn object(fields: Value) -> Value {
     json!({"type": "object", "additionalProperties": false, "required": names, "properties": fields})
 }
 
-/// Something that a parent can add with a tap. It is within the contract's limits, and nothing else is ever added.
+/// Something that a parent can add with a tap, alone or with the rest of the list. It is within the contract's limits, and nothing else is ever added.
 #[derive(Serialize, Deserialize)]
 pub struct Suggestion {
     pub id: Uuid,
@@ -466,7 +449,10 @@ fn chore(
             days.push(number);
         }
     }
-    let points = said.get("points").and_then(Value::as_i64).unwrap_or(0);
+    // Guessing them could cost the family more than it wants to give.
+    let Some(points) = said.get("points").and_then(Value::as_i64) else {
+        return Ok(None);
+    };
     let mut new = json!({"childId": child, "title": title, "points": points});
     match date {
         Some(date) if days.is_empty() => set(&mut new, "date", json!(date)),
@@ -491,13 +477,60 @@ fn title(said: &Value) -> Option<String> {
     Some(words.join(" ")).filter(|title| !title.is_empty())
 }
 
-/// Its words without anything that isn't one.
+/// Its words without anything that isn't one. Nothing invisible stays either, so no text looks empty, or reads
+/// backward. What joins letters or emoji stays, but only right behind something that can be seen.
 pub fn plain(text: &str) -> String {
-    let plain = text.replace("\r\n", "\n");
+    let mut plain = String::new();
+    for c in text.replace("\r\n", "\n").chars() {
+        let last = plain.chars().next_back();
+        let stays = match c {
+            '\n' | '\t' => true,
+            // Joiners, for Persian and the scripts of India for example, and for a family in one emoji.
+            '\u{180E}' | '\u{200C}' | '\u{200D}' => {
+                last.is_some_and(|last| !last.is_whitespace() && (!invisible(last) || style(last)))
+            }
+            _ if style(c) => last.is_some_and(|last| !last.is_whitespace() && !invisible(last)),
+            // The letters behind a flag: England, Scotland and Wales.
+            '\u{E0020}'..='\u{E007F}' => {
+                last.is_some_and(|last| matches!(last, '\u{1F3F4}' | '\u{E0020}'..='\u{E007E}'))
+            }
+            _ => !c.is_control() && !invisible(c),
+        };
+        if stays {
+            plain.push(c);
+        }
+    }
     plain
-        .chars()
-        .filter(|c| !c.is_control() || ['\n', '\t'].contains(c))
-        .collect()
+}
+
+/// Chooses between two looks of the character before it, such as an emoji in color.
+const fn style(c: char) -> bool {
+    matches!(c, '\u{180B}'..='\u{180D}' | '\u{180F}' | '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
+}
+
+/// Unicode's `Default_Ignorable_Code_Point`, the marks around notes between lines, and the empty Braille pattern.
+const fn invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{AD}'
+            | '\u{34F}'
+            | '\u{61C}'
+            | '\u{115F}'..='\u{1160}'
+            | '\u{17B4}'..='\u{17B5}'
+            | '\u{180B}'..='\u{180F}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{2800}'
+            | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF0}'..='\u{FFFB}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0000}'..='\u{E0FFF}'
+    )
 }
 
 fn taken(look: &Look, date: Date, slot: MealSlot) -> Result<bool, Fault> {

@@ -25,6 +25,9 @@ const LARGEST_ANSWER: usize = 1 << 20;
 const LARGEST_LIST: usize = 8 << 20;
 /// What the service may write for one request. Its thinking counts too.
 const MOST_TOKENS: u32 = 8_000;
+/// The most tokens in or out that one request counts for. None of ours comes near it, and whatever a service says,
+/// a month's sum stays a sum.
+const MOST_COUNTED: f64 = 100_000.0;
 /// How long until a busy service is asked once more, unless it says so itself. One that wants longer isn't.
 const AGAIN_S: u64 = 2;
 const AGAIN_AT_MOST_S: u64 = 10;
@@ -329,13 +332,7 @@ fn anthropic(said: &[u8]) -> Heard {
         content: Vec<Value>,
         stop_reason: Option<String>,
         #[serde(default)]
-        usage: Usage,
-    }
-    #[derive(Default, Deserialize)]
-    #[serde(default)]
-    struct Usage {
-        input_tokens: i64,
-        output_tokens: i64,
+        usage: Value,
     }
     let Ok(all) = serde_json::from_slice::<Said>(said) else {
         return unreadable();
@@ -347,14 +344,17 @@ fn anthropic(said: &[u8]) -> Heard {
         Some(text.to_owned())
     };
     let text = all.content.iter().filter_map(text).next_back();
+    // Its JSON never fitted the schema, which can go well the next time.
+    // https://platform.claude.com/docs/en/build-with-claude/structured-outputs/troubleshooting
+    let misshapen = all.stop_reason.as_deref() == Some("schema_enforcement_failed");
     Heard {
         said: match (all.stop_reason.as_deref(), text) {
             (Some("end_turn"), Some(text)) => Ok(text),
             (Some("refusal"), _) => Err(Problem::WontAnswer),
             _ => Err(Problem::Unfinished),
         },
-        again: None,
-        used: (all.usage.input_tokens, all.usage.output_tokens),
+        again: misshapen.then_some(Duration::ZERO),
+        used: tokens(&all.usage, ["input_tokens", "output_tokens"]),
     }
 }
 
@@ -363,7 +363,8 @@ fn openai(said: &[u8]) -> Heard {
     #[derive(Deserialize)]
     struct Said {
         choices: Vec<Choice>,
-        usage: Option<Usage>,
+        #[serde(default)]
+        usage: Value,
     }
     #[derive(Deserialize)]
     struct Choice {
@@ -375,16 +376,9 @@ fn openai(said: &[u8]) -> Heard {
         content: Option<String>,
         refusal: Option<String>,
     }
-    #[derive(Default, Deserialize)]
-    #[serde(default)]
-    struct Usage {
-        prompt_tokens: i64,
-        completion_tokens: i64,
-    }
     let Ok(all) = serde_json::from_slice::<Said>(said) else {
         return unreadable();
     };
-    let usage = all.usage.unwrap_or_default();
     let said = match all.choices.into_iter().next() {
         Some(one) if one.message.refusal.is_some() => Err(Problem::WontAnswer),
         Some(one) => match one.finish_reason.as_deref() {
@@ -397,8 +391,17 @@ fn openai(said: &[u8]) -> Heard {
     Heard {
         said,
         again: None,
-        used: (usage.prompt_tokens, usage.completion_tokens),
+        used: tokens(&all.usage, ["prompt_tokens", "completion_tokens"]),
     }
+}
+
+/// How many went in and out, as far as that can be read: a good answer isn't lost because of its bill.
+fn tokens(usage: &Value, [input, output]: [&str; 2]) -> (i64, i64) {
+    let count = |name| {
+        let said = usage.get(name).and_then(Value::as_f64).unwrap_or(0.0);
+        said.clamp(0.0, MOST_COUNTED) as i64
+    };
+    (count(input), count(output))
 }
 
 const fn unreadable() -> Heard {
@@ -409,7 +412,9 @@ const fn unreadable() -> Heard {
     }
 }
 
-/// Why it didn't work, by the status and by the service's fixed words for it. Its sentences don't count.
+/// Why it didn't work, by the status and by the service's fixed words for it. Its sentences don't count, but for how
+/// one of Anthropic's begins: a limit that an account's owner has set has no fixed word there
+/// (https://platform.claude.com/docs/en/api/rate-limits#setting-your-own-spend-limit).
 /// https://platform.claude.com/docs/en/api/errors and https://developers.openai.com/api/docs/guides/error-codes
 fn problem(status: u16, said: &[u8]) -> Problem {
     const NO_CREDIT: &[&str] = &[
@@ -423,6 +428,10 @@ fn problem(status: u16, said: &[u8]) -> Problem {
         "organization_usage_limit_exceeded",
         "project_spend_limit_exceeded",
     ];
+    const OWN_LIMIT: &[&str] = &[
+        "You have reached your specified API usage limits",
+        "You have reached your specified workspace API usage limits",
+    ];
     const WONT_ANSWER: &[&str] = &["invalid_prompt", "misalignment_policy_violation"];
     let said: Value = serde_json::from_slice(said).unwrap_or_default();
     let is = |words: &[&str]| {
@@ -432,8 +441,11 @@ fn problem(status: u16, said: &[u8]) -> Problem {
             .filter_map(|place| said.pointer(place)?.as_str());
         found.any(|word| words.contains(&word))
     };
+    let sentence = said.pointer("/error/message").and_then(Value::as_str);
+    let begins = |sentence: &str| OWN_LIMIT.iter().any(|start| sentence.starts_with(start));
     match status {
         _ if is(NO_CREDIT) => Problem::NoCredit,
+        400 if sentence.is_some_and(begins) => Problem::NoCredit,
         _ if is(WONT_ANSWER) => Problem::WontAnswer,
         401 | 403 => Problem::BadKey,
         402 => Problem::NoCredit,
