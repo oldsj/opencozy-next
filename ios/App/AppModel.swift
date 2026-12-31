@@ -541,7 +541,7 @@ final class AppModel {
 
         var errorDescription: String? {
             switch self {
-            case .invalidPairingCode: "That isn't an \(AppName.text) pairing code. In \(AppName.text), open Manage → Devices → Pair a device."
+            case .invalidPairingCode: "That isn't a pairing code from \(AppName.text). In \(AppName.text), open Manage → Devices → Pair a device."
             case .noChild: "Ask an adult to check this device. It needs to be connected to \(AppName.text) again."
             }
         }
