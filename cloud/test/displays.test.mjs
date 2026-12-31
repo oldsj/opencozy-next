@@ -168,10 +168,16 @@ test("what is one parent's own is on their own display only, and nobody else lea
   const second = await paired(olive, { mine: true });
   assert.equal((await ash.send("DELETE", `/displays/${second.id}`)).status, 204);
   assert.equal((await second.get("/today")).status, 401);
-  assert.equal((await ash.send("DELETE", `/adults/${home.adults[0]}`)).status, 204);
+  // With another address too: whoever comes in with it may be somebody else.
+  await ash.made("/views", { name: "Ash's plan", cards: [card("hours")], mine: true });
+  assert.equal((await olive.send("PUT", `/adults/${home.adults[1]}`, { name: "Ash", email: "ash.desk@example.test" })).status, 200);
+  assert.equal((await ashs.get("/display/session")).status, 401);
+  const back = await home.as("adult", { adult: home.adults[1] });
+  assert.deepEqual((await back.get("/views")).body.views.map(({ id }) => id), [shared.id]);
+  assert.equal((await back.send("DELETE", `/adults/${home.adults[0]}`)).status, 204);
   assert.equal((await desk.get("/display/session")).status, 401);
   assert.deepEqual(await home.rows("SELECT json_quote(id) AS json FROM view"), [shared.id]);
-  assert.deepEqual((await ash.get("/displays")).body.map(({ id }) => id).sort(), [ashs.id, kitchen.id].sort());
+  assert.deepEqual((await back.get("/displays")).body.map(({ id }) => id), [kitchen.id]);
 });
 
 test("a wall from before has the one view that it had", async () => {

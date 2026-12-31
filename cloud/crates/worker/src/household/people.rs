@@ -268,6 +268,9 @@ pub fn change_children(
                 json!({"id": child_id, "name": body.name.trim(), "archived": body.archived, "now": change.now.at.0}),
             )?;
             change.tell(Topic::Children, None);
+            if body.archived != before.archived {
+                change.tell(Topic::Views, None); // their cards leave the walls, or come back
+            }
             ok(&child(change, child_id)?)
         }
     }

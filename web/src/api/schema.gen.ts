@@ -109,7 +109,7 @@ export interface paths {
         };
         /**
          * Everything the household has, in one file to keep
-         * @description JSON that a person can read: the parents, the devices and sessions, rewards, views and tiles, and for each child the chores, what was done, every point, what was asked for and the banked time. It is made for reading and not for programs, so names in it can change. It holds no key, token or hash. Needs a sign-in in the last 10 minutes.
+         * @description JSON that a person can read: the parents, the devices and sessions, rewards, views and tiles, and for each child the chores, what was done, every point, what was asked for and the banked time. It is made for reading and not for programs, so names in it can change. It holds no key, token or hash, and no view that another parent has only for themselves. Needs a sign-in in the last 10 minutes.
          */
         get: operations["exportHousehold"];
         put?: never;
@@ -175,16 +175,16 @@ export interface paths {
         get?: never;
         /**
          * Change a parent's name or address
-         * @description A new address ends all their sessions, phones and assistants at once. From then on only the new
-         *     address gets in. 409 `address_unavailable` as for addAdult. Nobody changes their own address, so one
+         * @description A new address ends all their sessions, phones, assistants and own displays at once, and deletes the views
+         *     that are only theirs. From then on only the new address gets in. 409 `address_unavailable` as for addAdult. Nobody changes their own address, so one
          *     parent who can sign in always stays: 409 `own_account`.
          */
         put: operations["updateAdult"];
         post?: never;
         /**
          * Remove a parent
-         * @description Ends all their sessions, phones and assistants at once, and what they have offered to a new device.
-         *     What they did stays in the history. Nobody removes themselves, so the last one always stays: 409
+         * @description Ends all their sessions, phones, assistants and own displays at once, and what they have offered to a new
+         *     device. The views that are only theirs are deleted. What they did stays in the history. Nobody removes themselves, so the last one always stays: 409
          *     `own_account`.
          */
         delete: operations["removeAdult"];
@@ -361,7 +361,7 @@ export interface paths {
         /**
          * Pair the wall display showing this code
          * @description Needs a sign-in within the last 10 minutes. Every display gets `today`, whatever else it is given. One that is
-         *     `mine` ends when its owner is no longer a parent here.
+         *     `mine` ends when its owner is no longer a parent here or gets another address.
          */
         post: operations["createDisplay"];
         delete?: never;
@@ -429,8 +429,8 @@ export interface paths {
          *     422 `repeated_card`. The same `kind` can be there again for another child or another card of the house, but
          *     `today` for all children and for one child don't go together. 422 `wrong_card` for a field that the kind
          *     doesn't have or lacks, and for `tasks`, `hours` or `training` in a view that isn't `mine`; 422
-         *     `no_such_child`. A parent has at most 20 views, the household's and their own: 422 `too_many_views`. A new view
-         *     is on no display yet (chooseDisplayViews).
+         *     `no_such_child`. There are at most 20 views for the household, and 20 of each parent's own: 422
+         *     `too_many_views`. A new view is on no display yet (chooseDisplayViews).
          */
         post: operations["createView"];
         delete?: never;
