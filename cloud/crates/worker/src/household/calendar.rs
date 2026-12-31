@@ -11,6 +11,7 @@ use super::{
     work::{Change, Look},
 };
 use crate::{
+    APP_NAME,
     answer::{Answer, created, nothing, ok},
     fault::{Fault, must, not_found, refuse, stale},
     feed,
@@ -571,7 +572,7 @@ fn replace(change: &Change, body: &HouseEvents) -> Result<Answer, Fault> {
     let sent = |one: &&Calendar| one.house_key.as_ref() == Some(&body.calendar);
     let Some(calendar) = all.iter().find(sent) else {
         // The same for one that isn't the house's: it learns nothing about the others.
-        let words = "No calendar with that key. A parent adds it in OpenCozy first.";
+        let words = format!("No calendar with that key. A parent adds it in {APP_NAME} first.");
         return refuse(404, "unknown_calendar", words);
     };
     let today = change.now.today();

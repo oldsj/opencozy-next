@@ -1,6 +1,7 @@
 import type { ProfileColor } from '../../src';
 
 import { pairingRows } from './fixtures';
+import { APP_NAME } from './fixtures-app';
 
 /**
  * Slice 7, typed to cozy-rewrite's draft (fictional data). An ADULT makes a pairing offer for a
@@ -53,7 +54,7 @@ export const devices: DevicesResponse = {
     { id: 'd3', name: 'Old iPhone', platform: 'ios', child: null, pairedAt: 'Jun 18' },
   ],
   lockMessage: null,
-  defaultLockMessage: 'Earn time on the chore board, then spend your points in OpenCozy.',
+  defaultLockMessage: `Earn time on the chore board, then spend your points in ${APP_NAME}.`,
 };
 
 export const offer: PairingOffer = {

@@ -234,7 +234,7 @@ public struct ScreenTimeLock {
             case .sharedStorageUnavailable:
                 "The App Group isn't available, so the lock can't be shared with the monitor extension. Check the App Groups capability on the app and the monitor."
             case .empty:
-                "Choose at least one app or category. Websites aren't locked. To stop locking, remove OpenCozy's Screen Time access instead."
+                "Choose at least one app or category. Websites aren't locked. To stop locking, remove \(AppName.text)'s Screen Time access instead."
             case .tooManyAllowed:
                 "At most 50 apps can always be allowed. Nothing was changed."
             }

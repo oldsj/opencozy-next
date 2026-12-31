@@ -87,7 +87,7 @@ final class ParentModel {
     private(set) var isUnreachable = false
     var errorMessage: String?
 
-    static let addressHint = "Enter the OpenCozy address, for example https://opencozy.example.org."
+    static let addressHint = "Enter the \(AppName.text) address, for example https://opencozy.example.org."
 
     /// What the phone knows of both servers (`ParentStore.on`).
     let stores: ParentStore
@@ -561,7 +561,7 @@ final class ParentModel {
             await notifier.remove(push.approvalId)
             await notifier.post(Self.alreadyHandledTitle, errorMessage ?? "Someone already dealt with this one.")
         case .failed:
-            await notifier.post(Self.notSentTitle, errorMessage ?? "Try again in OpenCozy.")
+            await notifier.post(Self.notSentTitle, errorMessage ?? "Try again in \(AppName.text).")
         }
         return outcome
     }
@@ -584,7 +584,7 @@ final class ParentModel {
             await notifier.remove(push.approvalId)
             await notifier.post(Self.alreadyHandledTitle, errorMessage ?? "Someone already answered.")
         case .failed:
-            await notifier.post(Self.timeNotSentTitle, errorMessage ?? "Try again in OpenCozy.")
+            await notifier.post(Self.timeNotSentTitle, errorMessage ?? "Try again in \(AppName.text).")
         }
         return outcome
     }
@@ -592,12 +592,12 @@ final class ParentModel {
     /// A notification from before the phone changed sides. Deciding there would change nothing here.
     private func refuseOtherSide(_ push: ApprovalPush, title: String) async -> Outcome {
         await notifier.remove(push.approvalId)
-        await notifier.post(title, "This came from the \(push.side.rawValue) OpenCozy, which this phone doesn't use now. Open OpenCozy to see what's waiting.")
+        await notifier.post(title, "This came from the \(push.side.rawValue) \(AppName.text), which this phone doesn't use now. Open \(AppName.text) to see what's waiting.")
         return .failed
     }
 
     static let timeNotSentTitle = "Answer not sent"
-    private static let signInFirst = "Sign in to OpenCozy on this phone first."
+    private static let signInFirst = "Sign in to \(AppName.text) on this phone first."
     static let notSentTitle = "Approval not sent"
     static let alreadyHandledTitle = "Already handled"
 
@@ -644,7 +644,7 @@ final class ParentModel {
         case APIError.transport:
             isUnreachable = true
             // While connecting it isn't known yet whether that's a server at home.
-            errorMessage = signingIn ? "Can't reach OpenCozy at that address." : side.unreachableMessage
+            errorMessage = signingIn ? "Can't reach \(AppName.text) at that address." : side.unreachableMessage
         case APIError.server(401, _, _) where signingIn:
             // The code was used, too late, or for another sign-in.
             errorMessage = PhoneSignIn.Failure.refused("sign_in_failed").message
@@ -659,7 +659,7 @@ final class ParentModel {
         case APIError.server(let status, let message, _?) where status < 500:
             errorMessage = message
         case APIError.server:
-            errorMessage = "OpenCozy had a problem. Try again in a moment."
+            errorMessage = "\(AppName.text) had a problem. Try again in a moment."
         default:
             errorMessage = error.localizedDescription
         }

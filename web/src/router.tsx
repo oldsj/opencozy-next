@@ -12,6 +12,7 @@ import {
   useParams,
 } from '@tanstack/react-router';
 
+import { APP_NAME } from './app-name';
 import { meQuery, onSignedOut } from './api/client';
 import { AdultShell } from './shell';
 import { LoginPage } from './routes/login';
@@ -52,7 +53,7 @@ function Root() {
   const matches = useMatches();
   const title = matches.findLast((m) => m.staticData.title)?.staticData.title;
   useEffect(() => {
-    document.title = title ? `${title} · OpenCozy` : 'OpenCozy';
+    document.title = title ? `${title} · ${APP_NAME}` : APP_NAME;
   }, [title]);
   return <Outlet />;
 }

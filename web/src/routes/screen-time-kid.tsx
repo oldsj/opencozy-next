@@ -3,6 +3,7 @@ import { Tablet } from 'lucide-react';
 
 import { Button, ChoiceGroup, Countdown, Notice, Panel, Tag } from '@app/design';
 
+import { APP_NAME } from '../app-name';
 import { $api, errorMessage, useAttempts, type Child } from '../api/client';
 import { screenTimeChanged } from '../api/native';
 import { useFamilyTime } from '../offline/clock';
@@ -45,7 +46,7 @@ export function KidScreenTime({ kid }: { kid: Child }) {
   if (!st) {
     return (
       <Panel heading="iPad time" aria-busy={query.isPending || undefined}>
-        {query.isError ? <Notice tone="error">{errorMessage(query.error)}</Notice> : <p className="m-0 text-muted-foreground">{offline ? 'Your time shows here once OpenCozy is back.' : 'Checking your time…'}</p>}
+        {query.isError ? <Notice tone="error">{errorMessage(query.error)}</Notice> : <p className="m-0 text-muted-foreground">{offline ? `Your time shows here once ${APP_NAME} is back.` : 'Checking your time…'}</p>}
       </Panel>
     );
   }

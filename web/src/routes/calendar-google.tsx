@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { Button, ConfirmDialog, List, ListRow, Notice, profileColors, Section, Tag } from '@app/design';
 
+import { APP_NAME } from '../app-name';
 import { $api, errorMessage, idempotencyKey, meQuery, useAttempts } from '../api/client';
 import { EditSheet, useOpenEditor } from '../edits';
 import type { components } from '../api/schema.gen';
@@ -105,7 +106,7 @@ export function GoogleAccounts({ choose, onChoose, usedColors }: { choose: strin
       <ConfirmDialog
         open={leaving !== null}
         title={leaving ? `Disconnect ${leaving.email}?` : ''}
-        description="Its calendars leave OpenCozy, with their events and who they were for. Connect it again to follow them again."
+        description={`Its calendars leave ${APP_NAME}, with their events and who they were for. Connect it again to follow them again.`}
         confirmLabel="Disconnect"
         tone="danger"
         pending={disconnect.isPending}

@@ -1,4 +1,5 @@
 /** Sign-in and account, fictional data. */
+import { APP_NAME } from './fixtures-app';
 
 /** A parent phone's app session: a 90-day bearer, listed so it can be signed out from the web. */
 export interface PhoneSession {
@@ -19,7 +20,7 @@ export const phoneSessions: PhoneSession[] = [
 
 /** Why a sign-in failed, in words, keyed by the code /login comes back with. */
 export const signInErrorText = {
-  no_adult: 'No adult here uses that Google account. Try another one, or ask whoever set up OpenCozy.',
+  no_adult: `No adult here uses that Google account. Try another one, or ask whoever set up ${APP_NAME}.`,
   sign_in_failed: 'Signing in didn’t finish. Try again.',
   kid_device: 'This is a child’s device. Sign in on your own phone or computer.',
 } as const;

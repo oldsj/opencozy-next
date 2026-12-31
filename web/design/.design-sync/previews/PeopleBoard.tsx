@@ -1,6 +1,7 @@
 // @dsCard group="Today"
 import { CalendarDays, ClipboardCheck, Gift, House, Sunrise } from 'lucide-react';
 
+import { APP_NAME } from './fixtures-app';
 import { AppFrame, Button, ConnectionBanner, EmptyState, PeopleBoard, PersonCard, StatusPill, TabBar, TaskGroup, TaskRow, TopBar } from '../../src';
 import type { TaskRowCheck } from '../../src';
 
@@ -64,7 +65,7 @@ export function KioskToday() {
         />
       }
     >
-      <ConnectionBanner status="stale" lastUpdated="7:38 am" actions={<Button variant="secondary">Try again</Button>} />
+      <ConnectionBanner app={APP_NAME} status="stale" lastUpdated="7:38 am" actions={<Button variant="secondary">Try again</Button>} />
       <PeopleBoard>
         {today.children.map(({ child, groups }) => (
           <PersonCard

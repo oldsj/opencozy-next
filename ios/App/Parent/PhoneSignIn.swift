@@ -19,7 +19,7 @@ struct PhoneSignIn {
         var message: String? {
             switch self {
             case .cancelled: nil
-            case .refused("no_adult"): "No adult here uses that Google account. Try another one, or ask whoever set up OpenCozy."
+            case .refused("no_adult"): "No adult here uses that Google account. Try another one, or ask whoever set up \(AppName.text)."
             case .refused("kid_device"): "This is a child's device. Sign in on your own phone."
             case .refused: "Signing in didn't finish. Try again."
             }

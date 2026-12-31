@@ -6,6 +6,7 @@ import { connect, createServer } from "node:net";
 import { after, test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { house } from "../local/house.mjs";
+import { APP_NAME } from "../local/name.mjs";
 import * as apple from "../local/outside/apple.mjs";
 import { anHour } from "../local/things/tvs.mjs";
 import { SITE, start } from "../local/world.mjs";
@@ -247,19 +248,19 @@ test("a cut line is noticed at both ends, and each tells the parents by itself",
   assert.deepEqual(told, [], "it may be short");
   await later(70);
   await later(HOUR);
-  assert.deepEqual(told, ["OpenCozy doesn't answer your home"]);
-  assert.deepEqual(await pushed(1), ["Your home has lost touch with OpenCozy"]);
+  assert.deepEqual(told, [`${APP_NAME} doesn't answer your home`]);
+  assert.deepEqual(await pushed(1), [`Your home has lost touch with ${APP_NAME}`]);
 
   await line.mend();
   assert.equal(await later(5), "answered");
-  assert.deepEqual(told.splice(0), ["OpenCozy doesn't answer your home", "OpenCozy answers your home again"]);
-  assert.deepEqual(await pushed(2), ["Your home has lost touch with OpenCozy", "Your home is back in touch"]);
+  assert.deepEqual(told.splice(0), [`${APP_NAME} doesn't answer your home`, `${APP_NAME} answers your home again`]);
+  assert.deepEqual(await pushed(2), [`Your home has lost touch with ${APP_NAME}`, "Your home is back in touch"]);
 
   // The line is fine, and the house has a key that nobody takes any more.
   for (const { id } of (await parent.get("/credentials")).body.items) await parent.send("DELETE", `/credentials/${id}`);
   assert.equal(await later(240), "no answer: 401");
   await later(70);
-  assert.deepEqual(told, ["OpenCozy doesn't answer your home"]);
+  assert.deepEqual(told, [`${APP_NAME} doesn't answer your home`]);
   await line.cut();
 });
 
@@ -270,10 +271,10 @@ test("parents hear once that the house is silent, and once that it is back", asy
   await pass(600);
   await home.pass(310);
   const told = async (count) => (await apple.to(phone, count)).map(({ payload }) => payload.aps.alert.title);
-  assert.deepEqual(await told(1), ["Your home has lost touch with OpenCozy"]);
+  assert.deepEqual(await told(1), [`Your home has lost touch with ${APP_NAME}`]);
   await home.pass(HOUR);
   await pass(60);
-  assert.deepEqual(await told(2), ["Your home has lost touch with OpenCozy", "Your home is back in touch"]);
+  assert.deepEqual(await told(2), [`Your home has lost touch with ${APP_NAME}`, "Your home is back in touch"]);
 
   // Whoever removes the router's key knows that it is silent.
   for (const { id } of (await parent.get("/credentials")).body.items) await parent.send("DELETE", `/credentials/${id}`);

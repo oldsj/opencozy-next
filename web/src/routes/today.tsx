@@ -20,6 +20,7 @@ import {
 } from '@app/design';
 import type { TaskRowCheck } from '@app/design';
 
+import { APP_NAME } from '../app-name';
 import { client, type Child, type Today, type TodayGroup, type TodayItem } from '../api/client';
 import { dayIn, timeIn, useNow } from '../offline/clock';
 import { DeviceNotices, NoListYet } from '../offline/notices';
@@ -179,6 +180,7 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
       <DeviceNotices now={at} skew={skew} timeZone={household.timeZone} />
       {device.status !== 'offline' && today.isError && (
         <ConnectionBanner
+          app={APP_NAME}
           status="stale"
           lastUpdated={updated}
           actions={<Button variant="secondary" onClick={() => void today.refetch()}>Try again</Button>}

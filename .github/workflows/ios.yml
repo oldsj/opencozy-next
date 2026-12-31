@@ -6,14 +6,14 @@ name: iOS
 #
 # Public repository: GitHub-hosted runners only, never self-hosted.
 
-# Only when the app changes: it is built and tested from ios/ alone, so nothing else can change the
-# result. If a test ever reads the contract, add api/** here again.
+# Only when the app or its name changes: it is built and tested from these alone, so nothing else can
+# change the result. If a test ever reads the contract, add api/** here again.
 on:
   push:
     branches: [main]
-    paths: [ios/**, .github/workflows/ios.yml]
+    paths: [ios/**, name.xcconfig, .github/workflows/ios.yml]
   pull_request:
-    paths: [ios/**, .github/workflows/ios.yml]
+    paths: [ios/**, name.xcconfig, .github/workflows/ios.yml]
   workflow_dispatch:
 
 permissions:

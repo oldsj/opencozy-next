@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, test } from "node:test";
+import { APP_NAME } from "../local/name.mjs";
 import { anHour } from "../local/things/tvs.mjs";
 import { SITE, here, start, token } from "../local/world.mjs";
 
@@ -101,7 +102,7 @@ test("the totals are right and name nobody", async () => {
   assert.match(totals.text.split("\n")[1], /^[A-Z][a-z]+, [A-Z][a-z]+ \d+, 20\d\d, \d+:\d\d [AP]M E[SD]T$/);
   assert.equal(
     numbers(totals).replace(/29 min \d+ sec that/, "30 min that"), // seconds went by
-    `OpenCozy: points and screen time
+    `${APP_NAME}: points and screen time
 
 A, sky, the 1st added
   Now: points 5, iPad 45 min, TV 60 min
@@ -126,7 +127,7 @@ R, lilac
 
 Archived children who aren't listed: 1
 
-For a parent, if OpenCozy is gone and the family goes on in another app:
+For a parent, if ${APP_NAME} is gone and the family goes on in another app:
 - If that app still has the numbers from the day of the move, add or take off only what stands under "Since then". A child who is new gets "Now".
 - If that app is empty, enter what stands under "Now".
 `,

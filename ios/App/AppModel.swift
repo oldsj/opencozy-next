@@ -424,7 +424,7 @@ final class AppModel {
     /// What a revoked, unassigned or refused device says (the kid view's words).
     static var reconnectMessage: String {
         let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
-        return "Ask an adult to check this \(device). It needs to be connected to OpenCozy again."
+        return "Ask an adult to check this \(device). It needs to be connected to \(AppName.text) again."
     }
 
     /// A revoked or unassigned device (401) or lost permission (403) locks at once
@@ -524,7 +524,7 @@ final class AppModel {
         do {
             let response = try await api.webSession()
             guard let url = DeviceWebSession.resolve(response.url, origin: origin) else {
-                throw APIError.decoding("The sign-in link isn't on \(origin.host() ?? "the OpenCozy server").")
+                throw APIError.decoding("The sign-in link isn't on \(origin.host() ?? "the \(AppName.text) server").")
             }
             return url
         } catch {
@@ -541,8 +541,8 @@ final class AppModel {
 
         var errorDescription: String? {
             switch self {
-            case .invalidPairingCode: "That isn't an OpenCozy pairing code. In OpenCozy, open Manage → Devices → Pair a device."
-            case .noChild: "Ask an adult to check this device. It needs to be connected to OpenCozy again."
+            case .invalidPairingCode: "That isn't an \(AppName.text) pairing code. In \(AppName.text), open Manage → Devices → Pair a device."
+            case .noChild: "Ask an adult to check this device. It needs to be connected to \(AppName.text) again."
             }
         }
     }
@@ -632,7 +632,7 @@ final class AppModel {
         if authorizationStatus != .approved { return "Screen Time permission is missing. Request it under Status." }
         if lock.selection?.isEmpty ?? true { return "No apps are chosen yet. Choose apps to lock first." }
         // The next sync would lock it again.
-        if isPaired, accessProblem != nil { return "OpenCozy refused this device, so it stays locked. Pair it again first." }
+        if isPaired, accessProblem != nil { return "\(AppName.text) refused this device, so it stays locked. Pair it again first." }
         return nil
     }
 

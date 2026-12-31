@@ -49,7 +49,7 @@ struct ParentConnectView: View {
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .onSubmit(connect)
             } header: {
-                Text("OpenCozy address")
+                Text("\(AppName.text) address")
             } footer: {
                 if let error { Text(error).foregroundStyle(.red) }
             }
@@ -66,7 +66,7 @@ struct ParentConnectView: View {
                 }
             }
         }
-        .navigationTitle(onAdded == nil ? "OpenCozy" : "New OpenCozy")
+        .navigationTitle(onAdded == nil ? AppName.text : "New \(AppName.text)")
     }
 
     private func connect() {
@@ -110,11 +110,11 @@ struct ParentSignInView: View {
                 if let error = model.errorMessage { Text(error).foregroundStyle(.red) }
             }
             if let other = model.otherSide {
-                Section { Button("Use the \(other.rawValue) OpenCozy") { Task { await model.follow(other) } } }
+                Section { Button("Use the \(other.rawValue) \(AppName.text)") { Task { await model.follow(other) } } }
             }
             Section { Button("Change server") { Task { await model.disconnect() } } }
         }
-        .navigationTitle(origin.host() ?? "OpenCozy")
+        .navigationTitle(origin.host() ?? AppName.text)
     }
 }
 
@@ -128,7 +128,7 @@ private struct PhoneNameSection: View {
         } header: {
             Text("Phone name")
         } footer: {
-            Text("What OpenCozy calls this phone under Manage → Devices.")
+            Text("What \(AppName.text) calls this phone under Manage → Devices.")
         }
         .onAppear { if name.isEmpty { name = model.phoneName } }
     }
@@ -193,10 +193,10 @@ struct ParentHomeView: View {
             }
         }
         .confirmationDialog("More", isPresented: $showingMore) { moreActions }
-        .confirmationDialog("Use the \(side.other.rawValue) OpenCozy now?", isPresented: $confirmingChange, titleVisibility: .visible) {
+        .confirmationDialog("Use the \(side.other.rawValue) \(AppName.text) now?", isPresented: $confirmingChange, titleVisibility: .visible) {
             Button("Use the \(side.other.rawValue) one") { Task { await model.follow(side.other) } }
         } message: {
-            Text("This phone changes by itself when the new OpenCozy starts. The two don't share points or screen time.")
+            Text("This phone changes by itself when the new \(AppName.text) starts. The two don't share points or screen time.")
         }
         .sheet(isPresented: $showingNotifications) {
             NavigationStack { ParentNotificationsView(turnOn: handOff) }
@@ -205,7 +205,7 @@ struct ParentHomeView: View {
             NavigationStack {
                 ParentConnectView {
                     addingNew = false
-                    if model.otherSide == .new { note = "Signed in to the new OpenCozy. This phone changes to it when it starts." }
+                    if model.otherSide == .new { note = "Signed in to the new \(AppName.text). This phone changes to it when it starts." }
                 }
             }
         }
@@ -224,7 +224,7 @@ struct ParentHomeView: View {
             UnreachableView(side: side) { Task { await session?.signIn(userInitiated: true) } }
         case .failed(let message):
             ContentUnavailableView {
-                Label("Can't open OpenCozy", systemImage: "exclamationmark.triangle")
+                Label("Can't open \(AppName.text)", systemImage: "exclamationmark.triangle")
             } description: {
                 Text(message)
             } actions: {
@@ -346,10 +346,10 @@ struct ParentHomeView: View {
     private var moreActions: some View {
         if let shell { Button("Reload", systemImage: "arrow.clockwise") { shell.reload() } }
         if side == .old, !model.isSignedIn(on: .new) {
-            Button("Connect the new OpenCozy…", systemImage: "plus") { addingNew = true }
+            Button("Connect the new \(AppName.text)…", systemImage: "plus") { addingNew = true }
         }
         if let other = model.otherSide {
-            Button("Use the \(other.rawValue) OpenCozy…", systemImage: "arrow.left.arrow.right") { confirmingChange = true }
+            Button("Use the \(other.rawValue) \(AppName.text)…", systemImage: "arrow.left.arrow.right") { confirmingChange = true }
         }
         Button("Change server", systemImage: "server.rack") { Task { await model.disconnect() } }
         Button("This is a child's device", systemImage: "figure.child") {
@@ -395,7 +395,7 @@ struct ParentNotificationsView: View {
             Button("Turn on notifications") { AppDelegate.registerForPush() }
         } footer: {
             if model.side == .new {
-                Text("Tap a notification to open OpenCozy. You can approve or reject chores and routines in the app.")
+                Text("Tap a notification to open \(AppName.text). You can approve or reject chores and routines in the app.")
             } else {
                 Text("New chores and routines to approve arrive here. Approve or reject from the notification; Face ID or the passcode is needed first.")
             }
@@ -429,7 +429,7 @@ struct ParentNotificationsView: View {
                     Task { await model.signOut() }
                 }
             } footer: {
-                Text("Signs this phone out of OpenCozy. It gets no more notifications.")
+                Text("Signs this phone out of \(AppName.text). It gets no more notifications.")
             }
         }
     }
@@ -437,7 +437,7 @@ struct ParentNotificationsView: View {
     @ViewBuilder
     private var signedOut: some View {
         if model.side == .new {
-            Text("Sign in to OpenCozy to turn on notifications.")
+            Text("Sign in to \(AppName.text) to turn on notifications.")
         } else {
             turnOnSection
         }
@@ -451,7 +451,7 @@ struct ParentNotificationsView: View {
                     model.allowNotifications()
                     problem = switch await turnOn() {
                     case .enabled, .skipped: nil
-                    case .notSignedIn: "Sign in to OpenCozy on the page first."
+                    case .notSignedIn: "Sign in to \(AppName.text) on the page first."
                     case .failed: "That didn't work. Try again in a moment."
                     }
                     working = false
@@ -461,7 +461,7 @@ struct ParentNotificationsView: View {
             }
             .disabled(working)
         } footer: {
-            Text("Notifications turn on by themselves when you sign in to OpenCozy in the app, unless you stopped them.")
+            Text("Notifications turn on by themselves when you sign in to \(AppName.text) in the app, unless you stopped them.")
         }
     }
 }

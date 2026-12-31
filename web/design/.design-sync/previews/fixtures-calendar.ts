@@ -1,5 +1,7 @@
 import type { ProfileColor } from '../../src';
 
+import { APP_NAME } from './fixtures-app';
+
 /**
  * Slice 13, typed to the shapes agreed with opencozy-pilot (fictional data). Household days;
  * timed events are RFC3339, all-day events are dates with an exclusive end. Cancelled events are
@@ -73,13 +75,13 @@ export interface CalendarSource {
 
 /** One sentence per sync error, safe to show adults. */
 export const calendarErrorText: Record<CalendarErrorCode, string> = {
-  timeout: 'The calendar took too long to answer. OpenCozy will try again soon.',
+  timeout: `The calendar took too long to answer. ${APP_NAME} will try again soon.`,
   not_found: 'The calendar address no longer exists. Check the link, or remove it.',
   access_denied: 'The calendar refused access. It may have been made private.',
   too_large: 'The calendar is too big to load. Try a calendar with fewer past events.',
-  invalid_calendar: 'That address isn’t a calendar OpenCozy can read.',
-  too_many_events: 'The calendar has more events than OpenCozy can show. Older ones were left out.',
-  rate_limited: 'The provider asked OpenCozy to slow down. It will try again later.',
+  invalid_calendar: `That address isn’t a calendar ${APP_NAME} can read.`,
+  too_many_events: `The calendar has more events than ${APP_NAME} can show. Older ones were left out.`,
+  rate_limited: `The provider asked ${APP_NAME} to slow down. It will try again later.`,
   token_expired: 'The sign-in has expired. Sign in again to keep it up to date.',
 };
 

@@ -1,5 +1,6 @@
 import type { TagTone } from '@app/design';
 
+import { APP_NAME } from '../app-name';
 import type { components } from '../api/schema.gen';
 
 export type DeviceLock = components['schemas']['DeviceLock'];
@@ -24,13 +25,13 @@ export function lockWords(lock: DeviceLock, time: (at: string) => string): LockW
     case 'open_by_parent':
       return { tag: 'Opened with the PIN', tone: 'attention', text: `Somebody opened it on the device with the parent PIN, until ${until}. If that wasn’t a parent, change the PIN there.`, withoutTime: true };
     case 'open_without_time':
-      return { tag: 'Open without time', tone: 'attention', text: `It is open until ${until}, longer than there is time. Open OpenCozy on it once to put that right.`, withoutTime: true };
+      return { tag: 'Open without time', tone: 'attention', text: `It is open until ${until}, longer than there is time. Open ${APP_NAME} on it once to put that right.`, withoutTime: true };
     case 'unheard':
       return { tag: 'Not heard from', tone: 'neutral', text: `Its time was over at ${until}. It locks by itself then, but hasn’t said so yet.`, withoutTime: false };
     case 'no_permission':
-      return { tag: 'Not locked', tone: 'attention', text: `Nothing is locked since ${time(lock.since)}, because the Screen Time permission is missing. Open OpenCozy on it and tap “Ask a parent to approve”. Then choose the apps again.`, withoutTime: true };
+      return { tag: 'Not locked', tone: 'attention', text: `Nothing is locked since ${time(lock.since)}, because the Screen Time permission is missing. Open ${APP_NAME} on it and tap “Ask a parent to approve”. Then choose the apps again.`, withoutTime: true };
     case 'needs_apps':
-      return { tag: 'Not locked', tone: 'attention', text: 'It may lock nothing, because the apps have to be chosen on it again. Open OpenCozy on it, then the parent page, and “Choose apps to lock”.', withoutTime: true };
+      return { tag: 'Not locked', tone: 'attention', text: `It may lock nothing, because the apps have to be chosen on it again. Open ${APP_NAME} on it, then the parent page, and “Choose apps to lock”.`, withoutTime: true };
   }
 }
 

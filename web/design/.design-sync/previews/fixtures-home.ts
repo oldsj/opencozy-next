@@ -1,5 +1,7 @@
 import type { ReadingStatus } from '../../src';
 
+import { APP_NAME } from './fixtures-app';
+
 /**
  * Slice 15 (Home Assistant), shaped like the old app's (fictional data). OpenCozy only reads states
  * of entities an adult shares; it never calls services. The token is write-only. Displays read a
@@ -44,7 +46,7 @@ export const entities: HomeEntity[] = [
 ];
 
 export const homeErrorText = {
-  connection_failed: 'OpenCozy couldn’t reach Home Assistant at that address. Check the URL and that it’s on the network.',
+  connection_failed: `${APP_NAME} couldn’t reach Home Assistant at that address. Check the URL and that it’s on the network.`,
   token_rejected: 'Home Assistant didn’t accept that token. Create a new long-lived access token and paste it here.',
   invalid_entity: 'Enter an entity ID such as sensor.kitchen_temperature.',
   entity_exists: 'That entity is already shared.',

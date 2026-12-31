@@ -8,6 +8,7 @@ COPY web/design/package.json ./design/
 # pnpm at the version package.json pins (Node 25+ no longer bundles Corepack).
 RUN npm install --global --no-fund --no-audit "pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1]')" \
     && pnpm install --frozen-lockfile
+COPY name.xcconfig /src/name.xcconfig
 COPY api/openapi.yaml /src/api/openapi.yaml
 COPY web/ ./
 RUN pnpm build

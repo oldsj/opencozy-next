@@ -1,4 +1,5 @@
 // @dsCard group="Feedback"
+import { APP_NAME } from './fixtures-app';
 import { Button, Notice } from '../../src';
 
 export function Tones() {
@@ -23,7 +24,7 @@ export function WithActions() {
         </>
       }
     >
-      OpenCozy kept the change so it will not be applied twice. Check the list first, then try again if needed.
+      {APP_NAME} kept the change so it will not be applied twice. Check the list first, then try again if needed.
     </Notice>
   );
 }

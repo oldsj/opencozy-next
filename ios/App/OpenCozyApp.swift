@@ -29,7 +29,7 @@ struct RoleChoiceView: View {
     var body: some View {
         VStack(spacing: 32) {
             VStack(spacing: 8) {
-                Text("Welcome to OpenCozy").font(.largeTitle.bold())
+                Text("Welcome to \(AppName.text)").font(.largeTitle.bold())
                 Text("How will this device be used?").foregroundStyle(.secondary)
             }
             VStack(spacing: 16) {
@@ -38,7 +38,7 @@ struct RoleChoiceView: View {
                              systemImage: "figure.child")
                 }
                 Button { roles.role = .parent } label: {
-                    RoleCard(title: "A parent's device", detail: "The whole of OpenCozy, with notifications to approve chores and routines. Doesn't lock anything.",
+                    RoleCard(title: "A parent's device", detail: "The whole of \(AppName.text), with notifications to approve chores and routines. Doesn't lock anything.",
                              systemImage: "person.badge.shield.checkmark")
                 }
             }
@@ -145,7 +145,7 @@ struct NeedsSetupView: View {
         ContentUnavailableView {
             Label("Almost ready", systemImage: "gearshape.2")
         } description: {
-            Text("A parent needs to connect OpenCozy and choose which apps stay locked.")
+            Text("A parent needs to connect \(AppName.text) and choose which apps stay locked.")
         } actions: {
             Button("Parent setup", action: openParent)
                 .buttonStyle(.borderedProminent)

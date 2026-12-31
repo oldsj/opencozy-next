@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
+import { APP_NAME } from "../local/name.mjs";
 import * as apple from "../local/outside/apple.mjs";
 import { start } from "../local/world.mjs";
 
@@ -50,7 +51,7 @@ test("parents hear that something waits, without a name, and that it was answere
       type: "alert",
       replaces: item,
       payload: {
-        aps: { alert: { title: "Something needs your OK", body: "Open OpenCozy to see it." }, sound: "default", badge: 1, "thread-id": "opencozy-approvals" },
+        aps: { alert: { title: "Something needs your OK", body: `Open ${APP_NAME} to see it.` }, sound: "default", badge: 1, "thread-id": "opencozy-approvals" },
         opencozy: { type: "approval.pending", itemId: item, pendingCount: 1 },
       },
     });
@@ -184,7 +185,7 @@ test("a warning that is sent once waits for the end of a mute and for a parent's
   assert.ok(![quiet, lifted].some((token) => apple.asked.includes(token)), "a mute is a mute");
 
   // Before the mute ends a backup works again, so nobody hears of that any more.
-  const stillTrue = ["A wall screen is on another network", "Your home has lost touch with OpenCozy"];
+  const stillTrue = ["A wall screen is on another network", `Your home has lost touch with ${APP_NAME}`];
   const heard = async (token) => (await apple.to(token, 2)).map(({ payload }) => payload.aps.alert.title).sort();
   await home.pass(3 * 86_400 + 60);
   assert.deepEqual(await heard(quiet), stillTrue);

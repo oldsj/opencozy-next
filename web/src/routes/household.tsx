@@ -3,6 +3,7 @@ import { useState, type ReactNode, type SyntheticEvent } from 'react';
 
 import { Button, ButtonPrimary, Input, Notice, PageHeader, Panel, TwoColumns } from '@app/design';
 
+import { APP_NAME } from '../app-name';
 import { $api, errorMessage, useAttempts } from '../api/client';
 import { useDraft } from '../edits';
 import type { components } from '../api/schema.gen';
@@ -58,12 +59,12 @@ function Export() {
     const url = URL.createObjectURL(data);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `opencozy-${new Date().toLocaleDateString('en-CA')}.json`;
+    link.download = `${APP_NAME.toLowerCase().replaceAll(' ', '-')}-${new Date().toLocaleDateString('en-CA')}.json`;
     link.click();
     setTimeout(() => { URL.revokeObjectURL(url); }, 60_000);
   };
   return (
-    <Panel className="mt-6 max-w-xl" heading="Your family’s data" description="Everything OpenCozy has about your family, in one file you can keep: the children, their chores, what was done, and every point.">
+    <Panel className="mt-6 max-w-xl" heading="Your family’s data" description={`Everything ${APP_NAME} has about your family, in one file you can keep: the children, their chores, what was done, and every point.`}>
       {file.error && !reauth.needsSignIn(file.error) && <Notice tone="error">{errorMessage(file.error)}</Notice>}
       <div>
         <Button disabled={file.isFetching} onClick={() => { reauth.first(() => { void download(); }); }}>Download</Button>

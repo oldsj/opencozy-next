@@ -13,8 +13,8 @@ enum APIError: Error, Equatable, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .server(let status, let message, _): "\(message) (\(status))"
-        case .transport(let message): "Can't reach OpenCozy: \(message)"
-        case .decoding(let message): "Unexpected response from OpenCozy: \(message)"
+        case .transport(let message): "Can't reach \(AppName.text): \(message)"
+        case .decoding(let message): "Unexpected response from \(AppName.text): \(message)"
         case .notConfigured: "A parent needs to finish setup."
         }
     }

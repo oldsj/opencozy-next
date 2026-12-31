@@ -35,7 +35,7 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: OpenCozy
+        CFBundleDisplayName: $(APP_NAME)
         # Only HTTPS and request signing (exempt): no export-compliance question per TestFlight build.
         ITSAppUsesNonExemptEncryption: false
         CFBundleShortVersionString: $(MARKETING_VERSION)
@@ -51,7 +51,8 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         OpenCozyAppGroup: $(OPENCOZY_APP_GROUP)
-        NSCameraUsageDescription: OpenCozy uses the camera to scan the pairing code shown in OpenCozy on another screen.
+        AppName: $(APP_NAME)
+        NSCameraUsageDescription: $(APP_NAME) uses the camera to scan the pairing code shown in $(APP_NAME) on another screen.
         # Parent mode: silent pushes refresh the inbox and badge.
         UIBackgroundModes:
           - remote-notification
@@ -94,10 +95,11 @@ targets:
     info:
       path: Monitor/Info.plist
       properties:
-        CFBundleDisplayName: OpenCozy Monitor
+        CFBundleDisplayName: $(APP_NAME) Monitor
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         OpenCozyAppGroup: $(OPENCOZY_APP_GROUP)
+        AppName: $(APP_NAME)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.deviceactivity.monitor-extension
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).DeviceActivityMonitorExtension
@@ -121,10 +123,11 @@ targets:
     info:
       path: ShieldConfiguration/Info.plist
       properties:
-        CFBundleDisplayName: OpenCozy Shield
+        CFBundleDisplayName: $(APP_NAME) Shield
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         OpenCozyAppGroup: $(OPENCOZY_APP_GROUP)
+        AppName: $(APP_NAME)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.ManagedSettingsUI.shield-configuration-service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShieldConfigurationExtension
@@ -148,10 +151,11 @@ targets:
     info:
       path: ShieldAction/Info.plist
       properties:
-        CFBundleDisplayName: OpenCozy Shield Action
+        CFBundleDisplayName: $(APP_NAME) Shield Action
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         OpenCozyAppGroup: $(OPENCOZY_APP_GROUP)
+        AppName: $(APP_NAME)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.ManagedSettings.shield-action-service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShieldActionExtension

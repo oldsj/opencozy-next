@@ -27,7 +27,7 @@ final class PairingFlow {
 
     enum CameraAccess { case granted, denied, unavailable }
 
-    static let cameraDeniedMessage = "OpenCozy can't use the camera. Allow it in Settings → Apps → OpenCozy, or enter the code instead."
+    static let cameraDeniedMessage = "\(AppName.text) can't use the camera. Allow it in Settings → Apps → \(AppName.text), or enter the code instead."
 
     /// Camera permission is settled *before* the scanner is presented, so the
     /// system prompt appears over the setup screen, not over a half-presented sheet.
@@ -65,11 +65,11 @@ final class PairingFlow {
             let paired = try await model.pair(input, deviceName: deviceName, pairing: pairing)
             let child = paired.info.device.childName ?? "a child"
             status = paired.side == model.side ? "Paired for \(child)."
-                : "Paired for \(child) with the \(paired.side.rawValue) OpenCozy too. This device keeps using the \(model.side.rawValue) one for now."
+                : "Paired for \(child) with the \(paired.side.rawValue) \(AppName.text) too. This device keeps using the \(model.side.rawValue) one for now."
         } catch APIError.server(409, _, _) {
             error = "That code has expired or was already used. Make a new one in Manage → Devices."
         } catch APIError.transport {
-            error = "Can't reach OpenCozy at \(input.origin.host() ?? "that address"). Is this device on the home network?"
+            error = "Can't reach \(AppName.text) at \(input.origin.host() ?? "that address"). Is this device on the home network?"
         } catch let failure {
             error = failure.localizedDescription
         }
@@ -120,12 +120,12 @@ struct PairingSection: View {
             }
             if flow.working { ProgressView("Pairing…") }
         } header: {
-            Text("OpenCozy")
+            Text(AppName.text)
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 if let status = flow.status { Text(status).foregroundStyle(.green) }
                 if let error = flow.error { Text(error).foregroundStyle(.red) }
-                Text("In OpenCozy on another screen, open Manage → Devices → Pair a device and choose the child. The code works once, for 5 minutes. No password or key is stored on this device.")
+                Text("In \(AppName.text) on another screen, open Manage → Devices → Pair a device and choose the child. The code works once, for 5 minutes. No password or key is stored on this device.")
             }
         }
     }
@@ -154,7 +154,7 @@ extension View {
         .confirmationDialog("Forget this pairing?", isPresented: $flow.confirmingForget, titleVisibility: .visible) {
             Button("Forget and lock", role: .destructive) { flow.forget(model: model) }
         } message: {
-            Text("Chosen apps stay locked until this device is paired again. Also revoke it in OpenCozy under Manage → Devices.")
+            Text("Chosen apps stay locked until this device is paired again. Also revoke it in \(AppName.text) under Manage → Devices.")
         }
     }
 }
@@ -171,7 +171,7 @@ private struct CodeEntryView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("OpenCozy address") {
+                Section("\(AppName.text) address") {
                     TextField("https://opencozy.example.org", text: $origin)
                         .keyboardType(.URL).textContentType(.URL)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
