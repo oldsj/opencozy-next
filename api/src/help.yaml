@@ -32,6 +32,7 @@ setup:
       encrypted and never shown again, only how it ends. Without `key` the one from before stays, but only for
       the same service at the same address: otherwise 422 `key_needed`. `included` needs a server that pays:
       422 `not_included`.
+      `openai` without `zeroRetention` is 422 `zero_retention_needed`, before anything is sent.
 
       A yes counts for one service. After a change of the service or its address every parent is asked again.
       What was said with the one before is forgotten.
@@ -96,8 +97,8 @@ answer:
     summary: Say yes or no to AI help, for oneself
     description: |
       AI help is on while every parent's last answer is yes to these terms and this service, so one parent's no
-      turns it off for everybody. A no also forgets that parent's questions. `terms` and `service` are what the
-      page showed: 409 `other_terms` if they aren't what counts now.
+      turns it off for everybody. A no always counts, and also forgets that parent's questions. For a yes, `terms`,
+      `service` and `version` are what the page showed: 409 `other_terms` if they aren't what counts now.
     tags: [help]
     x-actors: [adult]
     x-command: true
@@ -110,7 +111,7 @@ answer:
         application/json:
           schema:
             $ref: '#/schemas/HelpAnswer'
-          example: { yes: true, terms: 1, service: anthropic }
+          example: { yes: true, terms: 1, service: anthropic, version: 1 }
     responses:
       '200':
         description: Noted
@@ -266,7 +267,7 @@ schemas:
     description: |
       Who answers. `compatible` is any service on the internet that speaks like OpenAI's, at an address that a
       parent types.
-    enum: [anthropic, openai, google, compatible]
+    enum: [anthropic, openai, compatible]
   HelpPays:
     type: string
     description: The family with a key of its own, or whoever runs this server. Nothing changes from one to the other by itself.
@@ -307,6 +308,11 @@ schemas:
         minLength: 8
         maxLength: 400
         pattern: '^[!-~]+$'
+      zeroRetention:
+        type: boolean
+        description: |
+          Only for `openai`, and there it has to be true: a parent says that OpenAI approved zero data retention for
+          this account. OpenAI asks for that before it gets data about children under 13.
       questionsAMonth:
         $ref: '#/schemas/QuestionsAMonth'
       expectedVersion:
@@ -337,7 +343,7 @@ schemas:
   HelpAnswer:
     type: object
     additionalProperties: false
-    required: ['yes', terms, service]
+    required: ['yes', terms, service, version]
     properties:
       'yes':
         type: boolean
@@ -347,6 +353,11 @@ schemas:
         maximum: 1000
       service:
         $ref: '#/schemas/HelpService'
+      version:
+        type: integer
+        description: The setup's version that the page showed. After any change since then, 409 `other_terms`.
+        minimum: 1
+        maximum: 2147483647
   Help:
     type: object
     required: [available, included, 'on', terms, waitsFor, usedThisMonth]

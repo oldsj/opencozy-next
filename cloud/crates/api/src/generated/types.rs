@@ -1695,6 +1695,8 @@ impl Limits for Help {
 pub struct HelpAnswer {
     pub service: HelpService,
     pub terms: i64,
+    /// The setup's version that the page showed. After any change since then, 409 `other_terms`.
+    pub version: i64,
     pub yes: bool,
 }
 
@@ -1702,6 +1704,7 @@ limited!(HelpAnswer);
 impl Limits for HelpAnswer {
     fn check(&self) -> Result<(), Invalid> {
         whole("terms", &self.terms, 1, 1000)?;
+        whole("version", &self.version, 1, 2147483647)?;
         Ok(())
     }
 }
@@ -1822,8 +1825,6 @@ pub enum HelpService {
     Anthropic,
     #[serde(rename = "openai")]
     Openai,
-    #[serde(rename = "google")]
-    Google,
     #[serde(rename = "compatible")]
     Compatible,
 }
@@ -1852,6 +1853,15 @@ pub struct HelpSetup {
     #[serde(rename = "questionsAMonth")]
     pub questions_a_month: i64,
     pub service: HelpService,
+    /// Only for `openai`, and there it has to be true: a parent says that OpenAI approved zero data retention for
+    /// this account. OpenAI asks for that before it gets data about children under 13.
+    #[serde(
+        rename = "zeroRetention",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub zero_retention: Option<bool>,
 }
 
 limited!(HelpSetup);

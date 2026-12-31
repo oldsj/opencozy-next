@@ -1137,6 +1137,7 @@ paths:
         encrypted and never shown again, only how it ends. Without `key` the one from before stays, but only for
         the same service at the same address: otherwise 422 `key_needed`. `included` needs a server that pays:
         422 `not_included`.
+        `openai` without `zeroRetention` is 422 `zero_retention_needed`, before anything is sent.
 
         A yes counts for one service. After a change of the service or its address every parent is asked again.
         What was said with the one before is forgotten.
@@ -1211,8 +1212,8 @@ paths:
       summary: Say yes or no to AI help, for oneself
       description: |
         AI help is on while every parent's last answer is yes to these terms and this service, so one parent's no
-        turns it off for everybody. A no also forgets that parent's questions. `terms` and `service` are what the
-        page showed: 409 `other_terms` if they aren't what counts now.
+        turns it off for everybody. A no always counts, and also forgets that parent's questions. For a yes, `terms`,
+        `service` and `version` are what the page showed: 409 `other_terms` if they aren't what counts now.
       tags:
         - help
       x-actors:
@@ -1231,6 +1232,7 @@ paths:
               'yes': true
               terms: 1
               service: anthropic
+              version: 1
       responses:
         '200':
           description: Noted
@@ -7105,7 +7107,6 @@ components:
       enum:
         - anthropic
         - openai
-        - google
         - compatible
     HelpSetupShown:
       type: object
@@ -7219,6 +7220,11 @@ components:
           minLength: 8
           maxLength: 400
           pattern: ^[!-~]+$
+        zeroRetention:
+          type: boolean
+          description: |
+            Only for `openai`, and there it has to be true: a parent says that OpenAI approved zero data retention for
+            this account. OpenAI asks for that before it gets data about children under 13.
         questionsAMonth:
           $ref: '#/components/schemas/QuestionsAMonth'
         expectedVersion:
@@ -7233,6 +7239,7 @@ components:
         - 'yes'
         - terms
         - service
+        - version
       properties:
         'yes':
           type: boolean
@@ -7242,6 +7249,11 @@ components:
           maximum: 1000
         service:
           $ref: '#/components/schemas/HelpService'
+        version:
+          type: integer
+          description: The setup's version that the page showed. After any change since then, 409 `other_terms`.
+          minimum: 1
+          maximum: 2147483647
     HelpProblem:
       type: string
       description: |

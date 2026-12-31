@@ -443,6 +443,7 @@ export interface paths {
          *     encrypted and never shown again, only how it ends. Without `key` the one from before stays, but only for
          *     the same service at the same address: otherwise 422 `key_needed`. `included` needs a server that pays:
          *     422 `not_included`.
+         *     `openai` without `zeroRetention` is 422 `zero_retention_needed`, before anything is sent.
          *
          *     A yes counts for one service. After a change of the service or its address every parent is asked again.
          *     What was said with the one before is forgotten.
@@ -467,8 +468,8 @@ export interface paths {
         /**
          * Say yes or no to AI help, for oneself
          * @description AI help is on while every parent's last answer is yes to these terms and this service, so one parent's no
-         *     turns it off for everybody. A no also forgets that parent's questions. `terms` and `service` are what the
-         *     page showed: 409 `other_terms` if they aren't what counts now.
+         *     turns it off for everybody. A no always counts, and also forgets that parent's questions. For a yes, `terms`,
+         *     `service` and `version` are what the page showed: 409 `other_terms` if they aren't what counts now.
          */
         put: operations["answerHelp"];
         post?: never;
@@ -2782,7 +2783,7 @@ export interface components {
          *     parent types.
          * @enum {string}
          */
-        HelpService: "anthropic" | "openai" | "google" | "compatible";
+        HelpService: "anthropic" | "openai" | "compatible";
         HelpSetupShown: {
             pays: components["schemas"]["HelpPays"];
             service: components["schemas"]["HelpService"];
@@ -2832,6 +2833,11 @@ export interface components {
             address?: components["schemas"]["HelpAddress"];
             /** @description From the service's own page for keys. Only with `pays` own. */
             key?: string;
+            /**
+             * @description Only for `openai`, and there it has to be true: a parent says that OpenAI approved zero data retention for
+             *     this account. OpenAI asks for that before it gets data about children under 13.
+             */
+            zeroRetention?: boolean;
             questionsAMonth: components["schemas"]["QuestionsAMonth"];
             /** @description 0 the first time */
             expectedVersion: number;
@@ -2840,6 +2846,8 @@ export interface components {
             yes: boolean;
             terms: number;
             service: components["schemas"]["HelpService"];
+            /** @description The setup's version that the page showed. After any change since then, 409 `other_terms`. */
+            version: number;
         };
         /**
          * @description `bad_key`: the service doesn't take the key any more. `no_credit`: its account is empty or at its own limit.
@@ -5335,7 +5343,8 @@ export interface operations {
                  * @example {
                  *       "yes": true,
                  *       "terms": 1,
-                 *       "service": "anthropic"
+                 *       "service": "anthropic",
+                 *       "version": 1
                  *     }
                  */
                 "application/json": components["schemas"]["HelpAnswer"];
