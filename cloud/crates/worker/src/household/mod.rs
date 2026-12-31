@@ -166,8 +166,12 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
 /// What the contract has and nobody has written yet: 501 `not_ready`. Whoever writes one takes its
 /// line out. The list is empty at the end of step 9 of the plan.
 pub const NOT_READY: &[Operation] = &[
-    // mcp
-    Operation::CallMcp,
+    // claude
+    Operation::GetClaude,
+    Operation::AnswerClaude,
+    Operation::ListClaudeProposals,
+    Operation::PutAwayClaudeProposal,
+    Operation::AddClaudeEntry,
 ];
 
 /// Everything that the Worker asks of a household.
