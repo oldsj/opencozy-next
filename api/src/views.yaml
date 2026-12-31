@@ -27,8 +27,8 @@ views:
       422 `repeated_card`. The same `kind` can be there again for another child or another card of the house, but
       `today` for all children and for one child don't go together. 422 `wrong_card` for a field that the kind
       doesn't have or lacks, and for `tasks`, `hours` or `training` in a view that isn't `mine`; 422
-      `no_such_child`. A household has at most 20 views: 422 `too_many_views`. A new view is on no display yet
-      (chooseDisplayViews).
+      `no_such_child`. A parent has at most 20 views, the household's and their own: 422 `too_many_views`. A new view
+      is on no display yet (chooseDisplayViews).
     tags: [views]
     x-actors: [adult]
     x-command: true

@@ -429,8 +429,8 @@ export interface paths {
          *     422 `repeated_card`. The same `kind` can be there again for another child or another card of the house, but
          *     `today` for all children and for one child don't go together. 422 `wrong_card` for a field that the kind
          *     doesn't have or lacks, and for `tasks`, `hours` or `training` in a view that isn't `mine`; 422
-         *     `no_such_child`. A household has at most 20 views: 422 `too_many_views`. A new view is on no display yet
-         *     (chooseDisplayViews).
+         *     `no_such_child`. A parent has at most 20 views, the household's and their own: 422 `too_many_views`. A new view
+         *     is on no display yet (chooseDisplayViews).
          */
         post: operations["createView"];
         delete?: never;
@@ -1449,7 +1449,8 @@ export interface paths {
          *     child), or `{"topic": "resync"}` when the server may have missed changes and the client
          *     should refetch everything. Messages carry no names or values. Topics: resync, household,
          *     children, credentials, today (chores, routines, points and rewards), tv, calendar, meals, home (a home tile), views (a view, or which one a display
-         *     shows, changed; every display gets it).
+         *     shows, changed; every display gets it. About a view or a display that is `mine` only its owner and their own
+         *     displays hear).
          *
          *     A cookie-authenticated upgrade must carry an Origin equal to the app's own origin. The socket
          *     closes (1008) when its credential is removed, when it sends anything but `ping`, and when the same
