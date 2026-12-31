@@ -100,7 +100,7 @@ export function registerHelp(family: Family) {
   });
   on('delete', '/help/setup', () => { setup = undefined; address = undefined; reset(); return gone(); });
   on('put', '/help/answer', ({ body }) => {
-    if (body.service !== setup?.service || body.terms !== 1) return refuse(409, 'other_terms', 'The service changed.');
+    if (body.service !== setup?.service || body.terms !== 1 || (body.yes && body.version !== setup.version)) return refuse(409, 'other_terms', 'The service changed.');
     yours = body.yes ? 'yes' : 'no';
     if (!body.yes) questions = [];
     else {

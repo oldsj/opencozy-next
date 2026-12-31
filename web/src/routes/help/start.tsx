@@ -71,7 +71,7 @@ export function StartHelp({ help }: { help: Help }) {
       <Panel>
         <div className="grid gap-4">
           <p><strong>What it does.</strong> An AI service answers your questions from what is in OpenCozy. It can suggest meals and chores. Nothing changes until you tap. It can be wrong.</p>
-          <p><strong>What it reads.</strong> Only when you ask, and only the parts that the question needs: your children’s first names, their chores and points, the meals and the family calendar’s titles and times. Never screen time, a place, a guest or a note of an event, and never your email address.</p>
+          <p><strong>What it reads.</strong> Only when you ask, and only the parts that the question needs: your children’s first names, their chores and routines and what is done, points and rewards, the meals with their notes, and the family calendar’s titles and times. Your last three questions and their answers go along. Never screen time, a place, a guest or a note of an event, and never your email address.</p>
           <p>
             <strong>Who gets it.</strong> {who.text}
             {who.link && <a className="flex min-h-11 w-fit items-center text-meta" href={who.link} target="_blank" rel="noopener noreferrer">Their own words</a>}

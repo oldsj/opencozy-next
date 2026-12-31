@@ -77,7 +77,7 @@ export function useAnswerHelp() {
   });
   const decide = (help: Help, yes: boolean, done: (response: Help) => void) => {
     if (!help.setup || answer.isPending) return;
-    const body = { yes, terms: help.terms, service: help.setup.service };
+    const body = { yes, terms: help.terms, service: help.setup.service, version: help.setup.version };
     const attempt = JSON.stringify(body);
     answer.mutate({ params: attempts.params(attempt), body }, { onSuccess: done, onSettled: attempts.settleIfAnswered(attempt) });
   };

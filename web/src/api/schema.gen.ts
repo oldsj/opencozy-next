@@ -2846,6 +2846,8 @@ export interface components {
             yes: boolean;
             terms: number;
             service: components["schemas"]["HelpService"];
+            /** @description The setup's version that the page showed. After any change since then, 409 `other_terms`. */
+            version: number;
         };
         /**
          * @description `bad_key`: the service doesn't take the key any more. `no_credit`: its account is empty or at its own limit.
@@ -5341,7 +5343,8 @@ export interface operations {
                  * @example {
                  *       "yes": true,
                  *       "terms": 1,
-                 *       "service": "anthropic"
+                 *       "service": "anthropic",
+                 *       "version": 1
                  *     }
                  */
                 "application/json": components["schemas"]["HelpAnswer"];

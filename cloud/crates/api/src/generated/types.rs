@@ -1695,6 +1695,8 @@ impl Limits for Help {
 pub struct HelpAnswer {
     pub service: HelpService,
     pub terms: i64,
+    /// The setup's version that the page showed. After any change since then, 409 `other_terms`.
+    pub version: i64,
     pub yes: bool,
 }
 
@@ -1702,6 +1704,7 @@ limited!(HelpAnswer);
 impl Limits for HelpAnswer {
     fn check(&self) -> Result<(), Invalid> {
         whole("terms", &self.terms, 1, 1000)?;
+        whole("version", &self.version, 1, 2147483647)?;
         Ok(())
     }
 }

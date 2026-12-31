@@ -1232,6 +1232,7 @@ paths:
               'yes': true
               terms: 1
               service: anthropic
+              version: 1
       responses:
         '200':
           description: Noted
@@ -7238,6 +7239,7 @@ components:
         - 'yes'
         - terms
         - service
+        - version
       properties:
         'yes':
           type: boolean
@@ -7247,6 +7249,11 @@ components:
           maximum: 1000
         service:
           $ref: '#/components/schemas/HelpService'
+        version:
+          type: integer
+          description: The setup's version that the page showed. After any change since then, 409 `other_terms`.
+          minimum: 1
+          maximum: 2147483647
     HelpProblem:
       type: string
       description: |

@@ -20,24 +20,20 @@ const prompts = [
 
 const parts = { calendar: 'calendar', meals: 'meals', day: 'chores and routines', points: 'points and rewards' };
 
-function Waiting({ text }: { text: string }) {
+function Waiting() {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => { setSlow(true); }, 10_000);
     return () => { clearTimeout(timer); };
   }, []);
-  const label = /dinner|meal/i.test(text) ? 'Looking at meals…'
-    : /chore|routine/i.test(text) ? 'Looking at chores…'
-    : /point/i.test(text) ? 'Looking at points…'
-    : /tomorrow|calendar|week/i.test(text) ? 'Looking at the calendar…' : 'Working on your question…';
-  return <p className="text-muted-foreground">{slow ? 'Still working on it. This can take a minute. You can come back for the answer.' : label}</p>;
+  return <p className="text-muted-foreground">{slow ? 'Still working on it. This can take a minute. You can come back for the answer.' : 'Working on your question…'}</p>;
 }
 
 export function Reply({ question }: { question: Question }) {
   const { text, state, answer, problem, service, lookedAt } = question;
   return (
     <Panel as="article" heading={text}>
-      {state === 'asked' ? <Waiting text={text} />
+      {state === 'asked' ? <Waiting />
         : state === 'failed' || !answer ? (
           <Notice tone="attention" actions={(problem === 'bad_key' || problem === 'our_mistake') && <RouterButtonLink to="/help/setup">AI help settings</RouterButtonLink>}>
             {failure(problem)}
@@ -134,7 +130,7 @@ export function Questions() {
       {ask.error && <Notice tone="error">{helpError(ask.error)}</Notice>}
       <div className="empty:hidden" aria-live="polite" aria-atomic="true">
         {history.isLoading ? <p>Looking for your questions…</p>
-          : ask.isPending ? <Panel heading={ask.variables.body.text}><Waiting text={ask.variables.body.text} /></Panel>
+          : ask.isPending ? <Panel heading={ask.variables.body.text}><Waiting /></Panel>
           : current && <Reply key={current.id} question={current} />}
       </div>
       {questions.length > 1 && (
