@@ -4,6 +4,9 @@
   "name": "opencozy",
   "main": "crates/worker/build/index.js",
   "compatibility_date": "2026-12-01",
+  // Without it, what the Worker asks on its own domain would go past Access and the firewall, straight to the server
+  // behind. Parents type addresses here, for calendars and for AI help, so everything goes through the front door.
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "send_metrics": false,
   // Without the feature `local`, so nothing in this build can make up a family or move its clock.
   "build": { "command": "worker-build --release", "cwd": "crates/worker" },
