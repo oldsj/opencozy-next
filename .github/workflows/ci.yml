@@ -60,8 +60,10 @@ jobs:
             echo "$1=$found" | tee -a "$GITHUB_OUTPUT"
           }
           part go '^(cmd|internal|tools|charts|scripts)/|^web/[^/]+\.go$|^(go\.mod|go\.sum|sqlc\.yaml|Dockerfile|\.dockerignore|\.golangci\.yml|\.github/workflows/ci\.yml)$'
-          part web '^(web|api)/|^(redocly\.yaml|\.node-version|Makefile|\.github/workflows/ci\.yml)$'
+          part web '^(web|api)/|^(name\.xcconfig|redocly\.yaml|\.node-version|Makefile|\.github/workflows/ci\.yml)$'
           part locks '^cloud/(Cargo\.lock|package-lock\.json|osv-scanner\.toml)$'
+      # Here because it reads the web app, the server and both native apps, and this job always runs.
+      - run: make lint-name
 
   web:
     name: Contract, web lint and unit tests

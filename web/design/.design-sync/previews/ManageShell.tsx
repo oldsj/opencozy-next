@@ -1,5 +1,6 @@
 // @dsCard group="Layout"
 import { Bell, Ellipsis } from 'lucide-react';
+import { APP_NAME } from './fixtures-app';
 import { pointsLabel, Button, ButtonLink, CheckCircle, ConfirmDialog, DayPicker, Countdown, QrCode, qrModulesFromRows, ChoiceGroup, Input, Notice, SegmentedControl, Tag, List, ListDetail, ListRow, ManageNav, ManageShell, PageHeader, ProfileAvatar, Section, Sheet, Textarea } from '../../src';
 import {
   calendarErrorText,
@@ -551,7 +552,7 @@ export function CalendarAddLink() {
       >
         <div className="grid gap-4">
           <Input label="Name" maxLength={80} defaultValue="School" />
-          <Input label="Calendar address" type="url" inputMode="url" hint="Starts with https:// or webcal://. OpenCozy never shows it again." placeholder="https://calendar.example.test/family.ics" />
+          <Input label="Calendar address" type="url" inputMode="url" hint={`Starts with https:// or webcal://. ${APP_NAME} never shows it again.`} placeholder="https://calendar.example.test/family.ics" />
         </div>
       </Sheet>
     </>
@@ -719,7 +720,7 @@ export function CredentialSecret() {
         open
         onClose={noop}
         title={`Key for ${issued.credential.name}`}
-        description="Copy it into the service now. OpenCozy won’t show it again; if you lose it, revoke this one and add another."
+        description={`Copy it into the service now. ${APP_NAME} won’t show it again; if you lose it, revoke this one and add another.`}
         footer={<Button variant="primary">Done</Button>}
       >
         <div className="grid gap-3">
@@ -878,7 +879,7 @@ export function DevicePair() {
         open
         onClose={noop}
         title="Pair a device for Abby"
-        description="On Abby’s iPad, open the OpenCozy app and scan this code, or type it in."
+        description={`On Abby’s iPad, open the ${APP_NAME} app and scan this code, or type it in.`}
         footer={<Button>Cancel</Button>}
       >
         <div className="grid justify-items-center gap-5 text-center">
@@ -1461,7 +1462,7 @@ export function Account() {
   return (
     <ManageShell nav={settingsNav('/manage/account')}>
       <PageHeader title="Account" description={`Signed in as ${me.email}.`} />
-      <Section title="Phones" count={phoneSessions.length} description="The OpenCozy app on your phone. Each stays signed in for 90 days.">
+      <Section title="Phones" count={phoneSessions.length} description={`The ${APP_NAME} app on your phone. Each stays signed in for 90 days.`}>
         <List>
           {phoneSessions.map((ps) => (
             <ListRow

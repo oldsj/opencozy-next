@@ -43,7 +43,7 @@ struct KidHomeView: View {
             UnreachableView(side: model.side) { Task { await session?.signIn(userInitiated: true) } }
         case .failed(let message):
             ContentUnavailableView {
-                Label("Can't open OpenCozy", systemImage: "exclamationmark.triangle")
+                Label("Can't open \(AppName.text)", systemImage: "exclamationmark.triangle")
             } description: {
                 if model.accessProblem == nil { Text(message) }
             } actions: {

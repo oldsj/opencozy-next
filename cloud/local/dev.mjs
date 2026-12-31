@@ -8,6 +8,7 @@ import { createServer, request } from "node:http";
 import { connect } from "node:net";
 import { Transform } from "node:stream";
 import { areas } from "./areas.mjs";
+import { APP_NAME } from "./name.mjs";
 import { SCOPES } from "./contract.mjs";
 import { consent } from "./outside/google.mjs";
 import { somebody } from "./things/google.mjs";
@@ -117,4 +118,4 @@ const stop = async () => {
 };
 web.on("exit", stop);
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, stop);
-console.log(`\n  OpenCozy with two made-up families: ${site}/signin\n`);
+console.log(`\n  ${APP_NAME} with two made-up families: ${site}/signin\n`);

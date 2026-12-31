@@ -14,6 +14,7 @@ file, this file wins:
 ## Layout
 
 ```text
+name.xcconfig           The name people see, once for everything ("The name", below)
 api/src/*.yaml          The wire contract, one file per domain; bundled into api/openapi.yaml, from
                         which the TS client and the Rust types are generated.
 web/                    React + Vite app; web/src/api/schema.gen.ts is generated
@@ -87,6 +88,24 @@ tools/go.mod            Pinned Go tools (oapi-codegen, sqlc, golangci-lint, govu
 - **Go config** is env only, read in `internal/config`. Secrets have no defaults. Add new variables
   to `.env.example` and to the chart.
 - Don't weaken security headers, CSP, cookie flags, rate limits or tests to make something pass.
+
+## The name
+
+The name people see is one line, `name.xcconfig`. A text takes it from there and never spells it out (`make lint` checks):
+
+| Where | How |
+| --- | --- |
+| `web/src`, `web/demo` | `APP_NAME` from `web/src/app-name.ts`; `%APP_NAME%` in HTML. Components in `web/design` get it as a prop |
+| `cloud/crates/worker` | `crate::APP_NAME`; `env!("APP_NAME")` inside `concat!`. In tests: `cloud/local/name.mjs` |
+| `ios` | `AppName.text`; `$(APP_NAME)` in `project.yml` |
+| `android` | Texts with the name are in `app/build.gradle` |
+
+What follows looks like the name but isn't it. Paired devices, saved data or the other side know it by its exact text, so
+**it never changes with the name**: the `X-OpenCozy-*` headers, user agents, `opencozy://signin`, `opencozy-pair:v1` and
+the `OPENCOZY-*-V1` texts that get signed, the Keychain service and every other `org.opencozy.*` name in the apps,
+`opencozy-approvals`, `opencozy` in a push and between the web view and its page, `opencozy:*` in the browser's storage,
+cookies, the Worker and its buckets, the `OPENCOZY_*` settings and `OpenCozyAppGroup`, and the contract in `api/`. Types,
+targets and files keep theirs too.
 
 ## Add an endpoint
 

@@ -10,8 +10,8 @@ enum ServerSide: String, Sendable {
     /// The old server is on the home network; the new one is on the internet.
     var unreachableMessage: String {
         switch self {
-        case .old: "Can't reach OpenCozy. Are you home or on the VPN?"
-        case .new: "Can't reach OpenCozy. Check this device's internet connection."
+        case .old: "Can't reach \(AppName.text). Are you home or on the VPN?"
+        case .new: "Can't reach \(AppName.text). Check this device's internet connection."
         }
     }
 }

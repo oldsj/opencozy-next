@@ -9,9 +9,13 @@ use crate::{
 };
 use serde_json::json;
 
-const ABOUT: &str = "Everything that OpenCozy has about your family. Times are in UTC. Days are your \
+const ABOUT: &str = concat!(
+    "Everything that ",
+    env!("APP_NAME"),
+    " has about your family. Times are in UTC. Days are your \
     household's own, and after 30 days they are all that is kept of a time. Something with `archived` or \
-    `removed` was taken off your lists, at that time if it says one.";
+    `removed` was taken off your lists, at that time if it says one."
+);
 
 /// A list in the file: its name, and a SELECT that gives each of its rows. The patch leaves out what is
 /// empty.

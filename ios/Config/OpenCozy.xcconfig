@@ -6,6 +6,9 @@
 //   OPENCOZY_BUNDLE_ID = com.yourdomain.opencozy
 //   OPENCOZY_APP_GROUP = group.com.yourdomain.opencozy
 
+// APP_NAME, the name people see.
+#include "../../name.xcconfig"
+
 OPENCOZY_BUNDLE_ID = org.example.opencozy
 OPENCOZY_APP_GROUP = group.org.example.opencozy
 // Canonical OpenCozy host for passkeys (webcredentials Associated Domain).

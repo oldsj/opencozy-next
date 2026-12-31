@@ -27,6 +27,9 @@ use fault::{Fault, refuse};
 use front::Done;
 use worker::{Env, Request, Response, ResponseBody, ResponseBuilder};
 
+/// The name people see (`build.rs`). Not for what a device or a stored text knows by its exact words: AGENTS.md, "The name".
+const APP_NAME: &str = env!("APP_NAME");
+
 /// What every answer carries. The web app's files have the same in `web/public/_headers`.
 const SAFE: [(&str, &str); 9] = [
     (

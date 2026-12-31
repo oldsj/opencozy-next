@@ -21,7 +21,7 @@ struct ShieldTextTests {
 
     @Test func openWindowWithBankedTime() {
         let content = ShieldContent(message: "Locked.", bankedSeconds: 45 * 60 + 30, closesAt: date("2026-03-03T01:00:00Z"))
-        #expect(ShieldText.subtitle(content, now: now, timeZone: zone) == "Locked.\n\nYou have 45 min saved. Open OpenCozy to use it.")
+        #expect(ShieldText.subtitle(content, now: now, timeZone: zone) == "Locked.\n\nYou have 45 min saved. Open \(AppName.text) to use it.")
     }
 
     @Test func closedUntilTomorrow() {
@@ -36,7 +36,7 @@ struct ShieldTextTests {
 
     @Test func aPassedOpeningIsDropped() {
         let content = ShieldContent(message: "Locked.", bankedSeconds: 120, opensAt: date("2026-03-03T00:00:00Z"))
-        #expect(ShieldText.subtitle(content, now: now, timeZone: zone) == "Locked.\n\nYou have 2 min saved. Open OpenCozy to use it.")
+        #expect(ShieldText.subtitle(content, now: now, timeZone: zone) == "Locked.\n\nYou have 2 min saved. Open \(AppName.text) to use it.")
     }
 
     @Test func underAMinuteIsNotMentioned() {
@@ -56,7 +56,7 @@ struct ShieldTextTests {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let base = ShieldContent(message: "Locked.")
         #expect(ShieldText.subtitle(base, now: now, queued: true) == "Locked.\n\nYou asked a parent for more time. Waiting for an answer.")
-        #expect(ShieldText.subtitle(base, now: now, queued: true, canOpenApp: false) == "Locked.\n\nOpen OpenCozy to send it.")
+        #expect(ShieldText.subtitle(base, now: now, queued: true, canOpenApp: false) == "Locked.\n\nOpen \(AppName.text) to send it.")
         var pending = base; pending.ask = .pending
         #expect(ShieldText.subtitle(pending, now: now) == "Locked.\n\nYou asked a parent for more time. Waiting for an answer.")
         var declined = base; declined.ask = .declined
@@ -70,10 +70,10 @@ struct ShieldTextTests {
     /// While an ask applies, its status takes the saved line's place.
     @Test func askReplacesSavedTime() {
         var content = ShieldContent(message: "Locked.", bankedSeconds: 12 * 60)
-        #expect(ShieldText.subtitle(content, now: now, timeZone: zone) == "Locked.\n\nYou have 12 min saved. Open OpenCozy to use it.")
+        #expect(ShieldText.subtitle(content, now: now, timeZone: zone) == "Locked.\n\nYou have 12 min saved. Open \(AppName.text) to use it.")
         content.ask = .pending
         #expect(ShieldText.subtitle(content, now: now, timeZone: zone) == "Locked.\n\nYou asked a parent for more time. Waiting for an answer.")
         content.ask = nil
-        #expect(ShieldText.subtitle(content, now: now, queued: true, canOpenApp: false, timeZone: zone) == "Locked.\n\nOpen OpenCozy to send it.")
+        #expect(ShieldText.subtitle(content, now: now, queued: true, canOpenApp: false, timeZone: zone) == "Locked.\n\nOpen \(AppName.text) to send it.")
     }
 }

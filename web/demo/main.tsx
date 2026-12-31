@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client';
 
 import { List, ListRow, PageHeader, ProfileAvatar, Button } from '@app/design';
 
+import { APP_NAME } from '../src/app-name';
 import { storage } from '../src/offline/saved';
 import { createAppRouter } from '../src/router';
 import { browser } from '../src/signin';
@@ -88,7 +89,7 @@ function Start() {
   );
   return (
     <main className="mx-auto max-w-2xl px-4 py-10">
-      <PageHeader title="OpenCozy click-through" description="Every screen, with a made-up family. What you do on one screen shows on the others, here in this window. Each can go offline and restart on its own. Reload to start over." />
+      <PageHeader title={`${APP_NAME} click-through`} description="Every screen, with a made-up family. What you do on one screen shows on the others, here in this window. Each can go offline and restart on its own. Reload to start over." />
       <List aria-label="Screens">
         <ListRow title="Parent’s app" meta={`Signed in to ${household.name}`} trailing={go('/', 'the parent’s app')} />
         <ListRow title="The wall" meta="The family’s shared screen" trailing={go('/display', 'the wall')} />

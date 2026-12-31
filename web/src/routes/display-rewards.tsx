@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { Button, ChoiceGroup, Notice, PageHeader, PointsBadge, pointsLabel, RewardTile, Sheet } from '@app/design';
 
+import { APP_NAME } from '../app-name';
 import { client, errorCode, errorMessage, isAnswer, useAttempts, type Today } from '../api/client';
 import { screenTimeChanged } from '../api/native';
 import type { components } from '../api/schema.gen';
@@ -144,7 +145,7 @@ export function DisplayRewards({ today, todayKey, childId: own }: { today: Today
         )
       )}
       {problem && <Notice tone="error">{problem}</Notice>}
-      {offline && !rewards.data && <p className="m-0 text-muted-foreground">Rewards show here once OpenCozy is back.</p>}
+      {offline && !rewards.data && <p className="m-0 text-muted-foreground">Rewards show here once {APP_NAME} is back.</p>}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         {(rewards.data ?? []).map((reward) => (
           <RewardTile

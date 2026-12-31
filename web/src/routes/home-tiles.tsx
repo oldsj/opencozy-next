@@ -4,6 +4,7 @@ import { useState, type ReactNode, type SyntheticEvent } from 'react';
 
 import { Button, ButtonPrimary, ConfirmDialog, EmptyState, Field, Input, List, ListRow, Notice, PageHeader, Section, Tag, ListDetail } from '@app/design';
 
+import { APP_NAME } from '../app-name';
 import { $api, errorMessage, idempotencyKey, useAttempts } from '../api/client';
 import { EditSheet, useOpenEditor, useDraft } from '../edits';
 import type { components } from '../api/schema.gen';
@@ -104,7 +105,7 @@ export function HomeTilesPage() {
       <ConfirmDialog
         open={removing !== null}
         title={removing ? `Remove ${removing.label}?` : ''}
-        description="It leaves the wall display, and OpenCozy drops what your home still sends for it."
+        description={`It leaves the wall display, and ${APP_NAME} drops what your home still sends for it.`}
         confirmLabel="Remove"
         tone="danger"
         pending={remove.isPending}

@@ -11,6 +11,7 @@ use super::{
     work::{Change, Look},
 };
 use crate::{
+    APP_NAME,
     answer::{Answer, nothing, ok},
     apple::{self, Notification, Sent},
     fault::{Fault, must, refuse},
@@ -228,7 +229,7 @@ fn words(what: Option<What>, when: &str) -> Words {
         Some(What::Asked(item)) => (
             Some([
                 "Something needs your OK".into(),
-                "Open OpenCozy to see it.".into(),
+                format!("Open {APP_NAME} to see it."),
             ]),
             item.to_string(),
             json!({"type": "approval.pending", "itemId": item}),
@@ -245,16 +246,20 @@ fn words(what: Option<What>, when: &str) -> Words {
         ),
         Some(What::NotLocked(device)) => notice(
             "A child’s iPad isn’t locked",
-            "Its apps are open, also without time. Devices in OpenCozy says what to do.",
+            &format!(
+                "Its apps are open, also without time. Devices in {APP_NAME} says what to do."
+            ),
             format!("lock/{device}"),
         ),
         Some(What::LockedLate(device)) => notice(
             "A child’s iPad locked too late",
-            "Its time was over, and its apps may have stayed open. Devices in OpenCozy says since when.",
+            &format!(
+                "Its time was over, and its apps may have stayed open. Devices in {APP_NAME} says since when."
+            ),
             format!("late/{device}"),
         ),
         Some(What::HouseSilent) => notice(
-            "Your home has lost touch with OpenCozy",
+            &format!("Your home has lost touch with {APP_NAME}"),
             "Paid TV time can’t start until it is back.",
             "house".into(),
         ),
@@ -265,38 +270,40 @@ fn words(what: Option<What>, when: &str) -> Words {
         ),
         Some(What::WallMoved(wall)) => notice(
             "A wall screen is on another network",
-            "If you didn’t move it, remove it in OpenCozy.",
+            &format!("If you didn’t move it, remove it in {APP_NAME}."),
             format!("wall/{wall}"),
         ),
         Some(What::BackupFailed) => notice(
             "Backups have stopped working",
-            "OpenCozy still works. The newest backup is more than two days old.",
+            &format!("{APP_NAME} still works. The newest backup is more than two days old."),
             "backup".into(),
         ),
         Some(What::ParentAdded(parent)) => notice(
             "A parent was added",
-            "Whoever runs OpenCozy for you did this. If you don’t know about it, ask them.",
+            &format!(
+                "Whoever runs {APP_NAME} for you did this. If you don’t know about it, ask them."
+            ),
             format!("parent/{parent}"),
         ),
         Some(What::GoogleRefused(account)) => notice(
             "Google wants you to sign in again",
-            "Until then its calendars don’t update. Open Calendars in OpenCozy.",
+            &format!("Until then its calendars don’t update. Open Calendars in {APP_NAME}."),
             format!("google/{account}"),
         ),
         Some(What::Ends(Thing::SignIn, phone)) => notice(
             "This phone’s sign-in ends soon",
             &format!(
-                "It ends {when}, and with it these notifications. Open OpenCozy, tap the bell and sign in again."
+                "It ends {when}, and with it these notifications. Open {APP_NAME}, tap the bell and sign in again."
             ),
             format!("sign-in/{phone}"),
         ),
         Some(What::Ends(Thing::PhonesApp, phone)) => notice(
-            "OpenCozy on this phone ends soon",
+            &format!("{APP_NAME} on this phone ends soon"),
             &format!("The app stops opening {when}. Install it again before then."),
             format!("app/{phone}"),
         ),
         Some(What::Ends(Thing::ChildsApp, device)) => notice(
-            "OpenCozy on a child’s iPad ends soon",
+            &format!("{APP_NAME} on a child’s iPad ends soon"),
             &format!("The app stops opening {when}. Install it again before then."),
             format!("app/{device}"),
         ),

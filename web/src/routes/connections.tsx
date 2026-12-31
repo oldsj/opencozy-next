@@ -4,6 +4,7 @@ import { Plug } from 'lucide-react';
 
 import { Button, CheckCircle, ConfirmDialog, EmptyState, Input, List, ListRow, Notice, PageHeader, ProfileAvatar, Section, SegmentedControl, Sheet, ListDetail } from '@app/design';
 
+import { APP_NAME } from '../app-name';
 import { $api, errorMessage, idempotencyKey, isAnswer, useAttempts, type Child } from '../api/client';
 import { EditSheet, useOpenEditor } from '../edits';
 import type { components, paths } from '../api/schema.gen';
@@ -259,7 +260,7 @@ export function ConnectionsPage() {
         open={secret !== null}
         onClose={() => { setSecret(null); }}
         title={secret ? `Key for ${secret.name}` : ''}
-        description="Copy it into the service now. OpenCozy won’t show it again; if you lose it, revoke this one and add another."
+        description={`Copy it into the service now. ${APP_NAME} won’t show it again; if you lose it, revoke this one and add another.`}
         footer={<Button variant="primary" onClick={() => { setSecret(null); }}>Done</Button>}
       >
         <div className="grid gap-3">

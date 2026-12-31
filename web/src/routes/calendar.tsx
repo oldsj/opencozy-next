@@ -24,6 +24,7 @@ import {
   Tag,
 } from '@app/design';
 
+import { APP_NAME } from '../app-name';
 import { $api, errorCode, errorMessage, idempotencyKey, useAttempts } from '../api/client';
 import { EditSheet, useOpenEditor, useChanged, useDiscard } from '../edits';
 import { RouterButtonLink } from '../link';
@@ -39,13 +40,13 @@ type Color = CalendarSource['color'];
 
 // Sync errors, one sentence each for adults.
 export const calendarErrorText: Record<ErrorCode, string> = {
-  timeout: 'The calendar took too long to answer. OpenCozy will try again soon.',
+  timeout: `The calendar took too long to answer. ${APP_NAME} will try again soon.`,
   not_found: 'The calendar address no longer exists. Check the link, or remove it.',
   access_denied: 'The calendar refused access. It may have been made private.',
   too_large: 'The calendar is too big to load. Try a calendar with fewer past events.',
-  invalid_calendar: 'That address isn’t a calendar OpenCozy can read.',
-  too_many_events: 'The calendar has more events than OpenCozy can show. Older ones were left out.',
-  rate_limited: 'The provider asked OpenCozy to slow down. It will try again later.',
+  invalid_calendar: `That address isn’t a calendar ${APP_NAME} can read.`,
+  too_many_events: `The calendar has more events than ${APP_NAME} can show. Older ones were left out.`,
+  rate_limited: `The provider asked ${APP_NAME} to slow down. It will try again later.`,
   house_silent: 'Nothing has come from home for a while. Check what sends it.',
   token_expired: 'The sign-in has expired. Sign in again to keep it up to date.',
 };
@@ -439,7 +440,7 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
                 type="url"
                 inputMode="url"
                 maxLength={2048}
-                hint="Starts with https:// or webcal://. OpenCozy never shows it again."
+                hint={`Starts with https:// or webcal://. ${APP_NAME} never shows it again.`}
                 value={form.url}
                 onChange={(e) => { setForm({ ...form, url: e.target.value }); }}
                 required
@@ -470,7 +471,7 @@ export function CalendarsPage({ google, connection }: { google?: GoogleOutcome |
       <ConfirmDialog
         open={removing !== null}
         title={removing ? `Remove ${removing.name}?` : ''}
-        description="Its events leave OpenCozy, along with who they were for. To have it back, add it again."
+        description={`Its events leave ${APP_NAME}, along with who they were for. To have it back, add it again.`}
         confirmLabel="Remove"
         tone="danger"
         pending={remove.isPending}

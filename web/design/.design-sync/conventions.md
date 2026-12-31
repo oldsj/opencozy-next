@@ -63,7 +63,7 @@ Icons come from `lucide-react` (named imports, default stroke) and stay paired w
 
 - A person's column is a `PersonCard` inside a `PeopleBoard`; routines and chores are `TaskGroup`s of `TaskRow`s. Rows take the person's `--profile-wash`.
 - Use `celebrate` only when the server records this screen’s first send. Both `pending` and `complete` settle with a soft sound. Only `complete` pops the check and counts up new points. A later approval stays quiet.
-- Show stale or offline data with a `ConnectionBanner` above the content; the TopBar's `StatusPill` only flags it.
+- Show stale or offline data with a `ConnectionBanner` above the content (`app` is the app's name); the TopBar's `StatusPill` only flags it.
 - Display pairing uses `CodeInput` (six characters, no autocomplete).
 
 ## Inbox and rewards (slice two)

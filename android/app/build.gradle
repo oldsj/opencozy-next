@@ -10,6 +10,9 @@ def valueFrom = { String property, String env ->
 }
 def suggestedOrigin = (valueFrom('opencozyOrigin', 'OPENCOZY_ORIGIN') ?: '').replace('\\', '\\\\').replace('"', '\\"')
 
+// The name people see: one line, for every part of the product.
+def appName = rootProject.file('../name.xcconfig').readLines().find { it.startsWith('APP_NAME = ') }.substring('APP_NAME = '.length()).trim()
+
 def keystore = valueFrom('opencozyKeystore', 'OPENCOZY_RELEASE_KEYSTORE')
 def keyAlias = valueFrom('opencozyKeyAlias', 'OPENCOZY_RELEASE_KEY_ALIAS')
 def storePassword = valueFrom('opencozyStorePassword', 'OPENCOZY_RELEASE_STORE_PASSWORD')
@@ -26,6 +29,10 @@ android {
         targetSdk 35
         versionCode((findProperty('versionCode') ?: '1').toString().toInteger())
         versionName((findProperty('versionName') ?: '0.1.0').toString())
+        // Beside the others in res/values/strings.xml.
+        resValue 'string', 'app_name', "${appName} Display"
+        resValue 'string', 'setup_body', "Type your ${appName} address. The display then shows a code to pair it from Manage → Displays."
+        resValue 'string', 'problem_title', "Can’t reach ${appName}"
         buildConfigField 'String', 'SUGGESTED_ORIGIN', "\"${suggestedOrigin}\""
     }
 
@@ -58,6 +65,7 @@ android {
 
     buildFeatures {
         buildConfig true
+        resValues true
     }
 
     lint {
