@@ -29,7 +29,7 @@ struct OpenWithoutTimeTests {
         #expect(lock.update(unlockedUntil: Self.at(20).wall, clock: Self.at(0)) == .shielded)
         #expect(lock.reconcile(clock: Self.at(2)) == .shielded, "however often the app looks")
         #expect(lock.waitsForMonitor(clock: Self.at(2)))
-        #expect(DeviceLockReport(lock, permitted: true, clock: Self.at(2)).state == .locked)
+        #expect(DeviceLockReport(lock, permitted: true, clock: Self.at(2)).openSeconds == 18 * 60, "it may open when the app can't say so")
         // The call comes, with the app closed.
         lock.monitorCalled()
         #expect(lock.reconcile(clock: Self.at(3), context: .intervalStart) == .unlocked(until: Self.at(20).wall))

@@ -244,7 +244,7 @@ struct ParentSetupView: View {
                     announceLock()
                 }
             } else {
-                Button("Open for 30 minutes") {
+                Button(opening ? "Opening…" : "Open for 30 minutes") {
                     opening = true
                     Task {
                         let problem = await model.openForParent()

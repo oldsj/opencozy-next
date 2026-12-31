@@ -44,7 +44,7 @@ final class AppModel {
     @ObservationIgnored private var reported: (report: DeviceLockReport, at: ClockReading)?
     /// Right after a start the system can say for a moment that there is no permission.
     @ObservationIgnored var permissionDelay: Duration = .seconds(10)
-    /// How long the app waits for iOS to call the monitor before it says that a device couldn't be opened.
+    /// How long a sync waits for iOS to call the monitor.
     @ObservationIgnored var monitorDelay: Duration = .seconds(10)
     /// The clock a late lock is measured with. Tests bring their own: the time since the last start counts.
     @ObservationIgnored var clockNow: () -> ClockReading = { .now() }
@@ -250,9 +250,9 @@ final class AppModel {
     /// Waits while the lock waits for the monitor (`ScreenTimeLock.waitsForMonitor`). Returns whether the device
     /// has opened since the app last looked. If the app is suspended here, the monitor opens it all the same.
     @discardableResult
-    private func monitorAnswered() async -> Bool {
+    private func monitorAnswered(within patience: Int = 1) async -> Bool {
         guard enforces, lockOutcome == .shielded else { return false }
-        let deadline = ContinuousClock.now + monitorDelay
+        let deadline = ContinuousClock.now + monitorDelay * patience
         while lock.waitsForMonitor(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(250)) }
         guard !lock.waitsForMonitor() else { return false }
         apply(lock.reconcile())
@@ -657,7 +657,8 @@ final class AppModel {
     func openForParent() async -> String? {
         if let openingNeeds { return openingNeeds }
         apply(lock.openForParent())
-        await monitorAnswered()
+        // Longer than a sync, which may run in the background: a parent stands beside it.
+        await monitorAnswered(within: 3)
         if openedByParentUntil != nil { return nil }
         // Not later either, when nobody expects it.
         if lock.openedByParent() != nil { closeForParent() }
