@@ -1,4 +1,6 @@
-@import '../../src/index.css';
+/* Not the app's index.css: that one leaves this folder out. */
+@import 'tailwindcss' source(none);
+@import '@app/design/styles.css';
 @source '../../src';
 @source '../../design/src';
 @source '../src';

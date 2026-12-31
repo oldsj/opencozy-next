@@ -61,7 +61,7 @@ jobs:
           }
           part go '^(cmd|internal|tools|charts|scripts)/|^web/[^/]+\.go$|^(go\.mod|go\.sum|sqlc\.yaml|Dockerfile|\.dockerignore|\.golangci\.yml|\.github/workflows/ci\.yml)$'
           part web '^(web|api)/|^(redocly\.yaml|\.node-version|Makefile|\.github/workflows/ci\.yml)$'
-          part locks '^cloud/(Cargo\.lock|package-lock\.json|osv-scanner\.toml)$'
+          part locks '^cloud/(Cargo\.lock|package-lock\.json|osv-scanner\.toml)$|^house-agent/(Cargo\.lock|cameras/package-lock\.json)$'
 
   web:
     name: Contract, web lint and unit tests
@@ -85,7 +85,7 @@ jobs:
       - run: make gen-check
       - run: make lint
       - run: make test
-      # The click-through still builds, and none of it is in the app's build.
+      # The click-throughs still build, and none of them is in the app's build.
       - run: make demo
 
   lint-go:

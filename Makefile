@@ -112,7 +112,7 @@ lint-go:
 
 .PHONY: lint-web
 lint-web:
-	cd web && pnpm exec tsc -b && pnpm exec eslint .
+	cd web && pnpm exec tsc -b && pnpm exec tsc -p house && pnpm exec eslint .
 
 .PHONY: lint-api
 lint-api:
@@ -124,11 +124,13 @@ design: ## Design system (web/design): build the previews, then check tokens, @d
 	$(PNPM) check:design
 
 .PHONY: demo
-demo: ## The click-through (web/demo) in web/demo/dist, and a check that none of it is in the app's build
+demo: ## The click-throughs (web/demo and web/house) in their dist folders, and a check that none of them is in the app's build
 	$(PNPM) build:demo
+	$(PNPM) build:house
 	$(PNPM) build
 	@grep -rqF 'Made-up family' web/demo/dist
-	@! grep -rlF -e 'Made-up family' -e 'demo-strip' -e 'Maple House' web/dist
+	@grep -rqF 'Tide Cottage' web/house/dist && grep -rqF 'practice-grid' web/house/dist
+	@! grep -rlF -e 'Made-up family' -e 'demo-strip' -e 'Maple House' -e 'Tide Cottage' -e 'practice-grid' web/dist
 
 .PHONY: test
 test: test-web ## Web unit tests
@@ -140,6 +142,7 @@ test-go: $(DB_UP) ## Go tests (race, against real Postgres)
 .PHONY: test-web
 test-web:
 	cd web && pnpm exec vitest run
+	cd web && pnpm exec vitest run --config house/vite.config.ts
 	node --test web/scripts/*.test.mjs
 
 .PHONY: build-go
@@ -154,9 +157,10 @@ check-e2e-build: ## The Go e2e tag opens 127.0.0.1 to two clients only, and the 
 	go test -tags e2e -run TestE2EBuild ./internal/egress/
 
 .PHONY: security
-security: ## pnpm audit, and osv-scanner on the web's and the server's lockfiles
+security: ## pnpm audit, and osv-scanner on the lockfiles of the web, the server and the house agent
 	$(PNPM) audit --audit-level=moderate
-	$(GOTOOL) osv-scanner scan source -L web/pnpm-lock.yaml -L cloud/Cargo.lock -L cloud/package-lock.json
+	$(GOTOOL) osv-scanner scan source -L web/pnpm-lock.yaml -L cloud/Cargo.lock -L cloud/package-lock.json \
+		-L house-agent/Cargo.lock -L house-agent/cameras/package-lock.json
 
 .PHONY: security-go
 security-go: ## govulncheck, and osv-scanner on the Go modules (tools included)
@@ -200,6 +204,12 @@ cloud: ## The server in cloud/ (not in `make ci`, its own workflow runs it; need
 	cd cloud && cargo clippy --locked --package opencozy --target wasm32-unknown-unknown --features local -- -D warnings
 	cd cloud && cargo test --locked --workspace --exclude opencozy
 	cd cloud && npm ci && npm test
+
+.PHONY: house-agent
+house-agent: ## The house agent (not in `make ci`, its own workflow runs it; needs rustup): format, clippy, and its tests on 127.0.0.1:7221-7224
+	cd house-agent && cargo fmt --all --check
+	cd house-agent && cargo clippy --locked --workspace --all-targets -- -D warnings
+	cd house-agent && cargo test --locked --workspace
 
 .PHONY: ci
 ci: gen-check lint design test demo security ## What CI runs for the web app, design system and contract
