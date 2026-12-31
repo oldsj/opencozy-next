@@ -55,7 +55,7 @@ export function SetupHelp({ help }: { help: Help }) {
         <Panel heading="This month">
           <p className="tabular-nums">
             {help.usedThisMonth}{setup && ` of ${String(setup.questionsAMonth)}`} questions for the family
-            {help.centsThisMonth !== undefined && ` · At least ${usd.format(help.centsThisMonth / 100)}`}
+            {!!help.centsThisMonth && ` · At least ${usd.format(help.centsThisMonth / 100)}`}
           </p>
           {setup && <div className="mt-3">
             {help.on ? <RouterButtonLink to="/help">Ask a question</RouterButtonLink>
