@@ -116,7 +116,7 @@ first backup. It checks each step, and after a failure the same command goes on 
 **Another address:** `move` keeps the family, the keys and the rule at Access. The old address works until the new one leads to the
 Worker, and is guarded until it is gone; `move` with the old address goes back. Parents sign in again, and every iPad and wall screen
 is paired again, because each keeps the address that it was paired at. Whatever else knows the address is changed by hand: the
-house's keys and the return address of Google's client for calendars.
+house's settings (its keys stay) and the return address of Google's client for calendars.
 
 `test/first.test.mjs` runs the script against a made-up account (`local/up/`).
 
