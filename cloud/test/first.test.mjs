@@ -234,6 +234,9 @@ test("the app moves to another address with the same rule, and the old one stays
       return { host: cloud.app.vars.HOST, leads: cloud.domains.map(({ hostname }) => hostname), aud, guarded: [domain, destinations.map(({ uri }) => uri)] };
     };
     const before = now();
+    // Access names the other parent first. The operator stays who it was.
+    const people = (name) => cloud.rules.find((one) => one.name === name).policies[0].include.map(({ email }) => email.email);
+    cloud.rules.find(({ name }) => name === "opencozy").policies[0].include.unshift({ email: { email: kit } });
 
     // Its own address changes nothing.
     const same = await run(cloud, "move", { ...answers, "The new address of the app": HOST });
@@ -260,6 +263,7 @@ test("the app moves to another address with the same rule, and the old one stays
     assert.equal(back.code, 0, back.screen + back.errors);
     assert.deepEqual(now(), before);
     assert.deepEqual([cloud.secrets, cloud.rules.length], [secrets, 3], "the same keys and rules");
+    assert.deepEqual([people("opencozy"), people("opencozy-operator")], [[kit, olive], [olive]]);
     for (const { report } of [same, refused, moved, rest, back]) for (const one of [HOST, OTHER, "olive", "made-up"]) assert.ok(!report.includes(one), `${one} in the report:\n${report}`);
   } finally {
     await cloud.close();

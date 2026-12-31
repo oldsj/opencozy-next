@@ -299,7 +299,7 @@ const people = (name, emails) => ({ name, decision: "allow", include: emails.map
 
 /** The rules at Access, exactly as cloud/README.md wants them, and read again afterwards. Anything else ends it here. While the app
  *  moves it has two addresses, the new one first. */
-async function theRules({ hosts, google, parents }) {
+async function theRules({ hosts, google, parents, operator = parents[0] }) {
   const guard = (name, uris, session_duration, emails) => ({
     name, type: "self_hosted", domain: uris[0], destinations: uris.map((uri) => ({ type: "public", uri })),
     session_duration, allowed_idps: [google], auto_redirect_to_identity: true, app_launcher_visible: false,
@@ -311,7 +311,7 @@ async function theRules({ hosts, google, parents }) {
   const operatorHost = `${OPERATOR}.${subdomain}.workers.dev`;
   const wanted = [
     guard(APP, hosts.map((host) => `${host}/signin`), "0s", parents),
-    guard(OPERATOR, [operatorHost], "30m", parents.slice(0, 1)),
+    guard(OPERATOR, [operatorHost], "30m", [operator]),
   ];
   const list = () => must("list the rules at Access", MAY.rules, "GET", "access/apps?per_page=100");
   const places = (rule) => [rule.domain, ...(rule.self_hosted_domains ?? []), ...(rule.destinations ?? []).map(({ uri }) => uri)].filter(Boolean).map((uri) => uri.split("/")[0]);
@@ -767,8 +767,9 @@ async function move() {
   if (!made.rules.includes(rule.id)) remember({ rules: [...made.rules, rule.id] });
   const parents = rule.policies[0].include.map(({ email }) => email.email);
   for (const one of parents) hidden.add(one);
+  const { email: operator } = await theOperator(); // from its own rule: the parents may come in any order
   const guarded = async (hosts) => {
-    const { audience } = await theRules({ hosts, google: rule.allowed_idps[0], parents });
+    const { audience } = await theRules({ hosts, google: rule.allowed_idps[0], parents, operator });
     if (audience !== vars.ACCESS_AUDIENCE) stop("Access made another rule instead of changing this one. Nobody signs in like this.");
   };
   await guarded([host, ...old.map(({ hostname }) => hostname)]);
