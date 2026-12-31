@@ -8,7 +8,8 @@ import { start } from "../local/world.mjs";
 const world = await start();
 after(() => world.close());
 
-/** Tables and columns that aren't in the file. Every `id` and `version` is left out: they only hold the rest together. */
+/** Tables and columns that aren't in the file. Of rows there is one kind: a view that is another parent's own, which is
+ *  private to them (`displays.test.mjs`). Every `id` and `version` is left out: they only hold the rest together. */
 const LEFT_OUT = {
   backup: "how the backups are doing",
   "calendar.fails": "when it is tried again",

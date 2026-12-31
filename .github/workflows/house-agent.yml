@@ -1,0 +1,35 @@
+name: House agent
+
+# Checks the program for the house in house-agent/ (`make house-agent`), only when it changes. Its tests talk only to
+# themselves, on 127.0.0.1. It publishes nothing.
+#
+# Public repository: GitHub-hosted runners only, never self-hosted.
+
+on:
+  push:
+    branches: [main]
+    paths: [house-agent/**, Makefile, .github/workflows/house-agent.yml]
+  pull_request:
+    paths: [house-agent/**, Makefile, .github/workflows/house-agent.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Format, clippy and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner has rustup; this installs what house-agent/rust-toolchain.toml pins.
+      - run: rustup toolchain install --no-self-update
+        working-directory: house-agent
+      - run: make house-agent

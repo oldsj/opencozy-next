@@ -24,7 +24,7 @@ export function ParentsPage() {
   const [removing, setRemoving] = useState<Adult | null>(null);
   const [withMade, setWithMade] = useState(true);
 
-  // What the one who is being removed has paired, made or added. Their assistants go with them anyway.
+  // What the one who is being removed has paired, made or added. Their assistants and own displays go with them anyway.
   const asks = { enabled: removing !== null };
   const walls = $api.useQuery('get', '/displays', {}, asks);
   const devices = $api.useQuery('get', '/devices', {}, asks);
@@ -34,7 +34,7 @@ export function ParentsPage() {
   const theirKeys = theirs(keys.data?.items).filter((c) => c.kind === 'service');
   const theirDevices = theirs(devices.data?.devices);
   const made = [
-    ...theirs(walls.data).map((d) => `${d.name} (wall display)`),
+    ...theirs(walls.data).filter((d) => !d.owner).map((d) => `${d.name} (wall display)`),
     ...theirDevices.map((d) => `${d.name} (child’s device)`),
     ...theirKeys.map((c) => `${c.name} (house key)`),
     ...theirs(calendars.data?.calendars).map((c) => `${c.name} (calendar link)`),
@@ -106,7 +106,7 @@ export function ParentsPage() {
       <ConfirmDialog
         open={removing !== null}
         title={removing ? `Remove ${removing.name}?` : ''}
-        description="They are signed out everywhere at once, on phones too, and their Google calendars are disconnected. What they did stays in the history."
+        description="They are signed out everywhere at once, on phones too, and their Google calendars are disconnected. Displays and views that are only theirs go too. What they did stays in the history."
         confirmLabel="Remove"
         tone="danger"
         pending={remove.isPending || walls.isLoading || devices.isLoading || keys.isLoading || calendars.isLoading}

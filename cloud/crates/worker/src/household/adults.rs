@@ -7,7 +7,7 @@ use super::{
     credentials::{self, Caller},
     devices, google,
     live::Topic,
-    people,
+    people, views,
     work::{Change, Look},
 };
 use crate::{
@@ -156,8 +156,9 @@ fn let_in(change: &Change, address: &str) -> Result<(), Fault> {
     credentials::open_door(change, &must(door::of_address(change.env, address))?, None)
 }
 
-/// Their address leads nowhere now, and all their sessions end, on phones and in assistants too. What they
-/// have offered to a new device is no offer any more.
+/// Their address leads nowhere now, and all their sessions end, on phones, in assistants and on their own
+/// wall screens too. What they have offered to a new device is no offer any more. Their own views go, so that
+/// whoever comes in with another address doesn't find them.
 fn shut_out(change: &Change, id: Uuid, address: &str) -> Result<(), Fault> {
     let door = must(door::of_address(change.env, address))?;
     credentials::close_door(change, &door)?;
@@ -167,7 +168,7 @@ fn shut_out(change: &Change, id: Uuid, address: &str) -> Result<(), Fault> {
     )?;
     devices::withdraw_offers(change, id)?;
     credentials::remove_all_of(change, id)?;
-    Ok(())
+    views::remove_all_of(change, id)
 }
 
 /// Every parent who hasn't been removed: their ID and address.

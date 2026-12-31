@@ -154,6 +154,31 @@ describe('one pairing', () => {
   }
   const today = (queryClient: QueryClient) => queryClient.getQueryData(['display', 'today']);
 
+  it('keeps mixed pages and chores without saving house cards, permissions, tiles or private plans', async () => {
+    server = { ...counts, who: () => json(200, {
+      household: maple, scopes: ['today', 'home'],
+      pages: [{ id: 'p1', name: 'Morning', cards: [
+        { kind: 'today', size: 'full' }, { kind: 'house', houseCardId: 'opaque', size: 'half' },
+        { kind: 'home', size: 'half' }, { kind: 'training', size: 'full' },
+      ] }],
+    }) };
+    const { device, queryClient } = open();
+    await is(device, 'online');
+    await queryClient.query({ queryKey: ['display', 'home'], queryFn: () => 'Deck light', ...keep });
+    await queryClient.query({ queryKey: ['house', 'gate'], queryFn: () => 'Camera', ...keep });
+    await queryClient.query({ queryKey: ['display', 'today'], queryFn: () => 'Feed the cat', ...keep });
+    expect(queryClient.getQueryData(['display', 'session'])).toMatchObject({ scopes: ['today', 'home'] });
+    close();
+    expect(JSON.stringify(localStorage)).not.toMatch(/houseCardId|opaque|home|training|Deck light|gate|Camera/);
+    server = noNetwork;
+    const next = open();
+    await is(next.device, 'offline');
+    expect(today(next.queryClient)).toBe('Feed the cat');
+    expect(next.queryClient.getQueryData(['display', 'session'])).toMatchObject({
+      scopes: ['today'], pages: [{ id: 'p1', name: 'Morning', cards: [{ kind: 'today', size: 'full' }] }],
+    });
+  });
+
   it('keeps its day and ticks through a lost network and error pages, also a 401 or 403 that isn’t OpenCozy’s', async () => {
     for (const who of [none, () => errorPage(401), () => errorPage(403), () => errorPage(502)]) {
       const { device, queryClient } = await restartedWall({ ...counts, who });

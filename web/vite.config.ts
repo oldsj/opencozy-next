@@ -16,7 +16,24 @@ const offlineWorker = (): Plugin => ({
   generateBundle: {
     order: 'post',
     handler(_options, bundle) {
-      const files = ['/', '/favicon.svg', ...Object.keys(bundle).filter((file) => file.startsWith('assets/')).map((file) => `/${file}`)];
+      // Cache only the entry and its static dependencies. The optional
+      // Home import and its CSS must never be necessary to open a day.
+      const files = ['/', '/favicon.svg'];
+      const seen = new Set<string>();
+      function include(name: string) {
+        if (seen.has(name)) return;
+        seen.add(name);
+        files.push('/' + name);
+        const file = bundle[name];
+        if (file.type !== 'chunk') return;
+        file.imports.forEach(include);
+        file.viteMetadata?.importedCss.forEach(include);
+        file.viteMetadata?.importedAssets.forEach(include);
+      }
+      for (const file of Object.values(bundle)) {
+        if (file.type === 'chunk' && file.isEntry) include(file.fileName);
+        if (file.type === 'asset' && file.fileName.endsWith('.ttf')) include(file.fileName);
+      }
       const source = readFileSync(new URL('src/offline/worker.js', import.meta.url), 'utf8');
       const version = createHash('sha256').update(source).update(files.join()).digest('hex').slice(0, 12);
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: source.replace('__FILES__', () => JSON.stringify(files)).replace('__VERSION__', version) });
@@ -45,6 +62,6 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['src/test/setup.ts'],
-    include: ['src/**/*.test.{ts,tsx}', 'design/src/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}', 'demo/*.test.ts', 'design/src/**/*.test.{ts,tsx}'],
   },
 });

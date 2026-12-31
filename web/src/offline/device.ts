@@ -5,7 +5,7 @@ import { onlineManager, type QueryClient } from '@tanstack/react-query';
 
 import { client, isAnswer } from '../api/client';
 import { createLive, waitMs } from './live';
-import { answersOf, pairingOf, read, restore, storage, write, type Place, type Saved, type Tick, type Who } from './saved';
+import { answersOf, pairingOf, read, restore, storage, write, keep, type DisplaySession, type Place, type Saved, type Tick, type Who } from './saved';
 
 export interface DeviceState {
   /** `ended`: not paired, or no longer. */
@@ -43,11 +43,11 @@ async function answered(response: Response): Promise<boolean> {
 
 // Only a wall may ask the one and only a child's page the other. A 403 is someone else's browser, like a
 // parent's: it has to be paired.
-async function ask(place: Place): Promise<Who | 'ended' | 'away'> {
+async function ask(place: Place): Promise<{ who: Who; session?: DisplaySession } | 'ended' | 'away'> {
   const init = { signal: AbortSignal.timeout(ANSWER_MS) };
   try {
     const { data, error, response } = place === 'kid' ? await client.GET('/device/session', init) : await client.GET('/display/session', init);
-    if (data) return 'child' in data ? { household: data.household, child: data.child } : { household: data.household };
+    if (data) return 'child' in data ? { who: { household: data.household, child: data.child } } : { who: { household: data.household }, session: data };
     return [401, 403].includes(response.status) && isAnswer(error) ? 'ended' : 'away';
   } catch {
     return 'away';
@@ -108,8 +108,7 @@ export function createDevice(place: Place, queryClient: QueryClient) {
     for (const listener of listeners) listener();
   };
   const save = (next: Saved | undefined) => {
-    saved = next;
-    write(name, saved);
+    saved = write(name, next);
     writtenAt = Date.now();
   };
   const heard = () => {
@@ -152,10 +151,17 @@ export function createDevice(place: Place, queryClient: QueryClient) {
     queryClient.clear();
   };
 
-  function here(who: Who) {
+  function here({ who, session }: { who: Who; session?: DisplaySession }) {
     const { status } = state;
     if (saved && saved.pairing !== pairingOf(who)) forget();
     if (status === 'starting') restore(queryClient, saved);
+    // A restored session has only the family cards. Use the answer from
+    // this pairing immediately, before mounting the board or asking the house.
+    if (session) {
+      const key = ['display', 'session'];
+      queryClient.setQueryDefaults(key, keep);
+      queryClient.setQueryData(key, session);
+    }
     save({ pairing: pairingOf(who), reachedAt: Date.now(), ticks: saved?.ticks ?? [], day: { who, answers: answersOf(queryClient) } });
     set({ status: 'online', who, since: undefined });
     showTicks();

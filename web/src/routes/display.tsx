@@ -1,10 +1,13 @@
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
 import { AppFrame, Notice, PageHeader, useSurface } from '@app/design';
 
 import { client } from '../api/client';
+import { LocalHome } from '../local-home';
+import { keep, type Who } from '../offline/saved';
 import { FamilyZone } from '../offline/clock';
-import { DeviceProvider, useDevice } from '../offline/on-device';
+import { DeviceProvider, useDevice, usePoll } from '../offline/on-device';
 import { CantReach } from '../offline/notices';
 import { TodayBoard } from './today';
 
@@ -23,9 +26,31 @@ export function DisplayPage() {
 
 function Display() {
   const { status, who, paired } = useDevice();
-  if (who) return <FamilyZone value={who.household.timeZone}><TodayBoard key={who.household.id} household={who.household} /></FamilyZone>;
+  if (who) return <Paired key={who.household.id} household={who.household} />;
   if (status === 'ended') return <Pairing onPaired={paired} />;
   return status === 'offline' ? <CantReach /> : null;
+}
+
+function Paired({ household }: Pick<Who, 'household'>) {
+  // What this wall display may show, and the pages a parent chose for it.
+  const session = useQuery({
+    queryKey: ['display', 'session'],
+    queryFn: async () => {
+      const { data } = await client.GET('/display/session');
+      if (!data) throw new Error('What this display shows could not be loaded.');
+      return data;
+    },
+    staleTime: 5 * 60_000,
+    refetchInterval: usePoll(5 * 60_000),
+    ...keep,
+  });
+  return (
+    <FamilyZone value={household.timeZone}>
+      <LocalHome enabled={session.data?.household.id === household.id && session.data.scopes.includes('home')}>
+        <TodayBoard household={household} session={session.isLoading ? undefined : session.data ?? null} />
+      </LocalHome>
+    </FamilyZone>
+  );
 }
 
 // How long to wait before asking again: the server's Retry-After when it sent one (429, 503).

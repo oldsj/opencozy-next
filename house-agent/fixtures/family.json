@@ -1,0 +1,42 @@
+{
+  "household": {
+    "id": "10000000-0000-4000-8000-000000000001",
+    "name": "Tide Cottage",
+    "timeZone": "America/New_York",
+    "version": 1
+  },
+  "pages": [
+    {
+      "id": "50000000-0000-4000-8000-000000000001",
+      "name": "Today",
+      "cards": [{ "kind": "today", "size": "full" }, { "kind": "meals", "size": "full" }]
+    }
+  ],
+  "children": [
+    {
+      "id": "20000000-0000-4000-8000-000000000001",
+      "name": "Abby", "color": "sky", "points": 47,
+      "chores": [
+        {"id": "30000000-0000-4000-8000-000000000001", "title": "Feed the cat", "points": 4},
+        {"id": "30000000-0000-4000-8000-000000000002", "title": "Water the plants", "points": 5}
+      ]
+    },
+    {
+      "id": "20000000-0000-4000-8000-000000000002",
+      "name": "Ezra", "color": "sage", "points": 38,
+      "chores": [
+        {"id": "30000000-0000-4000-8000-000000000003", "title": "Put the shoes away", "points": 3},
+        {"id": "30000000-0000-4000-8000-000000000004", "title": "Take out the recycling", "points": 6}
+      ]
+    },
+    {
+      "id": "20000000-0000-4000-8000-000000000003",
+      "name": "Noor", "color": "lilac", "points": 34,
+      "chores": [
+        {"id": "30000000-0000-4000-8000-000000000005", "title": "Set the table", "points": 4},
+        {"id": "30000000-0000-4000-8000-000000000006", "title": "Put the toys away", "points": 3}
+      ]
+    }
+  ],
+  "dinners": ["Tomato soup", "Tacos", "Pasta with peas", "Chicken and rice", "Pizza", "Leftovers", "Pancakes"]
+}
