@@ -41,6 +41,15 @@ impl Topic {
     }
 }
 
+/// Something that changed.
+#[derive(PartialEq, Eq)]
+pub struct Told {
+    pub topic: Topic,
+    pub child: Option<Uuid>,
+    /// The credentials that may know of it. `None` is everybody who may fetch it.
+    pub only: Option<Vec<Uuid>>,
+}
+
 /// The most open sockets of one credential, such as a parent's session with many tabs. A screen that
 /// lost its connection comes back before the old one is known to be dead, so the oldest makes room.
 const SOCKETS: usize = 20;
@@ -97,14 +106,17 @@ pub fn end(state: &State, credentials: &[Uuid]) {
     }
 }
 
-pub fn tell(state: &State, told: &[(Topic, Option<Uuid>)], at: Moment) {
-    let mut messages: Vec<(Topic, String)> = Vec::new();
-    for (topic, child) in told {
+pub fn tell(state: &State, told: &[Told], at: Moment) {
+    let mut messages: Vec<(Topic, String, Option<Vec<String>>)> = Vec::new();
+    for Told { topic, child, only } in told {
         let message = match child {
             Some(child) => json!({"topic": topic, "childId": child}),
             None => json!({"topic": topic}),
         };
-        let message = (*topic, message.to_string());
+        let only = only
+            .as_ref()
+            .map(|only| only.iter().map(Uuid::to_string).collect());
+        let message = (*topic, message.to_string(), only);
         if !messages.contains(&message) {
             messages.push(message);
         }
@@ -118,11 +130,16 @@ pub fn tell(state: &State, told: &[(Topic, Option<Uuid>)], at: Moment) {
             hang_up(&socket);
             continue;
         };
-        for (topic, message) in &messages {
-            let hears = scopes.as_ref().is_none_or(|scopes| {
-                let needs = topic.scope();
-                needs.is_some_and(|needs| scopes.iter().any(|scope| scope == needs))
-            });
+        let whose = state.get_tags(&socket);
+        for (topic, message, only) in &messages {
+            let may_know = only
+                .as_ref()
+                .is_none_or(|only| whose.iter().any(|whose| only.contains(whose)));
+            let hears = may_know
+                && scopes.as_ref().is_none_or(|scopes| {
+                    let needs = topic.scope();
+                    needs.is_some_and(|needs| scopes.iter().any(|scope| scope == needs))
+                });
             if hears {
                 let _ = socket.send_with_str(message); // one that is just closing
             }

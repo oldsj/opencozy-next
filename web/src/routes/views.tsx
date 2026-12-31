@@ -2,30 +2,35 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, LayoutDashboard, X } from 'lucide-react';
 import { useState, type ReactNode, type SyntheticEvent } from 'react';
 
-import { Button, ButtonPrimary, ConfirmDialog, EmptyState, Input, List, ListRow, Notice, PageHeader, Section, SegmentedControl, ListDetail } from '@app/design';
+import { Button, ButtonPrimary, Checkbox, ConfirmDialog, EmptyState, Input, List, ListRow, Notice, PageHeader, Section, SegmentedControl, ListDetail } from '@app/design';
 
-import { $api, errorMessage, idempotencyKey, useAttempts, type Display } from '../api/client';
+import { $api, errorMessage, idempotencyKey, useAttempts, type Child, type Display } from '../api/client';
 import { EditSheet, useOpenEditor, useDraft } from '../edits';
 import type { components } from '../api/schema.gen';
 import { RouterButtonLink } from '../link';
 import { EditError } from './edit-error';
-import { cardKinds, cardLabels, type CardKind, type ViewCard } from './wall-view';
+import { cardKey, cardLabels, cardTitle, knownKinds, moved, withCard, type CardKind, type ViewCard } from './view-cards';
 
 export type View = components['schemas']['View'];
 type ViewBody = components['schemas']['NewView'];
+const MOST_CARDS = 24;
 
-
-/** The cards of a view that a display isn't allowed to show. */
-export function missingCards(view: View | undefined, display: Display): CardKind[] {
-  return view?.cards.map((c) => c.kind).filter((k) => !display.scopes.includes(cardLabels[k].scope)) ?? [];
+/** The kinds of cards in these views that a display isn't allowed to show. */
+export function missingCards(views: readonly View[], display: Display): CardKind[] {
+  const kinds = new Set(views.flatMap((v) => v.cards.map((c) => c.kind)));
+  return [...kinds].filter((k) => {
+    const { scope } = cardLabels[k];
+    return scope !== undefined && !display.scopes.includes(scope);
+  });
 }
 
-// Manage: the household's views. Each is a list of the wall's cards; Displays says which one shows where.
+// Manage: the household's views and the parent's own. Each is a page of a wall; Displays says which ones show where.
 export function ViewsPage() {
   const choose = useOpenEditor();
   const queryClient = useQueryClient();
   const views = $api.useQuery('get', '/views');
   const displays = $api.useQuery('get', '/displays');
+  const children = $api.useQuery('get', '/children');
   const refresh = () => Promise.all([
     queryClient.invalidateQueries({ queryKey: ['get', '/views'] }),
     queryClient.invalidateQueries({ queryKey: ['get', '/displays'] }),
@@ -40,21 +45,21 @@ export function ViewsPage() {
 
   const list = views.data?.views ?? [];
   const editing = open && open !== 'new' ? list.find((v) => v.id === open.id) : undefined;
-  const shownOn = (v: View) => displays.data?.filter((d) => d.viewId === v.id).map((d) => d.name) ?? [];
+  const shownOn = (v: View) => displays.data?.filter((d) => d.viewIds.includes(v.id)).map((d) => d.name) ?? [];
   const show = (what: typeof open) => { add.reset(); edit.reset(); setOpen(what); };
   const close = () => { setOpen(null); };
-  const save = (body: ViewBody) => {
-    const attempt = JSON.stringify([editing?.id, editing?.version, body]);
+  const save = ({ mine = false, ...body }: ViewBody) => {
+    const attempt = JSON.stringify([editing?.id, editing?.version, mine, body]);
     const done = { onSettled: attempts.settleIfAnswered(attempt), onSuccess: close };
     if (editing) edit.mutate({ params: { ...attempts.params(attempt), path: { viewId: editing.id } }, body: { ...body, expectedVersion: editing.version } }, done);
-    else add.mutate({ params: attempts.params(attempt), body }, done);
+    else add.mutate({ params: attempts.params(attempt), body: { ...body, mine } }, done);
   };
 
   return (
     <ListDetail prompt="Choose a view to edit">
       <PageHeader
         title="Views"
-        description="Which cards a wall display shows, and in what order. Choose the view for each display under Displays."
+        description="Each view is a page of a wall display: which cards it has, and in what order. Choose the pages of each display under Displays."
         actions={
           <>
             <ButtonPrimary onClick={choose(() => { show('new'); })}>Add a view</ButtonPrimary>
@@ -71,7 +76,7 @@ export function ViewsPage() {
                 key={v.id}
                 leading={<LayoutDashboard aria-hidden="true" size={22} />}
                 title={v.name}
-                meta={[v.cards.map((c) => cardLabels[c.kind].title).join(', '), shownOn(v).length ? `on ${shownOn(v).join(', ')}` : 'not on a display'].join(' · ')}
+                meta={[...(v.mine ? ['only for you'] : []), v.cards.map((c) => cardTitle(c, children.data?.items)).join(', '), shownOn(v).length ? `on ${shownOn(v).join(', ')}` : 'not on a display'].join(' · ')}
                 action={{ label: `Edit ${v.name}`, current: editing?.id === v.id, onClick: choose(() => { show({ id: v.id }); }) }}
               />
             ))}
@@ -92,7 +97,7 @@ export function ViewsPage() {
         footer={<ButtonPrimary type="submit" form="view" disabled={add.isPending || edit.isPending}>{editing ? 'Save' : 'Add view'}</ButtonPrimary>}
       >
         {(open === 'new' || editing) && (
-          <ViewForm key={editing ? `${editing.id}:${String(editing.version)}` : 'new'} view={editing} onSave={save}>
+          <ViewForm key={editing ? `${editing.id}:${String(editing.version)}` : 'new'} view={editing} kids={children.data?.items ?? []} onSave={save}>
             <EditError error={editing ? edit.error : add.error} />
           </ViewForm>
         )}
@@ -100,7 +105,7 @@ export function ViewsPage() {
       <ConfirmDialog
         open={removing !== null}
         title={removing ? `Remove ${removing.name}?` : ''}
-        description={removing && shownOn(removing).length ? `${shownOn(removing).join(', ')} will show the standard wall again.` : 'No display shows it.'}
+        description={removing && shownOn(removing).length ? `It goes from ${shownOn(removing).join(', ')}. A display without any other view shows the standard wall.` : 'No display shows it.'}
         confirmLabel="Remove"
         tone="danger"
         pending={remove.isPending}
@@ -116,46 +121,44 @@ export function ViewsPage() {
 }
 
 /** Add or edit: started from one version of the view (keyed by it, so a newer one starts again). */
-function ViewForm({ view, children, onSave }: { view: View | undefined; children: ReactNode; onSave: (body: ViewBody) => void }) {
+function ViewForm({ view, kids, children, onSave }: { view: View | undefined; kids: readonly Child[]; children: ReactNode; onSave: (body: ViewBody) => void }) {
   const [name, setName] = useState(view?.name ?? '');
   const [cards, setCards] = useState<ViewCard[]>(view?.cards ?? [{ kind: 'today', size: 'full' }]);
-  useDraft({ name, cards });
-  const left = cardKinds.filter((k) => !cards.some((c) => c.kind === k));
-  const move = (i: number, by: -1 | 1) => {
-    setCards((old) => {
-      const next = old.filter((_, j) => j !== i);
-      next.splice(i + by, 0, ...old.slice(i, i + 1));
-      return next;
-    });
-  };
+  const [mine, setMine] = useState(false);
+  useDraft({ name, cards, mine });
+  const some: ViewCard[] = [...knownKinds.map((kind): ViewCard => ({ kind, size: 'full' })), ...kids.map(({ id }): ViewCard => ({ kind: 'today', childId: id, size: 'full' }))];
+  const left = cards.length < MOST_CARDS ? some.filter((s) => !cards.some((c) => cardKey(c) === cardKey(s))) : [];
+  const move = (i: number, by: -1 | 1) => { setCards((old) => moved(old, i, by)); };
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
-    onSave({ name: name.trim(), cards });
+    onSave({ name: name.trim(), cards, mine });
   };
   return (
     <form id="view" onSubmit={submit} className="grid gap-5" aria-label={view ? 'Edit view' : 'Add a view'}>
       {children}
       <Input label="Name" value={name} onChange={(e) => { setName(e.target.value); }} placeholder="Kitchen" maxLength={80} required />
+      {!view && <Checkbox label="Only for me" hint="Other parents don’t see it, and it can only be on a display that is only for you." checked={mine} onChange={(e) => { setMine(e.target.checked); }} />}
       <List aria-label="Cards, from top to bottom">
-        {cards.map(({ kind, size }, i) => {
-          const { title, detail } = cardLabels[kind];
+        {cards.map((card, i) => {
+          const key = cardKey(card);
+          const title = cardTitle(card, kids);
           return (
             <ListRow
-              key={kind}
+              key={key}
               title={title}
-              meta={detail}
+              meta={card.childId ? 'One child’s chores and routines.' : cardLabels[card.kind].detail}
               trailing={
-                <Button variant="quiet" aria-label={`Leave out ${title}`} disabled={cards.length === 1} onClick={() => { setCards((old) => old.filter((c) => c.kind !== kind)); }}>
+                <Button variant="quiet" aria-label={`Leave out ${title}`} disabled={cards.length === 1} onClick={() => { setCards((old) => old.filter((c) => cardKey(c) !== key)); }}>
                   <X aria-hidden="true" size={20} />
                 </Button>
               }
             >
               <div className="mt-2 flex items-center gap-1">
-                {kind !== 'today' && (
+                {(card.kind !== 'today' || card.childId) && (
                   <SegmentedControl
                     label={`Width of ${title}`}
-                    value={size}
-                    onChange={(s) => { setCards((old) => old.map((c) => (c.kind === kind ? { ...c, size: s } : c))); }}
+                    value={card.size}
+                    onChange={(s) => { setCards((old) => old.map((c) => (cardKey(c) === key ? { ...c, size: s } : c))); }}
                     options={[
                       { value: 'full', label: 'Full' },
                       { value: 'half', label: 'Half' },
@@ -175,8 +178,8 @@ function ViewForm({ view, children, onSave }: { view: View | undefined; children
       </List>
       {left.length > 0 && (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Add a card">
-          {left.map((kind) => (
-            <Button key={kind} onClick={() => { setCards((old) => [...old, { kind, size: 'full' }]); }}>{`Add ${cardLabels[kind].title}`}</Button>
+          {left.map((card) => (
+            <Button key={cardKey(card)} onClick={() => { setCards((old) => withCard(old, card)); }}>{`Add ${cardTitle(card, kids)}`}</Button>
           ))}
         </div>
       )}

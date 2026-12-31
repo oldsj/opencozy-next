@@ -133,8 +133,8 @@ paths:
     $ref: displays.yaml#/displays
   /displays/{displayId}:
     $ref: displays.yaml#/display
-  /displays/{displayId}/view:
-    $ref: views.yaml#/displayView
+  /displays/{displayId}/views:
+    $ref: views.yaml#/displayViews
   /views:
     $ref: views.yaml#/views
   /views/{viewId}:

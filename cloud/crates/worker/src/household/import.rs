@@ -8,7 +8,7 @@ use super::{
     live::Topic,
     people,
     points::{self, KindName, Note},
-    restore, since_switch, tvs, web_filter,
+    restore, since_switch, tvs, views, web_filter,
     work::Change,
 };
 use crate::{
@@ -678,6 +678,7 @@ impl<'a> Import<'a> {
                 cards,
                 version,
             } => {
+                views::check(self.change, &cards, false)?;
                 self.change.run(
                     "INSERT INTO view (id, name, cards, version) VALUES (?1->>'id', ?1->>'name', ?1->>'cards', ?1->>'version')",
                     json!({"id": id, "name": name, "cards": cards, "version": version}),
