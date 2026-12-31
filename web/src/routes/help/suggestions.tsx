@@ -4,12 +4,12 @@ import { useRef, useState } from 'react';
 
 import { Button, List, ListRow, Section, pointsLabel } from '@app/design';
 
-import { $api, errorCode, useAttempts, type Child } from '../../api/client';
+import { $api, errorCode, meQuery, useAttempts, type Child } from '../../api/client';
 import { RouterButtonLink } from '../../link';
 import { dayLabel } from '../calendar';
 import { schedule } from '../chores';
 import { slotLabels } from '../meals';
-import { helpError, questionsKey, remember, useHelpUpdates, type Question, type Suggestion } from './state';
+import { helpError, remember, useHelpUpdates, type Question, type Suggestion } from './state';
 
 function detail(item: Suggestion, kids: Child[] | undefined) {
   const date = item.date && dayLabel(item.date);
@@ -44,23 +44,27 @@ export function Suggestions({ question, blocked, onBusy }: { question: Question;
   const remaining = items.filter((item) => !item.added && available(item));
   const add = $api.useMutation('post', '/help/questions/{questionId}/suggestions/{suggestionId}/add', {
     retry: false, gcTime: 0,
-    onSuccess: (reply) => remember(cache, reply),
   });
 
   // Each response contains the whole question. Send in order so a slow reply cannot undo
   // a later checkmark. A taken meal only stops that row.
   const addItems = async (selected: Suggestion[]) => {
-    if (lock.current || blocked) return;
+    const parent = () => cache.getQueryData(meQuery.queryKey)?.adult.id;
+    const caller = parent();
+    if (lock.current || blocked || !caller) return;
     lock.current = true;
     onBusy(true);
     try {
       for (const item of selected) {
-        if (!cache.getQueryCache().find({ queryKey: questionsKey, exact: false })?.isActive()) break;
+        // Following an Added link should not interrupt the rest. Signing out must.
+        if (parent() !== caller) break;
         setPending(item.id);
         const path = { questionId: question.id, suggestionId: item.id };
         const attempt = `${question.id}:${item.id}`;
         try {
-          await add.mutateAsync({ params: { path, ...attempts.params(attempt) } });
+          const reply = await add.mutateAsync({ params: { path, ...attempts.params(attempt) } });
+          if (parent() !== caller) break;
+          await remember(cache, reply);
           attempts.settle(attempt);
         } catch (error) {
           attempts.settleIfAnswered(attempt)(undefined, error);

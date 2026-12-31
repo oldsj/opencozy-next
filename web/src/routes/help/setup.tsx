@@ -7,7 +7,7 @@ import { $api, errorCode, idempotencyKey } from '../../api/client';
 import { useDraft } from '../../edits';
 import { RouterButtonLink } from '../../link';
 import { useReauth } from '../reauth';
-import { helpError, services, status, useAnswerHelp, useHelpUpdates, type Help, type Setup } from './state';
+import { helpError, status, useAnswerHelp, useHelpUpdates, type Help, type Setup } from './state';
 import { addressProblem, googleWarning, retentionWarning } from './terms';
 
 // The click-through never takes a real key.
@@ -99,7 +99,9 @@ function SetupForm({ help, busy, onSave, onEdit }: { help: Help; busy: boolean; 
     if (busy) return;
     if (needsRetention || addressError) {
       setShowErrors(true);
-      document.getElementById(needsRetention ? 'help-retention' : 'help-address')?.focus();
+      const field = document.getElementById(needsRetention ? 'help-retention' : 'help-address');
+      field?.focus();
+      field?.scrollIntoView({ block: 'start' });
       return;
     }
     onSave({
@@ -115,7 +117,7 @@ function SetupForm({ help, busy, onSave, onEdit }: { help: Help; busy: boolean; 
     <Panel>
       <form autoComplete="off" onSubmit={submit} onChange={onEdit}>
         <fieldset disabled={busy} className="grid min-w-0 grid-cols-1 gap-4">
-          <Field label="Service" htmlFor="help-service">
+          <Field label="Service" htmlFor="help-service" hint={service === 'anthropic' ? 'Anthropic makes Claude.' : service === 'openai' ? 'OpenAI makes ChatGPT.' : undefined}>
             <select id="help-service" value={service} onChange={(event) => {
               const value = event.target.value as Setup['service'];
               setService(value);
@@ -125,7 +127,9 @@ function SetupForm({ help, busy, onSave, onEdit }: { help: Help; busy: boolean; 
               setRetention(false);
               setShowErrors(false);
             }}>
-              {Object.entries(services).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              <option value="anthropic">Claude</option>
+              <option value="openai">OpenAI</option>
+              <option value="compatible">Another service</option>
             </select>
           </Field>
           {custom && <Input
@@ -137,18 +141,20 @@ function SetupForm({ help, busy, onSave, onEdit }: { help: Help; busy: boolean; 
           />}
           {help.included && <Field label="Who pays" htmlFor="help-pays">
             <select id="help-pays" value={pays} onChange={(event) => { setPays(event.target.value as Setup['pays']); setKey(''); setRetention(false); }}>
-              <option value="own">Our family, with our own key</option>
+              <option value="own">Our own key</option>
               <option value="included">Included</option>
             </select>
           </Field>}
           {service === 'openai' && <div>
             <Checkbox
               id="help-retention" label="OpenAI approved zero data retention for this account."
-              hint="OpenAI asks for this before it gets data about children under 13. Most accounts don’t have it. Without it, choose Claude."
+              hint={<>
+                {showErrors && needsRetention && <span id="retention-error" role="alert" className="block font-bold text-danger-ink">{retentionWarning}</span>}
+                OpenAI asks for this before it gets data about children under 13. Most accounts don’t have it. Without it, choose Claude.
+              </>}
               checked={zeroRetention} onChange={(event) => { setRetention(event.target.checked); }}
               aria-invalid={showErrors && needsRetention} aria-describedby={showErrors && needsRetention ? 'retention-error' : undefined}
             />
-            {showErrors && needsRetention && <p id="retention-error" role="alert" className="text-label text-danger-ink">{retentionWarning}</p>}
             <a className="flex min-h-11 w-fit items-center text-meta" href="https://developers.openai.com/api/docs/guides/safety-checks/under-18-api-guidance" target="_blank" rel="noopener noreferrer">OpenAI’s rule</a>
           </div>}
           {pays === 'own' && <Input
