@@ -4,7 +4,7 @@ import { EmptyState, Notice } from '@app/design';
 
 import type { Child } from '../api/client';
 import type { components } from '../api/schema.gen';
-import { useLocalHome } from '../local-home';
+import { useCheckingHome, useLocalHome } from '../local-home';
 import type { DisplaySession } from '../offline/saved';
 import { DisplayCalendar } from './display-calendar';
 import { DisplayHome } from './display-home';
@@ -24,14 +24,15 @@ export function WallView({ session, page, atHome, at, kids = [], day }: {
   day: (childId: string | undefined) => ReactNode;
 }) {
   const local = useLocalHome();
+  const checking = useCheckingHome();
   if (session === undefined) return null;
   const show: Record<Exclude<KnownKind, 'today'>, ReactNode> = {
     tvs: <DisplayTvs />, calendar: <DisplayCalendar at={at} kids={kids} />, meals: <DisplayMeals at={at} />, home: <DisplayHome />,
   };
   const allowed = (kind: KnownKind) => kind === 'today' || session?.scopes.some(s => s === cardLabels[kind].scope);
-  // Home tiles are a separate, explicitly chosen API card. The standard
-  // wall has no placeholder while checking for a local Home.
-  const standard = () => knownKinds.filter(kind => kind !== 'home' && allowed(kind)).map((kind): ViewCard => ({ kind, size: 'half' }));
+  // With a house, Home shows more than the tiles, so the standard wall leaves
+  // them out. It has no placeholder while checking. A chosen card stays.
+  const standard = () => knownKinds.filter(kind => (kind !== 'home' || (!local && !checking)) && allowed(kind)).map((kind): ViewCard => ({ kind, size: 'half' }));
   const cards = atHome ? [] : page?.cards ?? standard();
   const slots: Slot[] = [];
   const here = new Set<KnownKind>();
@@ -44,7 +45,7 @@ export function WallView({ session, page, atHome, at, kids = [], day }: {
       if (!local || !item) continue;
       hasLocal = true;
       slots.push({ id, size, content: <local.HouseCard item={item} wall /> });
-    } else if (isKnown(kind) && allowed(kind) && (kind !== 'home' || local?.view.house === 'connected')) {
+    } else if (isKnown(kind) && allowed(kind)) {
       here.add(kind);
       slots.push({
         id, size: kind === 'today' && !childId ? 'full' : size,
@@ -55,7 +56,8 @@ export function WallView({ session, page, atHome, at, kids = [], day }: {
 
   // Keep other pages' family answers warm for the saved day. Never
   // mount another page's local controls, cameras or private cards.
-  const elsewhere = new Set((session?.pages ?? []).flatMap(p => p.cards.map(c => c.kind))
+  const others = session?.pages?.length ? session.pages.flatMap(p => p.cards) : standard();
+  const elsewhere = new Set(others.map(c => c.kind)
     .filter(isKnown).filter(kind => kind !== 'home' && allowed(kind) && !here.has(kind)));
   const family = <Layout cards={slots} fill={!page || slots.length < cards.length} />;
   return (

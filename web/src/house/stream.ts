@@ -1,13 +1,16 @@
 // The only request made before loading Home carries no house information.
-// An ordinary HTTP response rules this address out for the life of the page.
+// Until a house has answered, an ordinary HTTP response rules this address
+// out for the life of the page, unless it only says "not now".
 export type Send = (path: string, init: RequestInit) => Promise<Response>;
 export const here: Send = (path, init) => globalThis.fetch(path, init);
 export const quietMs = 40_000;
 export const retryMs = 2500;
+/** 2.5 seconds after the first miss, then twice as long each time, up to half a minute. */
+export const waitFor = (misses: number) => Math.min(30_000, retryMs * 2 ** misses);
 const absent = new WeakSet<Send>();
 
-export async function openStream(send: Send, controller: AbortController) {
-  if (absent.has(send)) return;
+export async function openStream(send: Send, controller: AbortController, known = false) {
+  if (!known && absent.has(send)) return;
   const response = await send('/house/changes', {
     signal: controller.signal, mode: 'same-origin', redirect: 'manual', cache: 'no-store',
   });
@@ -15,8 +18,9 @@ export async function openStream(send: Send, controller: AbortController) {
   if (response.ok && response.body && /^text\/event-stream\s*(?:;|$)/i.test(response.headers.get('content-type') ?? '')) {
     return response;
   }
-  absent.add(send);
   controller.abort();
+  if (known || response.status === 429 || response.status >= 500) throw new Error('No stream now');
+  absent.add(send);
 }
 
 export interface Stream {
@@ -30,6 +34,7 @@ export interface Stream {
 export function discover(send: Send, ready: (stream: Stream) => Promise<void>, unavailable?: () => void) {
   let active: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout>;
+  let misses = 0;
   async function attempt() {
     const controller = new AbortController();
     active = controller;
@@ -46,7 +51,7 @@ export function discover(send: Send, ready: (stream: Stream) => Promise<void>, u
       clearTimeout(timer);
       if (active === controller) {
         unavailable?.();
-        timer = setTimeout(() => void attempt(), retryMs);
+        timer = setTimeout(() => void attempt(), waitFor(misses++));
       }
     }
   }

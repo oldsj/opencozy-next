@@ -474,3 +474,39 @@ it('only sends names from the current stream, including delayed pictures and app
   expect(sent).not.toHaveBeenCalled();
   expect(pad.openGarage).not.toHaveBeenCalled();
 });
+
+it('stops naming things at the first answer that isn’t the house’s, and finds the house again', async () => {
+  vi.useFakeTimers();
+  let away = false;
+  const asked: string[] = [];
+  const house = createHouse(path => {
+    asked.push(path);
+    if (away) return Promise.resolve(new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } }));
+    return Promise.resolve(new Response(new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new TextEncoder().encode('event: all\ndata: ' + JSON.stringify(all) + '\n\n')); },
+    }), { headers: { 'Content-Type': 'text/event-stream' } }));
+  });
+  stop = house.start();
+  const picture = () => house.guardPicture()({ name: 'pond', label: 'Pond' }, 42, new AbortController().signal);
+  for (const ask of [picture, () => house.order('gull-fan', { on: true })]) {
+    away = false;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(house.read().house).toBe('connected');
+    away = true;
+    asked.length = 0;
+    await ask().catch(() => undefined);
+    expect(house.read()).toMatchObject({ house: 'silent', devices: [{ state: 'unknown' }] });
+    await house.order('gull-fan', { on: true });
+    await expect(picture()).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked.filter(path => path !== '/house/changes')).toHaveLength(1);
+  }
+});
+
+it('starts a new round when silence and a fresh list arrive in one piece', async () => {
+  const house = await open();
+  const { round } = house.read();
+  write('event: house\ndata: {"house":"silent","since":null}\n\nevent: house\ndata: {"house":"connected","since":null}\n\nevent: all\ndata: ' + JSON.stringify(all) + '\n\n');
+  await vi.advanceTimersByTimeAsync(1);
+  expect(house.read()).toMatchObject({ house: 'connected', round: round + 1 });
+});

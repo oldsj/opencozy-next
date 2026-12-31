@@ -1,6 +1,6 @@
 import { accessStatus, canAsk, padRequests, retryDelay, type Order, type PadAction } from './access';
 import type { LoadPicture } from './frames';
-import { here, openStream, quietMs, retryMs, type Send, type Stream } from './stream';
+import { here, openStream, quietMs, waitFor, type Send, type Stream } from './stream';
 import { doorActions, entrances } from './doors';
 
 // The agent is a separate, same-origin service. OpenCozy's /api still uses src/api/client.
@@ -56,6 +56,8 @@ export interface Snapshot {
 
 export type { Send } from './stream';
 type View = Snapshot & {
+  /** Goes up each time the readings are lost. An open camera or its PIN never outlives a round. */
+  round: number;
   orders: Partial<Record<string, Order>>;
   stuck: ReadonlySet<string>;
   unknownBolts: ReadonlySet<string>;
@@ -67,7 +69,7 @@ export function label(device: Pick<Device, 'name' | 'label'>) {
 }
 
 const noAnswer = 'No answer. Check before trying again.';
-const empty: View = { house: 'silent', since: null, rooms: [], devices: [], cameras: [], orders: {}, stuck: new Set(), unknownBolts: new Set() };
+const empty: View = { round: 0, house: 'silent', since: null, rooms: [], devices: [], cameras: [], orders: {}, stuck: new Set(), unknownBolts: new Set() };
 
 // EventSource hides comment heartbeats. Read complete lines including comments, even
 // when a UTF-8 character, CRLF or a single event is split between network reads.
@@ -104,6 +106,8 @@ export function createHouse(send: Send = here) {
   let retry: ReturnType<typeof setTimeout>;
   let watch: ReturnType<typeof setInterval>;
   let lastLine = 0;
+  let misses = 0;
+  let round = 0;
   const jobs = new Map<string, AbortController>();
 
   const pads = padRequests(setOrder);
@@ -133,8 +137,8 @@ export function createHouse(send: Send = here) {
     };
   }
 
-  function publish(next: View) {
-    view = next;
+  function publish(next: Omit<View, 'round'>) {
+    view = { ...next, round };
     for (const callback of listeners) callback();
   }
 
@@ -171,6 +175,7 @@ export function createHouse(send: Send = here) {
   }
 
   function forget(since: string | null, snapshot: Snapshot = view) {
+    if (view.house === 'connected') round++;
     for (const job of jobs.values()) job.abort();
     jobs.clear();
     moving(new Set());
@@ -189,6 +194,7 @@ export function createHouse(send: Send = here) {
   function receive(name: string, data: string) {
     if (name === 'all') {
       const all = JSON.parse(data) as Snapshot;
+      misses = 0;
       if (all.house === 'connected') report(all);
       else forget(all.since, all);
     } else if (name === 'house') {
@@ -212,7 +218,15 @@ export function createHouse(send: Send = here) {
     current.abort();
     connection = undefined;
     forget(view.since ?? new Date(lastLine).toISOString());
-    retry = setTimeout(connect, retryMs);
+    retry = setTimeout(connect, waitFor(misses++));
+  }
+
+  // Somebody is looking again: don't sit out the rest of a long wait.
+  function wake() {
+    checkTime();
+    if (connection || document.hidden) return;
+    clearTimeout(retry);
+    connect();
   }
 
   function checkTime() {
@@ -230,14 +244,8 @@ export function createHouse(send: Send = here) {
     heartbeat();
     if (initial) lastLine = initial.started;
     async function read() {
-      const response = initial?.response ?? await openStream(send, current);
-      if (connection !== current) return;
-      if (!response) {
-        clearTimeout(timer);
-        connection = undefined;
-        forget(null);
-        return;
-      }
+      const response = initial?.response ?? await openStream(send, current, true);
+      if (connection !== current || !response) return;
       await listen(response, () => {
         checkTime();
         if (connection === current) heartbeat();
@@ -256,11 +264,25 @@ export function createHouse(send: Send = here) {
     return view[group].find(item => item.name === name);
   }
 
+  // The house answers with a code of its own. Any other answer comes from
+  // somewhere else (the page moved to another network) or means that our list
+  // is old. Stop then, before another name goes out, and ask for a new list.
+  async function refusal(response: Response) {
+    const current = connection;
+    const error = await response.json().then((body: { error?: { code?: string; message?: string } } | null) => body?.error, () => undefined);
+    const ours = error?.code && !['not_found', 'no_such_device', 'house_silent'].includes(error.code);
+    if (!ours && current) lost(current);
+    return error?.message;
+  }
+
   // Share one decoded frame between the thumbnail and the open camera.
   const loadStill: LoadPicture = async (camera, at, signal) => {
     const path = '/house/cameras/' + encodeURIComponent(camera.name) + '/still.jpg?t=' + String(at);
-    const response = await send(path, { signal, cache: 'no-store', mode: 'same-origin', redirect: 'error' });
-    if (!response.ok) throw new Error('No picture');
+    const response = await send(path, { signal, cache: 'no-store', mode: 'same-origin', redirect: 'manual' });
+    if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) {
+      if (!signal.aborted) await refusal(response);
+      throw new Error('No picture');
+    }
     const image = await createImageBitmap(await response.blob());
     return { image, title: label(camera) };
   };
@@ -309,15 +331,10 @@ export function createHouse(send: Send = here) {
     let answer: Order = { pending: false };
     try {
       const response = await send('/house/devices/' + encodeURIComponent(name), {
-        method: 'PATCH', mode: 'same-origin', redirect: 'error', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+        method: 'PATCH', mode: 'same-origin', redirect: 'manual', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ state }), signal: job.signal,
       });
-      if (response.status !== 204) {
-        const { error } = await response.json() as { error: { code: string; message: string } };
-        // Only a new list can end this silence, so ask for one.
-        if (error.code === 'house_silent' && connection) lost(connection);
-        answer = { pending: false, problem: error.message || noAnswer };
-      }
+      if (response.status !== 204) answer = { pending: false, problem: await refusal(response) || noAnswer };
     } catch {
       answer = { pending: false, problem: noAnswer };
     } finally {
@@ -344,13 +361,13 @@ export function createHouse(send: Send = here) {
       // Timers stand still while the computer sleeps, and a page that stayed open isn't told.
       watch = setInterval(checkTime, 1000);
       if (typeof window !== 'undefined') {
-        window.addEventListener('pageshow', checkTime);
-        document.addEventListener('visibilitychange', checkTime);
+        window.addEventListener('pageshow', wake);
+        document.addEventListener('visibilitychange', wake);
       }
       return () => {
         if (typeof window !== 'undefined') {
-          window.removeEventListener('pageshow', checkTime);
-          document.removeEventListener('visibilitychange', checkTime);
+          window.removeEventListener('pageshow', wake);
+          document.removeEventListener('visibilitychange', wake);
         }
         clearInterval(watch);
         clearTimeout(timer);

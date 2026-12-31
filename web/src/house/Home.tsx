@@ -42,7 +42,7 @@ type TileProps = {
 export function HouseCard(props: TileProps) {
   const { view } = useHouse();
   // A reconnect must not reopen an old detail or resume a camera pass.
-  return <Tile key={view.house} {...props} />;
+  return <Tile key={view.round} {...props} />;
 }
 
 function Tile({ item, wall = false }: TileProps) {

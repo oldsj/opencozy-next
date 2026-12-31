@@ -132,7 +132,15 @@ message and never retries an order. It writes no request log.
 Build the ordinary web app and open `/display` through this agent. The
 example pairs Today and Meals on one page. Its `home` scope lets the wall
 ask for `/house/changes`. Only an event stream loads the Home cards. A
-network failure retries. Any other response rules out Home until reload.
+network failure, a 429 or a 5xx retries, with longer and longer waits up
+to 30 seconds. Any other first response rules out Home until reload. Once
+a house has answered, the page keeps asking.
+
+**Give the agent an address of its own, never the app's host name.** The
+page trusts the address it came from. If one name led to the house at home
+and to the cloud elsewhere, a page that moves could ask the cloud for a
+camera by name before it notices.
+
 A broken stream clears readings and pictures. The saved day keeps only
 family cards. The click-through in `web/demo` supplies drawings, a practice
 pad for doors and the alarm, and one parent's example plans.

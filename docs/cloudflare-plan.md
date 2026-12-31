@@ -233,8 +233,9 @@ backups within 30 days.
 
 - OpenCozy has a domain of its own, so its pages are never on the same site as anything in the house. Nothing else goes on that
   domain, and no key that is kept in the house can edit it.
-- The wall screen runs pages from the cloud, so its app talks only to OpenCozy, on a network that can't reach other
-  devices.
+- A screen that shows only the family runs pages from the cloud, so its app talks only to OpenCozy, on a network that can't
+  reach other devices. A screen that also shows the house loads the app from the program in the house instead
+  (`house-agent/README.md`). That program has an address of its own, and nobody can change what it serves from the cloud.
 - An assistant that reads OpenCozy never also controls the home. Text from the cloud could steer it.
 
 **The account.** OpenCozy has a Cloudflare account of its own, with nothing else in it. So no other app, and no key of one, can reach its
