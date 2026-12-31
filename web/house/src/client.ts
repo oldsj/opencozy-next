@@ -108,6 +108,7 @@ export function createHouse(send: Send = (path, init) => globalThis.fetch(path, 
   let connection: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout>;
   let retry: ReturnType<typeof setTimeout>;
+  let watch: ReturnType<typeof setInterval>;
   let lastLine = 0;
   const jobs = new Map<string, AbortController>();
 
@@ -216,7 +217,7 @@ export function createHouse(send: Send = (path, init) => globalThis.fetch(path, 
     clearTimeout(timer);
     current.abort();
     connection = undefined;
-    forget(null);
+    forget(view.since ?? new Date(lastLine).toISOString());
     retry = setTimeout(connect, 2500);
   }
 
@@ -286,7 +287,8 @@ export function createHouse(send: Send = (path, init) => globalThis.fetch(path, 
       });
       if (response.status !== 204) {
         const { error } = await response.json() as { error: { code: string; message: string } };
-        if (error.code === 'house_silent') forget(null);
+        // Only a new list can end this silence, so ask for one.
+        if (error.code === 'house_silent' && connection) lost(connection);
         answer = { pending: false, problem: error.message || noAnswer };
       }
     } catch {
@@ -311,6 +313,8 @@ export function createHouse(send: Send = (path, init) => globalThis.fetch(path, 
     },
     start() {
       connect();
+      // Timers stand still while the computer sleeps, and a page that stayed open isn't told.
+      watch = setInterval(checkTime, 1000);
       if (typeof window !== 'undefined') {
         window.addEventListener('pageshow', checkTime);
         document.addEventListener('visibilitychange', checkTime);
@@ -320,6 +324,7 @@ export function createHouse(send: Send = (path, init) => globalThis.fetch(path, 
           window.removeEventListener('pageshow', checkTime);
           document.removeEventListener('visibilitychange', checkTime);
         }
+        clearInterval(watch);
         clearTimeout(timer);
         clearTimeout(retry);
         connection?.abort();

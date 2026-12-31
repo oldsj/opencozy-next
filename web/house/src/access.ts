@@ -38,7 +38,7 @@ type Request = {
   action: PadAction;
   stop: () => void;
   entering: (open: boolean) => void;
-  report: (reading: Device['state']) => Order | undefined;
+  report: (device: Device) => Order | undefined;
 };
 
 // A visibility hint belongs only to the request whose pad was shown.
@@ -96,9 +96,10 @@ export function padRequests(update: (name: string, order: Order) => void) {
             update(name, pending);
           }
         },
-        report(reading) {
-          // Movement or an alarm changing modes is not confirmation.
-          if (reading === goals[action]) {
+        report({ state: reading, bolt }) {
+          // Movement or an alarm changing modes is not confirmation. Neither is
+          // "unlocked" while the bolt is still out and may miss the frame.
+          if (reading === goals[action] && !bolt) {
             request.stop();
             return { pending: false };
           }
@@ -148,7 +149,7 @@ export function padRequests(update: (name: string, order: Order) => void) {
       previous?.entering(false);
       next?.entering(true);
     },
-    report: ({ name, state }: Device) => current.get(name)?.report(state),
+    report: (device: Device) => current.get(device.name)?.report(device),
     stop() {
       for (const request of current.values()) request.stop();
     },

@@ -45,6 +45,35 @@ it('counts comment lines and forgets every reading after 40 quiet seconds', asyn
   expect(house.read().since).toBeTruthy();
 });
 
+it('forgets every reading within a second of waking from a long sleep, before any other event', async () => {
+  const house = await open([lock, sensor]);
+  // A suspended computer stops the timers but not the clock, and an open page isn't told.
+  vi.setSystemTime(Date.now() + 3_600_000);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(house.read()).toMatchObject({ house: 'silent', devices: [{ state: 'unknown' }, { state: 'unknown' }] });
+});
+
+it('asks for a fresh list when an order hears that the house is silent', async () => {
+  vi.useFakeTimers();
+  let streams = 0;
+  const house = createHouse(path => {
+    if (path !== '/house/changes') {
+      return Promise.resolve(Response.json({ error: { code: 'house_silent', message: 'The house isn’t answering.' } }, { status: 503 }));
+    }
+    streams++;
+    return Promise.resolve(new Response(new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new TextEncoder().encode('event: all\ndata: ' + JSON.stringify(all) + '\n\n')); },
+    }), { headers: { 'Content-Type': 'text/event-stream' } }));
+  });
+  stop = house.start();
+  await vi.advanceTimersByTimeAsync(1);
+  await house.order('gull-fan', { on: true });
+  expect(house.read()).toMatchObject({ house: 'silent', devices: [{ state: 'unknown' }] });
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(streams).toBe(2);
+  expect(house.read().house).toBe('connected');
+});
+
 it('waits for all after silence, even when a device speaks first', async () => {
   const house = await open();
   write('event: house\ndata: {"house":"silent","since":"2026-12-29T21:10:00Z"}\n\n');
@@ -388,6 +417,17 @@ it('requires three continuous seconds of a closed door and an unknown bolt for e
   await tryBoth();
   expect(sent).toHaveBeenCalledTimes(1);
   expect(unlock).toHaveBeenCalledTimes(1);
+});
+
+it('keeps Unlocking for a bolt that may miss the frame until it is back, whatever else is reported', async () => {
+  const loose: Device = { ...lock, state: 'unlocked', bolt: 'may_not_hold_door' };
+  const house = await open([loose, sensor]);
+  const pad = { ...browserPad, available: true, unlock: vi.fn(() => new Promise<never>(() => {})) };
+  void house.askPad(pad, lock.name, 'unlock');
+  await report({ ...loose, alert: 'not_locking' });
+  expect(house.read().orders[lock.name]).toMatchObject({ pending: true, action: 'unlock' });
+  await report({ ...lock, state: 'unlocked' });
+  expect(house.read().orders[lock.name]?.pending).toBe(false);
 });
 
 it.each([false, true])('allows Lock to replace an unconfirmed unlock and ignores its late reply, stale padFor %s', async stale => {

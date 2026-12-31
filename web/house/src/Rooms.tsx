@@ -5,7 +5,8 @@ import { useHouse } from './house';
 
 const icons: Record<string, LucideIcon> = { light: Lamp, fan: Fan, plug: Plug, switch: Plug };
 const rooms: Record<string, LucideIcon> = { Deck: Sun, Kitchen: Utensils, Den: Sofa };
-const settingOf = ({ state }: Device) => typeof state === 'object' && 'on' in state ? state : undefined;
+// Anything but a clear yes or no is not known, never "Off".
+const settingOf = ({ state }: Device) => typeof state === 'object' && 'on' in state && typeof state.on === 'boolean' ? state : undefined;
 
 function read(device: Device) {
   const setting = settingOf(device);
