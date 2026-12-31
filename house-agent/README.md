@@ -126,3 +126,28 @@ of six in five seconds, shared across screens. Device changes can be up to
 1 KiB and chore ticks up to 256 bytes. A house order gets up to 38 seconds
 for a reply. The agent uses the house's status and error code, discards its
 message and never retries an order. It writes no request log.
+
+## Home in the app
+
+Build the ordinary web app and open `/display` through this agent. The
+example pairs Today and Meals on one page. Its `home` scope lets the wall
+ask for `/house/changes`. Only an event stream loads the Home cards. A
+network failure retries. Any other response rules out Home until reload.
+A broken stream clears readings and pictures. The saved day keeps only
+family cards. The click-through in `web/demo` supplies drawings, a practice
+pad for doors and the alarm, and one parent's example plans.
+
+Before connecting a house, the agent needs to identify each screen and
+filter the inventory, every change and every picture by its rights. Send
+a persistent local catalog with the snapshot and refresh it on removal or
+revocation. Never reuse a card ID. Only opaque IDs belong in cloud views.
+Until then, the real catalog is empty. A lock needs a unique sensor and
+a unique lock in the same named room. Ambiguous pairs stay unknown.
+
+The installed app must keep keys, tickets and PINs outside the page. Its
+`DoorPad` asks for a PIN to unlock, open the garage or turn off the alarm.
+Turning it on needs the app too. There is no close command. Report the
+visible device through `padFor`, clear it on dismissal and answer within
+45 seconds. Only the stream confirms state. Camera passes and parental
+approval for editing on the wall need separate grants. A parent's phone
+has no route to this agent today.

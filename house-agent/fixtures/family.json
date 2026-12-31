@@ -5,6 +5,13 @@
     "timeZone": "America/New_York",
     "version": 1
   },
+  "pages": [
+    {
+      "id": "50000000-0000-4000-8000-000000000001",
+      "name": "Today",
+      "cards": [{ "kind": "today", "size": "full" }, { "kind": "meals", "size": "full" }]
+    }
+  ],
   "children": [
     {
       "id": "20000000-0000-4000-8000-000000000001",

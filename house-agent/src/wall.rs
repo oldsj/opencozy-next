@@ -60,6 +60,7 @@ impl Wall {
 #[derive(Deserialize)]
 struct Family {
     household: Value,
+    pages: Vec<Value>,
     children: Vec<Child>,
     dinners: [String; 7],
 }
@@ -234,9 +235,10 @@ impl Source for Example {
     fn ask(&mut self, call: Call, now: Timestamp) -> Result<Value, Problem> {
         let today = self.zone.to_datetime(now).date();
         match call {
-            Call::Session => {
-                Ok(json!({"household":self.family.household, "scopes":["today","meals"]}))
-            }
+            Call::Session => Ok(json!({
+                "household":self.family.household, "scopes":["today","meals","home"],
+                "pages":self.family.pages
+            })),
             Call::Today => Ok(self.today(today, now)),
             Call::Meals => self.meals(today),
             Call::Tick { chore, key, body } => self.tick(now, today, &chore, &key, body),
