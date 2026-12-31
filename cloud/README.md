@@ -474,9 +474,10 @@ talks to it. It is off until all of this is true, and without it nothing is sent
 
 - This server has it: `AI_HELP` is `on` in `wrangler.jsonc`. As shipped it is empty.
 - A parent has set it up, with a key of the family's own. Or this server pays: `AI_SERVICE` is `anthropic`, `AI_MODEL` a
-  model's name, and the secret `AI_KEY` is set. No family's use is limited in money then, only in questions, so set a
-  limit at Anthropic too.
-- Every parent has said yes to these terms (`TERMS`) and to this service. One no, or a new parent, turns it off for all.
+  model's name, and the secret `AI_KEY` is set. No family's use is limited in money then, only in questions, 200 a month at
+  most, so set a limit at Anthropic too.
+- Every parent has said yes to these terms (`TERMS`), to this service and to who pays. After a change of any of them
+  everybody is asked again. One no, or a new parent, turns it off for all.
 
 **What is sent.** First the question, the day, and the parent's last three questions with their answers. The service says
 which parts it needs to see, and gets only those:
@@ -484,16 +485,20 @@ which parts it needs to see, and gets only those:
 | Part | What is in it |
 | --- | --- |
 | `day` | The chores and routines of one day, whose they are and whether they are done |
-| `calendar` | Titles, times, all day or not, and which child it is for, 31 days at most. A private event has no title |
+| `calendar` | Titles, times, all day or not, and which children it is for, 31 days at most. A private event has no title. A calendar that isn't shown on the wall (`showOnDisplay`) is left out, and nothing says so |
 | `meals` | What is planned and its note, four weeks at most |
 | `points` | Each child's points, and the rewards with their prices |
 
 Of a child it sees the first name and a code (`c1`). It never sees a place, a note or a guest of an event, the names
 of calendars, screen time, TVs, addresses, the family's name or an ID of ours. What people wrote into a title is sent as
 they wrote it. A request has at most 24 KB, and says how much was left out. **Something new in `help_family.rs` is one more
-thing that leaves this server:** change the words that parents say yes to, and `TERMS`.
+thing that leaves this server:** change the words that parents say yes to (`start.tsx` and `terms.ts` in
+`web/src/routes/help/`), and raise both numbers, `TERMS` in `terms.ts` and in `help.rs`. A test fails when they differ. A page
+that is still open with the old words can't say yes, only no.
 
-**To whom.** A key is sealed for one service at one address, and no redirect is followed.
+**To whom.** A key is sealed for one service at one address, and no redirect is followed. Whichever service it is also learns
+the name of this app's domain: Cloudflare writes it into
+[a header of its own, `CF-Worker`](https://developers.cloudflare.com/fundamentals/reference/http-headers/).
 
 - **Anthropic** keeps what is sent for about 30 days ([Opus 5.6 at least that long](https://support.claude.com/en/articles/15425695)),
   what its safety checks flag for up to two years, and may not train on it.
@@ -506,8 +511,9 @@ thing that leaves this server:** change the words that parents say yes to, and `
 - **Google isn't offered**, and its addresses are refused: its terms don't allow [the Gemini API in an app that people under
   18 are likely to use](https://ai.google.dev/gemini-api/terms).
 
-**What it can do.** Nothing. The service gets no tools and no address of ours, and its answer is shown as plain text. A meal
-or a chore that it suggests is checked, stored, and added only by a parent's tap, with the rules for one that a parent types.
+**What it can do.** Nothing. The service gets no tools and nothing that opens this app, and its answer is shown as plain text. A meal
+or a chore that it suggests is checked and stored, and added only when a parent taps: **Add** for one, or **Add all** for
+everything in the list that isn't added yet, with a single tap. The rules are those for one that a parent types.
 
 **What stays.** Questions and answers are sealed, only the parent who asked sees them, and after 24 hours they are deleted. At
 once, when the key or that parent is removed, when their sign-in address changes, or when they say no. A new address is
@@ -517,7 +523,8 @@ deleted since, still sealed. The numbers of questions and tokens stay until the 
 one question at a time and 30 a day for each parent, and for the family what a parent has set for a month.
 
 The cost that parents see comes from the list prices in `ai.rs`, by a model's name. Look at them when a model is added or a price
-changes. A model that isn't in the list still works, without a cost.
+changes. A model that isn't in the list still works, without a cost. The page says "at least", because a request that ran out
+of time can't be counted. One request counts for 100,000 tokens in and out at most, whatever the service says.
 
 `local/outside/ai.mjs` plays the services in tests and in `make dev`: it takes any key that begins with `made-up-`, and is
 no AI. In `make dev` Maple House has it set up, and Harbor House can be. No real service has been asked yet.
