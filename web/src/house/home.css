@@ -118,6 +118,10 @@
     width: calc(50% - var(--space-sm)); max-height: 100%; margin: 0 0 0 auto; height: 100%; border-radius: 0;
   }
   dialog.house-sheet[open] .oc-sheet__body { padding-inline: var(--space-sm); }
+  /* An open camera is never smaller than on its card: as wide as the whole picture fits. */
+  dialog.house-camera-sheet[open] .oc-sheet__surface {
+    width: min(100% - 2 * var(--space-sm), 177dvh - 26rem); height: auto; margin: auto; border-radius: var(--panel-radius);
+  }
 }
 @media (max-width: 22rem) {
   .house-camera-list, .house-controls { grid-template-columns: 1fr; }

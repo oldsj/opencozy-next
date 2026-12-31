@@ -64,7 +64,7 @@ function Tile({ item, wall = false }: TileProps) {
         ? <RoomCard room={item.title} devices={item.devices} fullLabels={wall} open={() => { select(item.key); }} />
         : <Cameras cameras={cameras} single={item.kind === 'camera'} open={c => { select(c.name); }} />}
       <Sheet open={room ? detail === item.key : !!camera} title={room ? 'Room' : 'Camera'}
-        onClose={() => { select(undefined); }} className="house-sheet">
+        onClose={() => { select(undefined); }} className={room ? 'house-sheet' : 'house-sheet house-camera-sheet'}>
         {room ? <RoomCard room={item.title} devices={item.devices} />
           : camera && <CameraView key={camera.name} camera={camera} />}
       </Sheet>
