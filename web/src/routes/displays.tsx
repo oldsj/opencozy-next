@@ -61,7 +61,7 @@ export function DisplaysPage() {
   const about = (d: Display) => {
     if (d.owner && d.owner.id !== me) return `only for ${d.owner.name}`;
     const names = d.viewIds.flatMap((id) => views.data?.views.find((v) => v.id === id)?.name ?? []);
-    const shows = d.viewIds.length === 0 ? 'Standard wall' : names.join(', ') || `${String(d.viewIds.length)} views`;
+    const shows = d.viewIds.length === 0 ? 'Standard wall' : names.join(', ') || (d.viewIds.length === 1 ? '1 view' : `${String(d.viewIds.length)} views`);
     return `${d.owner ? 'only for you · ' : ''}${shows}`;
   };
 
