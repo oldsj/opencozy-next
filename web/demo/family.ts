@@ -413,31 +413,31 @@ let keys: S['Credential'][] = [{ id: 'key-1', kind: 'service', name: 'House', sc
 on('get', '/credentials', () => ok({ items: keys }));
 on('get', '/learning/rules', () => ok({ rules: [{ id: 'rule-1', activityKey: 'reading', points: 3, dailyLimit: 12, version: 1, archived: false }] }));
 on('get', '/learning/links', () => ok({ links: [] }));
-const kitchenView: S['View'] = { id: id(), name: 'Kitchen', version: 1, cards: [{ kind: 'today', size: 'full' }, { kind: 'calendar', size: 'half' }, { kind: 'meals', size: 'half' }, { kind: 'home', size: 'full' }, { kind: 'tvs', size: 'full' }] };
-let views: S['View'][] = [kitchenView, { id: id(), name: 'Hallway', version: 1, cards: [{ kind: 'calendar', size: 'full' }] }];
-const wall: S['Display'] = { id: 'wall', name: 'Kitchen wall', scopes: ['today', 'tv', 'calendar', 'meals', 'home'], madeBy: { id: 'adult-1', name: parent }, createdAt: iso(Date.now() - 30 * day), expiresAt: iso(Date.now() + 370 * day) };
+const kitchenView: S['View'] = { id: id(), name: 'Kitchen', mine: false, version: 1, cards: [{ kind: 'today', size: 'full' }, { kind: 'calendar', size: 'half' }, { kind: 'meals', size: 'half' }, { kind: 'home', size: 'full' }, { kind: 'tvs', size: 'full' }] };
+let views: S['View'][] = [kitchenView, { id: id(), name: 'Hallway', mine: false, version: 1, cards: [{ kind: 'calendar', size: 'full' }] }];
+const wall: S['Display'] = { id: 'wall', name: 'Kitchen wall', scopes: ['today', 'tv', 'calendar', 'meals', 'home'], viewIds: [], madeBy: { id: 'adult-1', name: parent }, createdAt: iso(Date.now() - 30 * day), expiresAt: iso(Date.now() + 370 * day) };
 on('get', '/displays', () => ok([wall]));
-on('put', '/displays/{displayId}/view', ({ body: { viewId } }) => {
-  delete wall.viewId;
-  if (viewId) wall.viewId = must(views.find((v) => v.id === viewId)).id;
+on('put', '/displays/{displayId}/views', ({ body: { viewIds } }) => {
+  if (viewIds.some((viewId) => must(views.find((v) => v.id === viewId)).mine)) return refuse(422, 'not_your_display', 'A view that is only for you can only be on a display that is only for you.');
+  wall.viewIds = viewIds;
   return ok(wall);
 });
 on('get', '/views', () => ok({ views }));
 on('post', '/views', ({ body }) => {
-  const v = { id: id(), ...body, version: 1 };
+  const v = { id: id(), ...body, mine: body.mine ?? false, version: 1 };
   views = [...views, v];
   return created(v);
 });
 on('put', '/views/{viewId}', ({ path, body: { expectedVersion, ...body } }) => {
   const v = must(views.find((x) => x.id === path.viewId));
   if (v.version !== expectedVersion) return stale('view');
-  const next = { id: v.id, ...body, version: v.version + 1 };
+  const next = { id: v.id, ...body, mine: v.mine, version: v.version + 1 };
   views = views.map((x) => (x.id === v.id ? next : x));
   return ok(next);
 });
 on('delete', '/views/{viewId}', ({ path }) => {
   views = views.filter((v) => v.id !== path.viewId);
-  if (wall.viewId === path.viewId) delete wall.viewId;
+  wall.viewIds = wall.viewIds.filter((v) => v !== path.viewId);
   return gone();
 });
 on('get', '/devices', () =>
@@ -575,8 +575,9 @@ on('get', '/device/session', () => {
   return ok({ child: publicKid(k), household: { ...household, lockMessage }, expiresAt: iso(Date.now() + day) });
 });
 on('get', '/display/session', () => {
-  const view = views.find((v) => v.id === wall.viewId);
-  return ok({ household, scopes: wall.scopes, ...(view ? { cards: view.cards } : {}) });
+  const here = (card: S['ViewCard']) => !card.childId || live().some((k) => k.id === card.childId);
+  const pages = wall.viewIds.map((viewId) => must(views.find((v) => v.id === viewId))).map(({ id: pageId, name, cards }) => ({ id: pageId, name, cards: cards.filter(here) }));
+  return ok({ household, scopes: wall.scopes, ...(pages.length && { pages }) });
 });
 on('get', '/today', () => ok({ householdDay: localDate(new Date()), serverTime: iso(), children: live().filter((k) => !deviceChild || k.id === deviceChild).map(todayOf) }));
 

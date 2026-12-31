@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ClipboardCheck, Gift, House, Sunrise } from 'lucide-react';
+import { ClipboardCheck, Gift, House, LayoutDashboard, Sunrise } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import {
@@ -79,14 +79,14 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
   const queryClient = useQueryClient();
   const device = useDevice();
   const celebration = useCelebration(device.place, () => queryClient.getQueryData<Today>(todayKey));
-  type Tab = 'today' | 'rewards';
-  const [tab, setTab] = useState<Tab>(window.location.hash === '#rewards' ? 'rewards' : 'today');
-  const show = (t: Tab) => (e: { preventDefault: () => void }) => {
+  // `rewards`, or the ID of one of the wall's pages. Anything else is the first page, or the only one.
+  const [tab, setTab] = useState(window.location.hash.slice(1));
+  const show = (t: string) => (e: { preventDefault: () => void }) => {
     e.preventDefault();
     window.history.replaceState(null, '', t === 'today' ? '#' : `#${t}`);
     setTab(t);
   };
-  // What this wall display may show, and the view a parent chose for it.
+  // What this wall display may show, and the pages a parent chose for it.
   const session = useQuery({
     queryKey: ['display', 'session'],
     enabled: !kid,
@@ -160,6 +160,12 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
   const mine = kid ? today.data?.children.find((c) => c.child.id === kid.id) : undefined;
   const routines = mine?.groups.filter((g) => g.kind === 'routine') ?? [];
   const chores = mine?.groups.filter((g) => g.kind === 'chores') ?? [];
+  const pages = session.data?.pages ?? [];
+  const page = pages.find((p) => p.id === tab) ?? pages[0];
+  const pageTabs =
+    pages.length > 1
+      ? pages.map((p, i) => ({ href: `#${p.id}`, label: p.name, icon: i === 0 ? House : LayoutDashboard, current: tab !== 'rewards' && p === page, onClick: show(p.id) }))
+      : [{ href: '#today', label: 'Today', icon: House, current: tab !== 'rewards', onClick: show('today') }];
   const updated = today.dataUpdatedAt ? clock(new Date(today.dataUpdatedAt), household.timeZone).time : undefined;
   return (
     <AppFrame
@@ -170,7 +176,7 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
       tabBar={
         <TabBar
           items={[
-            { href: '#today', label: 'Today', icon: House, current: tab === 'today', onClick: show('today') },
+            ...pageTabs,
             { href: '#rewards', label: 'Rewards', icon: Gift, current: tab === 'rewards', onClick: show('rewards') },
           ]}
         />
@@ -208,30 +214,37 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
           <TwoColumns secondary={<KidScreenTime kid={kid} />}><KidTv childId={kid.id} /></TwoColumns>
         </>
       ) : (
-        <WallView session={session.isLoading ? undefined : (session.data ?? null)} at={at} kids={today.data?.children.map((c) => c.child)}>
-          <PeopleBoard>
-            {today.data?.children.map(({ child, groups }) => (
-              <PersonCard
-                key={child.id}
-                name={child.name}
-                color={child.color}
-                points={child.points}
-                countFrom={celebration.countFrom(child.id, child.points)}
-                earnedToday={over ? 0 : child.earnedToday}
-                completed={over ? 0 : child.completed}
-                total={over ? 0 : child.total}
-              >
-                {over ? (
-                  <NoListYet />
-                ) : groups.length === 0 ? (
-                  <EmptyState {...emptyList(today.data)} />
-                ) : (
-                  groupsOf(child, groups)
-                )}
-              </PersonCard>
-            ))}
-          </PeopleBoard>
-        </WallView>
+        <WallView
+          key={page?.id ?? 'standard'}
+          session={session.isLoading ? undefined : (session.data ?? null)}
+          page={page}
+          at={at}
+          kids={today.data?.children.map((c) => c.child)}
+          day={(childId) => (
+            <PeopleBoard>
+              {today.data?.children.filter(({ child }) => !childId || child.id === childId).map(({ child, groups }) => (
+                <PersonCard
+                  key={child.id}
+                  name={child.name}
+                  color={child.color}
+                  points={child.points}
+                  countFrom={celebration.countFrom(child.id, child.points)}
+                  earnedToday={over ? 0 : child.earnedToday}
+                  completed={over ? 0 : child.completed}
+                  total={over ? 0 : child.total}
+                >
+                  {over ? (
+                    <NoListYet />
+                  ) : groups.length === 0 ? (
+                    <EmptyState {...emptyList(today.data)} />
+                  ) : (
+                    groupsOf(child, groups)
+                  )}
+                </PersonCard>
+              ))}
+            </PeopleBoard>
+          )}
+        />
       )}
     </AppFrame>
   );
