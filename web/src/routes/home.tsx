@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { Inbox, Tv, Users } from 'lucide-react';
 import { useState } from 'react';
 
@@ -6,6 +6,7 @@ import { Button, Countdown, EmptyState, List, ListRow, Notice, PageHeader, Point
 
 import { $api, errorMessage, type Child, type Me } from '../api/client';
 import { RouterButtonLink } from '../link';
+import { useCheckingHome, useLocalHome } from '../local-home';
 import { useFamilyTime } from '../offline/clock';
 import { useWaiting } from '../shell';
 import { PointsPage } from './points';
@@ -15,8 +16,25 @@ import { useTurnOff, useTvs } from './tvs';
 
 const longDate = (at: Date, timeZone: string) => new Intl.DateTimeFormat(undefined, { timeZone, weekday: 'long', month: 'long', day: 'numeric' }).format(at);
 
+export function HousePage() {
+  const local = useLocalHome();
+  const time = useFamilyTime({ weekday: 'long', month: 'long', day: 'numeric' });
+  if (!local) return <HomePageFallback />;
+  return <>
+    <PageHeader title="Home" description={time(new Date().toISOString())} />
+    <local.Home />
+  </>;
+}
+
+function HomePageFallback() {
+  const checking = useCheckingHome();
+  return <EmptyState title={checking ? 'Checking the house…' : 'Home isn’t available here'} action={<RouterButtonLink to="/">Overview</RouterButtonLink>} />;
+}
+
 // The adult's overview: what waits for them, how each child's day is going, and the screens now.
 export function HomePage({ me }: { me: Me }) {
+  const local = useLocalHome();
+  const navigate = useNavigate();
   const [selected, select] = useState<string | null>(null);
   const waiting = useWaiting();
   const today = $api.useQuery('get', '/today', {}, { refetchInterval: 30_000 });
@@ -37,6 +55,7 @@ export function HomePage({ me }: { me: Me }) {
         description={`${date}. What’s waiting, and how the day is going.`}
         actions={waiting ? <RouterButtonLink to="/inbox" variant="primary">Open the inbox</RouterButtonLink> : undefined}
       />
+      {local && <local.HomeLine open={() => void navigate({ to: '/home' })} />}
       <Section title="Waiting for you">
         {waiting ? (
           <List>

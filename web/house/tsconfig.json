@@ -1,7 +1,0 @@
-{
-  "extends": "../tsconfig.app.json",
-  "compilerOptions": {
-    "tsBuildInfoFile": "../node_modules/.tmp/tsconfig.house.tsbuildinfo"
-  },
-  "include": ["../src", "../demo/api.ts", "../demo/family.ts", "src", "demo", "joined", "vite.config.ts"]
-}

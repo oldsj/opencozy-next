@@ -22,5 +22,6 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["src", "demo/*.tsx", "demo/api.ts", "demo/family.ts", "design/src", "design/.design-sync/previews", "design/scripts/harness.tsx"]
+  "exclude": ["demo/vite.config.ts"],
+  "include": ["src", "demo/*.tsx", "demo/*.ts", "design/src", "design/.design-sync/previews", "design/scripts/harness.tsx"]
 }

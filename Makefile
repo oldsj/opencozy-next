@@ -112,7 +112,7 @@ lint-go:
 
 .PHONY: lint-web
 lint-web:
-	cd web && pnpm exec tsc -b && pnpm exec tsc -p house && pnpm exec eslint .
+	cd web && pnpm exec tsc -b && pnpm exec eslint .
 
 .PHONY: lint-api
 lint-api:
@@ -124,13 +124,13 @@ design: ## Design system (web/design): build the previews, then check tokens, @d
 	$(PNPM) check:design
 
 .PHONY: demo
-demo: ## The click-throughs (web/demo and web/house) in their dist folders, and a check that none of them is in the app's build
+demo: ## Build the click-through and check that no made-up family or house gets into the app
 	$(PNPM) build:demo
-	$(PNPM) build:house
 	$(PNPM) build
 	@grep -rqF 'Made-up family' web/demo/dist
-	@grep -rqF 'Tide Cottage' web/house/dist && grep -rqF 'practice-grid' web/house/dist
-	@! grep -rlF -e 'Made-up family' -e 'demo-strip' -e 'Maple House' -e 'Tide Cottage' -e 'practice-grid' web/dist
+	@grep -rqF 'garden-gate' web/demo/dist && grep -rqF 'practice-grid' web/demo/dist
+	@! grep -rlF -e 'Made-up family' -e 'demo-strip' -e 'Maple House' -e 'Tide Cottage' -e 'practice-grid' -e 'garden-gate' -e '271828' web/dist
+	@! grep -q 'connected-' web/dist/sw.js
 
 .PHONY: test
 test: test-web ## Web unit tests
@@ -142,7 +142,6 @@ test-go: $(DB_UP) ## Go tests (race, against real Postgres)
 .PHONY: test-web
 test-web:
 	cd web && pnpm exec vitest run
-	cd web && pnpm exec vitest run --config house/vite.config.ts
 	node --test web/scripts/*.test.mjs
 
 .PHONY: build-go

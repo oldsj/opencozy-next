@@ -18,7 +18,7 @@ export const cardLabels: Record<CardKind, CardLabel> = {
   tvs: { title: 'TVs', detail: 'Who’s watching, and asking for a TV.', scope: 'tv' },
   calendar: { title: 'Calendar', detail: 'What’s coming up.', scope: 'calendar' },
   meals: { title: 'Meals', detail: 'What’s to eat.', scope: 'meals' },
-  home: { title: 'Home', detail: 'The home tiles you allowed, such as a temperature.', scope: 'home' },
+  home: { title: 'Home tiles', detail: 'The home tiles you allowed, such as a temperature.', scope: 'home' },
   house: { title: 'A card of the house', detail: byHouse, scope: 'home' },
   tasks: { title: 'Tasks', detail: byHouse },
   hours: { title: 'Hours', detail: byHouse },
@@ -33,7 +33,11 @@ export const isKnown = (kind: CardKind): kind is KnownKind => (knownKinds as rea
 /** A view has each of these at most once. */
 export const cardKey = ({ kind, childId, houseCardId }: ViewCard) => [kind, childId ?? houseCardId].filter(Boolean).join(':');
 
-export const cardTitle = ({ kind, childId }: ViewCard, kids: readonly Pick<Child, 'id' | 'name'>[] = []) => {
+export const cardTitle = ({ kind, childId, houseCardId }: ViewCard, kids: readonly Pick<Child, 'id' | 'name'>[] = [], catalog?: ReadonlyMap<string, { title: string; kind: string }>) => {
+  if (kind === 'house' && houseCardId) {
+    const item = catalog?.get(houseCardId);
+    if (item) return item.title + (item.kind === 'camera' ? ' · Camera' : '');
+  }
   if (!childId) return cardLabels[kind].title;
   const name = kids.find((k) => k.id === childId)?.name;
   return name ? `${name}’s day` : 'The day of a child who is archived';
@@ -52,4 +56,10 @@ export function moved<T>(list: readonly T[], from: number, by: -1 | 1): T[] {
   const next = list.filter((_, i) => i !== from);
   next.splice(from + by, 0, ...list.slice(from, from + 1));
   return next;
+}
+
+/** A saved placement grants no rights to a house card. */
+export function localCard<T>(card: ViewCard, scopes: DisplayScope[], catalog?: ReadonlyMap<string, T>) {
+  if (card.kind !== 'house' || !card.houseCardId || !scopes.includes('home')) return;
+  return catalog?.get(card.houseCardId);
 }

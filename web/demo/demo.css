@@ -1,13 +1,37 @@
-@import '../src/index.css';
+@import 'tailwindcss';
+@import '@app/design/styles.css';
 @source '../src';
 @source '../design/src';
 @source '.';
 
 /* The strip above every screen; the wall (one screen, no scrolling) gives up its height. */
-.demo-strip ~ .oc-manage-shell { height: calc(100dvh - 2.5rem); }
-.demo-strip { display: flex; height: 2.5rem; align-items: center; justify-content: space-between; gap: 1rem; padding-inline: 1rem; background: var(--foreground); color: var(--surface); font-size: var(--font-size-meta); }
-.demo-strip__actions { display: flex; gap: 1rem; }
-.demo-strip button { min-height: 2.5rem; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.demo-strip { display: flex; height: calc(3rem + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); align-items: center; justify-content: space-between; gap: var(--space-sm); padding-inline: max(var(--space-sm),env(safe-area-inset-left)) max(var(--space-sm),env(safe-area-inset-right)); background: var(--foreground); color: var(--surface); font-size: var(--font-size-meta); }
+.demo-strip__actions { display: flex; gap: var(--space-md); overflow-x: auto; flex: none; max-width: 100%; }
+.demo-strip button { white-space: nowrap; min-height: var(--target-min); font-weight: 700; text-decoration: underline; cursor: pointer; }
 @media (min-width: 761px) and (min-height: 901px) {
-  :root[data-surface='kiosk'] .oc-app-frame { height: calc(100dvh - 2.5rem); min-height: 0; }
+  :root[data-surface='kiosk'] .oc-app-frame { height: calc(100dvh - 3rem - env(safe-area-inset-top)); min-height: 0; }
+}
+@media (max-width: 27rem) {
+  .demo-strip > span:first-child { display: none; }
+  .demo-strip__actions { width: 100%; justify-content: space-around; gap: var(--space-xs); }
+}
+.demo-strip ~ .oc-manage-shell { height: calc(100dvh - 3rem - env(safe-area-inset-top)); }
+.demo-options .oc-sheet__surface { width: min(100%, 28rem); }
+.practice-grid .oc-button { padding-inline: var(--space-sm); }
+.practice { max-width: 23rem; margin: auto; container-type: inline-size; overflow-wrap: anywhere; }
+.practice-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--space-sm); }
+.practice-grid .oc-button--quiet { font-size: var(--font-size-meta); }
+@container (max-width: 13rem) {
+  .practice-grid { gap: var(--space-xs); }
+  .practice-grid .oc-button { min-width: 44px; min-height: max(44px, 2rem); padding: var(--space-xs); }
+  .practice-grid .oc-button:nth-child(10) { grid-column: 1 / -1; grid-row: 5; }
+  .practice-grid .oc-button:nth-child(11) { grid-column: 2; }
+}
+.practice-status { font-weight: var(--font-weight-label); padding-block: var(--space-md); text-align: center; }
+.wall-pad .oc-sheet__surface { width: min(100%, 26rem); margin: auto; height: auto; max-height: 100%; border-radius: var(--panel-radius); }
+.wall-pad .oc-sheet__body { padding: var(--space-lg); }
+:root[data-surface="kiosk"] :is(.practice,.demo-options) button { min-height: var(--target-kid); }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.house-live, .office) .moving .drift { animation: drift 6s ease-in-out infinite alternate; }
+  @keyframes drift { to { transform: translate(18px,2px); } }
 }

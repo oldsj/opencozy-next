@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ClipboardCheck, Gift, House, LayoutDashboard, Sunrise } from 'lucide-react';
+import { ClipboardCheck, Gift, House, LayoutDashboard, Sun, Sunrise } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import {
@@ -21,10 +21,11 @@ import {
 import type { TaskRowCheck } from '@app/design';
 
 import { client, type Child, type Today, type TodayGroup, type TodayItem } from '../api/client';
+import { useLocalHome } from '../local-home';
 import { dayIn, timeIn, useNow } from '../offline/clock';
 import { DeviceNotices, NoListYet } from '../offline/notices';
 import { useDevice, usePoll } from '../offline/on-device';
-import { keep } from '../offline/saved';
+import { keep, type DisplaySession } from '../offline/saved';
 import { useCelebration } from './celebration';
 import { DisplayRewards } from './display-rewards';
 import { KidTv } from './display-tv';
@@ -75,7 +76,7 @@ function greeting(at: Date, timeZone: string) {
 //
 // With `kid`, the same board on a child's own device (/kid): only their day, in their colour,
 // and Rewards without "Who's choosing?".
-export function TodayBoard({ household, kid }: { household: { name: string; timeZone: string }; kid?: Child | undefined }) {
+export function TodayBoard({ household, kid, session }: { session?: DisplaySession | null | undefined; household: { name: string; timeZone: string }; kid?: Child | undefined }) {
   const queryClient = useQueryClient();
   const device = useDevice();
   const celebration = useCelebration(device.place, () => queryClient.getQueryData<Today>(todayKey));
@@ -83,22 +84,10 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
   const [tab, setTab] = useState(window.location.hash.slice(1));
   const show = (t: string) => (e: { preventDefault: () => void }) => {
     e.preventDefault();
-    window.history.replaceState(null, '', t === 'today' ? '#' : `#${t}`);
+    window.history.replaceState(window.history.state, '', t === 'today' ? '#' : `#${t}`);
     setTab(t);
   };
-  // What this wall display may show, and the pages a parent chose for it.
-  const session = useQuery({
-    queryKey: ['display', 'session'],
-    enabled: !kid,
-    queryFn: async () => {
-      const { data } = await client.GET('/display/session');
-      if (!data) throw new Error('What this display shows could not be loaded.');
-      return data;
-    },
-    staleTime: 5 * 60_000,
-    refetchInterval: usePoll(5 * 60_000),
-    ...keep,
-  });
+  const local = useLocalHome();
   const today = useQuery({
     queryKey: todayKey,
     queryFn: async () => {
@@ -160,12 +149,15 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
   const mine = kid ? today.data?.children.find((c) => c.child.id === kid.id) : undefined;
   const routines = mine?.groups.filter((g) => g.kind === 'routine') ?? [];
   const chores = mine?.groups.filter((g) => g.kind === 'chores') ?? [];
-  const pages = session.data?.pages ?? [];
+  const pages = session?.pages ?? [];
   const page = pages.find((p) => p.id === tab) ?? pages[0];
-  const pageTabs =
-    pages.length > 1
-      ? pages.map((p, i) => ({ href: `#${p.id}`, label: p.name, icon: i === 0 ? House : LayoutDashboard, current: tab !== 'rewards' && p === page, onClick: show(p.id) }))
-      : [{ href: '#today', label: 'Today', icon: House, current: tab !== 'rewards', onClick: show('today') }];
+  const home = !!local && !pages.some(p => p.cards.some(c => c.kind === 'house'));
+  const atHome = home && tab === 'home';
+  const onPage = !atHome && tab !== 'rewards';
+  const pageTabs = pages.length
+    ? pages.map(p => ({ href: '#' + p.id, label: p.name, icon: LayoutDashboard, current: onPage && p === page, onClick: show(p.id) }))
+    : [{ href: '#today', label: 'Today', icon: Sun, current: onPage, onClick: show('today') }];
+  if (home) pageTabs.push({ href: '#home', label: 'Home', icon: House, current: atHome, onClick: show('home') });
   const updated = today.dataUpdatedAt ? clock(new Date(today.dataUpdatedAt), household.timeZone).time : undefined;
   return (
     <AppFrame
@@ -215,8 +207,9 @@ export function TodayBoard({ household, kid }: { household: { name: string; time
         </>
       ) : (
         <WallView
-          key={page?.id ?? 'standard'}
-          session={session.isLoading ? undefined : (session.data ?? null)}
+          key={atHome ? 'home' : page?.id ?? 'standard'}
+          atHome={atHome}
+          session={session}
           page={page}
           at={at}
           kids={today.data?.children.map((c) => c.child)}

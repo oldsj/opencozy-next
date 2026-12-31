@@ -85,7 +85,7 @@ jobs:
       - run: make gen-check
       - run: make lint
       - run: make test
-      # The click-throughs still build, and none of them is in the app's build.
+      # The click-through builds separately. Keep practice controls out of the app and Home out of the offline cache.
       - run: make demo
 
   lint-go:

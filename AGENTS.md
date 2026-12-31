@@ -19,8 +19,7 @@ api/src/*.yaml          The wire contract, one file per domain; bundled into api
 web/                    React + Vite app; web/src/api/schema.gen.ts is generated
 web/src/offline/        The wall and a child's page without internet: the saved day, held ticks, /sw.js;
                         and the wall's live updates (/api/live)
-web/house/              The Home cards (doors, garage, alarm, rooms, cameras) and a click-through with a made-up house.
-                        The app doesn't use them yet: its WIRING.md says what is missing
+web/src/house/          Local Home cards, loaded only after the house answers. The made-up house lives in web/demo.
 web/design/             OpenCozy's design system (@app/design): tokens, components, previews (its README; why: DESIGN.md)
 ios/                    iOS app (XcodeGen, Swift): its own README; CI in .github/workflows/ios.yml
 .template/              Shared by every app made from the template. Never edit it here: its README
@@ -81,7 +80,7 @@ tools/go.mod            Pinned Go tools (oapi-codegen, sqlc, golangci-lint, govu
   one that has been merged.
 - **The web app calls the API only through `web/src/api/client.ts`** (`$api` hooks, or `client`).
   ESLint forbids `fetch` and `dangerouslySetInnerHTML`. The house agent isn't that API: only
-  `web/house/src/client.ts` talks to it.
+  `web/src/house/stream.ts` and its client talk to it.
 - **Errors** are `{"error": {"code", "message"}}`: `code` is stable snake_case, `message` is safe
   to show.
 - **Sign-in** is `/signin`, outside the app and `/api` ("Signing in" in `api/src/openapi.yaml`). The web
@@ -126,7 +125,7 @@ make lint      # tsc, eslint, redocly
 make design    # design system: build previews, check tokens, @dsCard markers, axe
 make test      # vitest
 make dev       # the app and the server with two made-up families, on http://localhost:5173/signin (cloud/README.md)
-make demo      # the click-throughs (web/demo, web/house): a made-up family and a made-up house, no server
+make demo      # the click-through (web/demo): a made-up family and house, no server
 make security  # pnpm audit, osv-scanner on the web, Rust and camera lockfiles
 make cloud     # the server: generated code, format, clippy, tests, the Worker built and asked (needs worker-build)
 make house-agent # the program for the house: format, clippy, tests on 127.0.0.1:7221-7224

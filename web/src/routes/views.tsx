@@ -7,6 +7,7 @@ import { Button, ButtonPrimary, Checkbox, ConfirmDialog, EmptyState, Input, List
 import { $api, errorMessage, idempotencyKey, useAttempts, type Child, type Display } from '../api/client';
 import { EditSheet, useOpenEditor, useDraft } from '../edits';
 import type { components } from '../api/schema.gen';
+import { useLocalHome } from '../local-home';
 import { RouterButtonLink } from '../link';
 import { EditError } from './edit-error';
 import { cardKey, cardLabels, cardTitle, knownKinds, moved, withCard, type CardKind, type ViewCard } from './view-cards';
@@ -27,6 +28,7 @@ export function missingCards(views: readonly View[], display: Display): CardKind
 // Manage: the household's views and the parent's own. Each is a page of a wall; Displays says which ones show where.
 export function ViewsPage() {
   const choose = useOpenEditor();
+  const local = useLocalHome();
   const queryClient = useQueryClient();
   const views = $api.useQuery('get', '/views');
   const displays = $api.useQuery('get', '/displays');
@@ -76,7 +78,7 @@ export function ViewsPage() {
                 key={v.id}
                 leading={<LayoutDashboard aria-hidden="true" size={22} />}
                 title={v.name}
-                meta={[...(v.mine ? ['only for you'] : []), v.cards.map((c) => cardTitle(c, children.data?.items)).join(', '), shownOn(v).length ? `on ${shownOn(v).join(', ')}` : 'not on a display'].join(' · ')}
+                meta={[...(v.mine ? ['only for you'] : []), v.cards.map((c) => cardTitle(c, children.data?.items, local?.catalog)).join(', '), shownOn(v).length ? `on ${shownOn(v).join(', ')}` : 'not on a display'].join(' · ')}
                 action={{ label: `Edit ${v.name}`, current: editing?.id === v.id, onClick: choose(() => { show({ id: v.id }); }) }}
               />
             ))}
@@ -124,9 +126,16 @@ export function ViewsPage() {
 function ViewForm({ view, kids, children, onSave }: { view: View | undefined; kids: readonly Child[]; children: ReactNode; onSave: (body: ViewBody) => void }) {
   const [name, setName] = useState(view?.name ?? '');
   const [cards, setCards] = useState<ViewCard[]>(view?.cards ?? [{ kind: 'today', size: 'full' }]);
-  const [mine, setMine] = useState(false);
+  const local = useLocalHome();
+  const [mine, setMine] = useState(view?.mine ?? false);
   useDraft({ name, cards, mine });
-  const some: ViewCard[] = [...knownKinds.map((kind): ViewCard => ({ kind, size: 'full' })), ...kids.map(({ id }): ViewCard => ({ kind: 'today', childId: id, size: 'full' }))];
+  const personal = cards.some(c => !cardLabels[c.kind].scope);
+  const some: ViewCard[] = [
+    ...knownKinds.map((kind): ViewCard => ({ kind, size: 'full' })),
+    ...kids.map(({ id }): ViewCard => ({ kind: 'today', childId: id, size: 'full' })),
+    ...(mine ? local?.personalKinds ?? [] : []).map((kind): ViewCard => ({ kind, size: 'full' })),
+    ...Array.from(local?.catalog.keys() ?? [], (houseCardId): ViewCard => ({ kind: 'house', houseCardId, size: 'half' })),
+  ];
   const left = cards.length < MOST_CARDS ? some.filter((s) => !cards.some((c) => cardKey(c) === cardKey(s))) : [];
   const move = (i: number, by: -1 | 1) => { setCards((old) => moved(old, i, by)); };
   const submit = (e: SyntheticEvent) => {
@@ -137,11 +146,11 @@ function ViewForm({ view, kids, children, onSave }: { view: View | undefined; ki
     <form id="view" onSubmit={submit} className="grid gap-5" aria-label={view ? 'Edit view' : 'Add a view'}>
       {children}
       <Input label="Name" value={name} onChange={(e) => { setName(e.target.value); }} placeholder="Kitchen" maxLength={80} required />
-      {!view && <Checkbox label="Only for me" hint="Other parents don’t see it, and it can only be on a display that is only for you." checked={mine} onChange={(e) => { setMine(e.target.checked); }} />}
+      {!view && <Checkbox label="Only for me" disabled={personal} hint={personal ? 'Remove your personal cards to share this view.' : 'Other parents don’t see it, and it can only be on a display that is only for you.'} checked={mine} onChange={(e) => { setMine(e.target.checked); }} />}
       <List aria-label="Cards, from top to bottom">
         {cards.map((card, i) => {
           const key = cardKey(card);
-          const title = cardTitle(card, kids);
+          const title = cardTitle(card, kids, local?.catalog);
           return (
             <ListRow
               key={key}
@@ -153,7 +162,7 @@ function ViewForm({ view, kids, children, onSave }: { view: View | undefined; ki
                 </Button>
               }
             >
-              <div className="mt-2 flex items-center gap-1">
+              <div className="mt-2 flex flex-wrap items-center gap-1">
                 {(card.kind !== 'today' || card.childId) && (
                   <SegmentedControl
                     label={`Width of ${title}`}
@@ -179,7 +188,7 @@ function ViewForm({ view, kids, children, onSave }: { view: View | undefined; ki
       {left.length > 0 && (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Add a card">
           {left.map((card) => (
-            <Button key={cardKey(card)} onClick={() => { setCards((old) => withCard(old, card)); }}>{`Add ${cardTitle(card, kids)}`}</Button>
+            <Button className="max-w-full whitespace-normal" key={cardKey(card)} onClick={() => { setCards((old) => withCard(old, card)); }}>{`Add ${cardTitle(card, kids, local?.catalog)}`}</Button>
           ))}
         </div>
       )}

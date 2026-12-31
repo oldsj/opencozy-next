@@ -17,7 +17,7 @@ const scopeLabels: Record<DisplayScope, string> = {
   tv: 'TV',
   calendar: 'Calendar',
   meals: 'Meals',
-  home: 'Home tiles',
+  home: 'Home',
 };
 
 const MOST_PAGES = 8;
