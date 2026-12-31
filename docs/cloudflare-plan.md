@@ -202,6 +202,7 @@ Neither app stores surnames, birthdays or photos, and the apps picked on an iPad
 | Calendar | Title and time, from yesterday to about three months ahead. No title of a private event. No descriptions, places or guests, no past |
 | Google accounts that calendars are read from | The address, and a sealed token that only reads calendars, until a parent disconnects the account |
 | Home tiles | The last value only. Never a camera, a lock or who is home |
+| What a parent asked the AI service | 24 hours, sealed, only for that parent, and in no backup. The key: sealed, until a parent removes it |
 | Adults' Google addresses | In Access's list and its sign-in log. Never a child's: children don't use Access |
 | Which networks a wall was on | As a keyed hash, the last eight, until the wall is removed |
 | Hardware addresses, internet addresses, names in logs | Never |
@@ -212,8 +213,10 @@ in one for that long after it is gone here.
 
 **Who can see it:** the family, through the app. Technically also Cloudflare, the operator, and anyone who may
 deploy, because that right includes opening the database. Another family has to know this and agree before it joins.
+If every parent has said yes to AI help, also the service they chose, for each question what it needs and no more:
+[what is sent](../cloud/README.md#ai-help).
 Encrypting names wouldn't change it, so only what opens other doors is encrypted (calendar sign-ins, push
-addresses), and backups.
+addresses, a key for AI help), what was asked there, and backups.
 
 **Between families:** separate databases. One test calls every operation as every kind of caller, from the right
 family and from another. Export, and deleting a family, come before a second family joins. What is deleted is gone from
