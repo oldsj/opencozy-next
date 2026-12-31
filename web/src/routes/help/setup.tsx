@@ -141,7 +141,7 @@ function SetupForm({ help, busy, onSave, onEdit }: { help: Help; busy: boolean; 
             error={showErrors && addressError}
             hint={<>{setup?.host && <>Currently {setup.host}. Enter the full address again to save. </>}{googleWarning} For OpenAI, choose OpenAI above.</>}
           />}
-          {help.included && <Field label="Who pays" htmlFor="help-pays">
+          {(help.included || setup?.pays === 'included') && <Field label="Who pays" htmlFor="help-pays">
             <select id="help-pays" value={pays} onChange={(event) => {
               const value = event.target.value as Setup['pays'];
               setPays(value);

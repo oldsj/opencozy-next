@@ -1139,7 +1139,7 @@ paths:
         422 `not_included`.
         `openai` without `zeroRetention` is 422 `zero_retention_needed`, before anything is sent.
 
-        A yes counts for one service. After a change of the service or its address every parent is asked again.
+        A yes counts for one service. After a change of the service, its address or who pays every parent is asked again.
         What was said with the one before is forgotten.
       tags:
         - help
