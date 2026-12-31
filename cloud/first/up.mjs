@@ -4,6 +4,7 @@
 //   node up.mjs backup   one more backup of the family, now
 //   node up.mjs apple    Apple's key for notifications, if it was skipped
 //   node up.mjs again    puts up the version in this folder, and changes nothing else
+//   node up.mjs move     the same family at another address, with the version in this folder. Back again: the same, with the old address
 //   node up.mjs away     takes away what this made
 //
 // prepare.mjs makes the folder that this runs from. The key for today can change the whole account. It is pasted, never shown,
@@ -109,14 +110,14 @@ const SWITCHES = [
 ];
 
 /** Asks for the key, and proves with harmless questions that it may do what this needs. */
-async function theKey(needs = SWITCHES) {
+async function theKey(needs = SWITCHES, domains = needs === SWITCHES && "the app's domain") {
   begin("The key for today");
   if (needs === SWITCHES) say("   First: the app's domain has to be in this account already, active or not, because the key is limited to it.");
   say(`   If you use a clipboard manager, pause it now: keys go over the clipboard.
    In OpenCozy's own account: Create token. Name: opencozy today. Start from scratch.
    First policy, Entire Account:
-     ${needs.map(({ may }) => may).join("\n     ")}${needs === SWITCHES ? `
-   Add policy, Specified Domains, the app's domain:
+     ${needs.map(({ may }) => may).join("\n     ")}${domains ? `
+   Add policy, Specified Domains, ${domains}:
      Workers Routes: Edit
      Zone: Read` : ""}
    Token expiration > Custom: tomorrow. Review token > Create token.
@@ -188,10 +189,10 @@ function deploy(vars) {
 const keep = (secrets) => wrangler(["secret", "bulk", "--name", APP], JSON.stringify(secrets));
 
 // --- The address -----------------------------------------------------------------------------------------------------
-async function theZone(host) {
+async function theZone(host, question = "The address that the app gets for good, such as cozy.example.test:") {
   begin("The address");
   if (host) say(`   It is ${host} already, and stays.`);
-  else host = typed("The address that the app gets for good, such as cozy.example.test:", /^([a-z\d]([a-z\d-]*[a-z\d])?\.)+[a-z]{2,}$/i).toLowerCase();
+  else host = typed(question, /^([a-z\d]([a-z\d-]*[a-z\d])?\.)+[a-z]{2,}$/i).toLowerCase();
   for (let n = 0; ; n++) {
     const zones = await must("look for the domain", MAY.zone, "GET", `/zones?per_page=50&account.id=${account}`);
     const zone = zones.find(({ name }) => host === name || host.endsWith(`.${name}`));
@@ -296,10 +297,11 @@ async function theTeam() {
 
 const people = (name, emails) => ({ name, decision: "allow", include: emails.map((email) => ({ email: { email } })), exclude: [], require: [] });
 
-/** The rules at Access, exactly as cloud/README.md wants them, and read again afterwards. Anything else ends it here. */
-async function theRules({ host, google, parents }) {
-  const guard = (name, uri, session_duration, emails) => ({
-    name, type: "self_hosted", domain: uri, destinations: [{ type: "public", uri }],
+/** The rules at Access, exactly as cloud/README.md wants them, and read again afterwards. Anything else ends it here. While the app
+ *  moves it has two addresses, the new one first. */
+async function theRules({ hosts, google, parents }) {
+  const guard = (name, uris, session_duration, emails) => ({
+    name, type: "self_hosted", domain: uris[0], destinations: uris.map((uri) => ({ type: "public", uri })),
     session_duration, allowed_idps: [google], auto_redirect_to_identity: true, app_launcher_visible: false,
     http_only_cookie_attribute: true, same_site_cookie_attribute: "lax", enable_binding_cookie: false,
     allow_authenticate_via_warp: false, options_preflight_bypass: false,
@@ -308,8 +310,8 @@ async function theRules({ host, google, parents }) {
   });
   const operatorHost = `${OPERATOR}.${subdomain}.workers.dev`;
   const wanted = [
-    guard(APP, `${host}/signin`, "0s", parents),
-    guard(OPERATOR, operatorHost, "30m", parents.slice(0, 1)),
+    guard(APP, hosts.map((host) => `${host}/signin`), "0s", parents),
+    guard(OPERATOR, [operatorHost], "30m", parents.slice(0, 1)),
   ];
   const list = () => must("list the rules at Access", MAY.rules, "GET", "access/apps?per_page=100");
   const places = (rule) => [rule.domain, ...(rule.self_hosted_domains ?? []), ...(rule.destinations ?? []).map(({ uri }) => uri)].filter(Boolean).map((uri) => uri.split("/")[0]);
@@ -318,7 +320,7 @@ async function theRules({ host, google, parents }) {
 
   const there = await list();
   const rest = there.filter((rule) => !wanted.some((one) => isOurs(rule, one)));
-  const inTheWay = rest.filter((rule) => covers(rule, host) || covers(rule, operatorHost) || rule.destinations?.some(({ type }) => /worker/.test(type)));
+  const inTheWay = rest.filter((rule) => [...hosts, operatorHost].some((one) => covers(rule, one)) || rule.destinations?.some(({ type }) => /worker/.test(type)));
   if (inTheWay.length) stop(`Another rule at Access is about the same addresses: ${inTheWay.map(({ name }) => name).join(", ")}. Remove it there, and run this again.`);
 
   // Access's start page, where everybody adds their Face ID. It is off at first.
@@ -671,7 +673,7 @@ async function up() {
   let parents = made.family && (await must("list the rules at Access", MAY.rules, "GET", "access/apps?per_page=100")).find(({ id, name }) => name === APP && made.rules.includes(id))?.policies[0].include.map(({ email }) => email.email);
   parents ||= [typed("Your Google address:", EMAIL).toLowerCase()];
   for (const one of parents) hidden.add(one);
-  let tags = await theRules({ host, google, parents });
+  let tags = await theRules({ hosts: [host], google, parents });
   if (!made.enrolled) {
     say("   Now add your Touch ID: sign in on the page that opens, then Biometrics.");
     browse(`https://${team}.cloudflareaccess.com/AddMfaDevice`);
@@ -701,7 +703,7 @@ async function up() {
       second = Date.now();
     }
     family = theFamily(parents[0]);
-    if (family.parents.length > 1) tags = await theRules({ host, google, parents: family.parents.map(({ email }) => email) });
+    if (family.parents.length > 1) tags = await theRules({ hosts: [host], google, parents: family.parents.map(({ email }) => email) });
   }
 
   begin("Making the family");
@@ -746,6 +748,52 @@ async function again() {
   begin("Putting it up");
   deploy(vars);
   await fromOutside(host);
+}
+
+/** The same family at another address. The old one goes on until the new one leads to the Worker, and is guarded until it is gone. */
+async function move() {
+  await theKey([SWITCHES[0], SWITCHES[3]], "the old and the new domain");
+  const { vars } = await running();
+  const ours = async () => (await must("look at the Workers' domains", MAY.workers, "GET", "workers/domains")).filter(({ service }) => service === APP);
+  const address = await theZone(undefined, "The new address of the app, such as cozy.example.test:");
+  host = address.host;
+  const old = (await ours()).filter(({ hostname }) => hostname !== host);
+  for (const { hostname } of old) hidden.add(hostname);
+  if (host === vars.HOST && !old.length) stop("That is its address already. Nothing was changed.");
+
+  begin("Who signs in");
+  const rule = (await must("list the rules at Access", MAY.rules, "GET", "access/apps?per_page=100")).find(({ name, aud }) => name === APP && aud === vars.ACCESS_AUDIENCE);
+  if (!rule) stop("The rule at Access that this Worker trusts isn't there. Nothing was changed.");
+  if (!made.rules.includes(rule.id)) remember({ rules: [...made.rules, rule.id] });
+  const parents = rule.policies[0].include.map(({ email }) => email.email);
+  for (const one of parents) hidden.add(one);
+  const guarded = async (hosts) => {
+    const { audience } = await theRules({ hosts, google: rule.allowed_idps[0], parents });
+    if (audience !== vars.ACCESS_AUDIENCE) stop("Access made another rule instead of changing this one. Nobody signs in like this.");
+  };
+  await guarded([host, ...old.map(({ hostname }) => hostname)]);
+  await theDomain(address);
+
+  begin("Putting it up");
+  deploy({ ...vars, HOST: host });
+  await fromOutside(host);
+  begin("Signing in as a parent");
+  say("   If this fails: node up.mjs move once more, with the old address, brings everything back.");
+  signIn("first", "open the app");
+  note("yes  The app is at its new address, with the same family");
+
+  if (old.length) {
+    begin("The old address");
+    if (typed("Nobody lives there any more. Type yes to take it away, or Enter to do that another day:", /^(yes)?$/) !== "yes") return note("     The old address still leads to the Worker, which answers nobody there");
+    for (const { id } of old) await must("remove the old address", MAY.workers, "DELETE", `workers/domains/${id}`);
+    if ((await ours()).some(({ hostname }) => hostname !== host)) stop("The old address is still there.");
+    await guarded([host]);
+    note("yes  The old address is gone");
+  }
+  say(`
+- Each parent signs in once more, at https://${host}
+- Every iPad and wall screen that was paired at the old address has to be paired again.
+- Now delete the key opencozy today: ${TOKENS}`);
 }
 
 async function appleLater() {
@@ -807,11 +855,11 @@ async function away() {
 }
 
 // --- Start -----------------------------------------------------------------------------------------------------------
-const doing = { up, again, apple: appleLater, backup, away }[process.argv[2] ?? "up"];
+const doing = { up, again, move, apple: appleLater, backup, away }[process.argv[2] ?? "up"];
 let version;
 function theTools() {
   begin("The tools. This changes nothing");
-  if (!doing) stop("node up.mjs, or with backup, apple, again or away.");
+  if (!doing) stop("node up.mjs, or with backup, apple, again, move or away.");
   if (Number(process.versions.node.split(".")[0]) < 24) stop(`This needs Node 24 or newer (brew upgrade node). This is ${process.version}.`);
   if (spawnSync("cloudflared", ["--version"], { stdio: "ignore" }).status !== 0) stop("cloudflared is missing: brew install cloudflared");
   if (!existsSync(join(here, "version.json"))) stop("This isn't a prepared folder. cloud/first/prepare.mjs makes one.");

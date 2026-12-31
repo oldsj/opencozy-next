@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { account, ACCOUNT, HOST, KEY } from "../local/up/cloudflare.mjs";
+import { account, ACCOUNT, HOST, KEY, OTHER } from "../local/up/cloudflare.mjs";
 import * as apple from "../local/outside/apple.mjs";
 
 const SECRET = "GOCSPX-made-up-client-secret";
@@ -213,6 +213,54 @@ test("when Access refuses the second check, it is set by hand, and nothing goes 
     cloud.fails = (name, asked) => refuses(name, asked) ?? (asked.method === "POST" && asked.url.endsWith("/access/apps") ? { before: Response.json({ success: false, errors: [{ code: 1, message: "not yet" }] }, { status: 400 }) } : undefined);
     const on = await run(cloud, undefined, answers);
     assert.match(on.report, /yes {2}The second check is on[^]*STOPPED: Cloudflare refused to turn on Access's start page/);
+  } finally {
+    await cloud.close();
+  }
+});
+
+test("the app moves to another address with the same rule, and the old one stays guarded until it is gone", { timeout: 60_000 }, async () => {
+  const cloud = await account();
+  try {
+    cloud.zone = "active";
+    cloud.as = olive;
+    writeFileSync(join(cloud.at, "AuthKey_MADEUPKEY1.p8"), apple.key);
+    const { saved: _, ...first } = answersFor(cloud);
+    const answers = { ...first, "The new address of the app": OTHER, "Nobody lives there any more": "" };
+    const up = await run(cloud, undefined, { ...answers, "Did it do both?": "3" });
+    assert.match(up.report, /NO {3}Signing in, the first time/, up.screen);
+    const [secrets, { aud }] = [{ ...cloud.secrets }, cloud.rules.find(({ name }) => name === "opencozy")];
+    const now = () => {
+      const { aud, domain, destinations } = cloud.rules.find(({ name }) => name === "opencozy");
+      return { host: cloud.app.vars.HOST, leads: cloud.domains.map(({ hostname }) => hostname), aud, guarded: [domain, destinations.map(({ uri }) => uri)] };
+    };
+    const before = now();
+
+    // Its own address changes nothing.
+    const same = await run(cloud, "move", { ...answers, "The new address of the app": HOST });
+    assert.match(same.report, /STOPPED: That is its address already/);
+    // The new address can't lead to the Worker, so the old one goes on.
+    cloud.fails = (_, { method, url }) => (method === "PUT" && url.endsWith("/workers/domains") ? { before: Response.json({ success: false, errors: [{ code: 1, message: "there is a DNS record" }] }, { status: 409 }) } : undefined);
+    const refused = await run(cloud, "move", answers);
+    assert.match(refused.report, /STOPPED: Cloudflare refused to lead the address to the Worker/);
+    assert.deepEqual([now().host, now().leads], [before.host, before.leads]);
+    cloud.fails = () => undefined;
+
+    // It moves. The old address is taken away another day, and is guarded until then.
+    const moved = await run(cloud, "move", answers);
+    assert.equal(moved.code, 0, moved.screen + moved.errors);
+    assert.equal(cloud.signedIn.at(-1), "/login?error=no_adult", "the Worker takes what Access sends for the new address");
+    assert.deepEqual(now(), { host: OTHER, leads: [HOST, OTHER], aud, guarded: [`${OTHER}/signin`, [`${OTHER}/signin`, `${HOST}/signin`]] });
+    // Without what an earlier run remembered, it still finds its rule.
+    writeFileSync(join(cloud.folder, ".private/made.json"), JSON.stringify({ rules: [], account: ACCOUNT }));
+    const rest = await run(cloud, "move", { ...answers, "Nobody lives there any more": "yes" });
+    assert.equal(rest.code, 0, rest.screen + rest.errors);
+    assert.deepEqual(now(), { host: OTHER, leads: [OTHER], aud, guarded: [`${OTHER}/signin`, [`${OTHER}/signin`]] });
+    // And back again, by the same way.
+    const back = await run(cloud, "move", { ...answers, "The new address of the app": HOST, "Nobody lives there any more": "yes" });
+    assert.equal(back.code, 0, back.screen + back.errors);
+    assert.deepEqual(now(), before);
+    assert.deepEqual([cloud.secrets, cloud.rules.length], [secrets, 3], "the same keys and rules");
+    for (const { report } of [same, refused, moved, rest, back]) for (const one of [HOST, OTHER, "olive", "made-up"]) assert.ok(!report.includes(one), `${one} in the report:\n${report}`);
   } finally {
     await cloud.close();
   }

@@ -110,9 +110,15 @@ first backup. It checks each step, and after a failure the same command goes on 
    which the script runs needs only Node and `cloudflared`.
 2. If the house already knows some of the children by a fixed ID, `ids.json` goes into the folder: `{"name in lower case": "<uuid>"}`. It
    is private, so it is never in Git, and the script deletes it once the family is there.
-3. In the folder: `node up.mjs`. Later also with `backup`, `apple` (Apple's key), `again` (a newer version) or `away` (all of it goes).
+3. In the folder: `node up.mjs`. Later also with `backup`, `apple` (Apple's key), `again` (a newer version), `move` (another
+   address) or `away` (all of it goes).
 
-`test/first.test.mjs` runs the script against a made-up account (`local/up/`). It hasn't been run on a real one yet.
+**Another address:** `move` keeps the family, the keys and the rule at Access. The old address works until the new one leads to the
+Worker, and is guarded until it is gone; `move` with the old address goes back. Parents sign in again, and every iPad and wall screen
+is paired again, because each keeps the address that it was paired at. Whatever else knows the address is changed by hand: the
+house's keys and the return address of Google's client for calendars.
+
+`test/first.test.mjs` runs the script against a made-up account (`local/up/`).
 
 ## The secrets
 

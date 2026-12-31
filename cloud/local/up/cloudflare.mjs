@@ -14,6 +14,7 @@ import "../world.mjs"; // whatever the Worker asks outside ends there
 
 const cloud = join(import.meta.dirname, "../..");
 export const HOST = "cozy.example.test";
+export const OTHER = "kettle.other.test"; // where it moves to
 export const KEY = `cfat_${"k".repeat(40)}`;
 export const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const SUBDOMAIN = "made-up-sub";
@@ -63,12 +64,14 @@ export async function account({ change = (rule) => rule, rules = [] } = {}) {
   };
   of.close = async () => { await harness?.close(); outside.close(); outside.closeAllConnections(); pushes.close(); };
 
-  const rule = (domain) => of.rules.find((one) => one.domain === domain);
+  const rule = (place) => of.rules.find(({ domain, destinations }) => domain === place || destinations?.some(({ uri }) => uri === place));
+  const leads = (host) => of.domains.some(({ hostname }) => hostname === host);
   /** Somebody opens a page in the browser. At /signin they sign in at Access as `of.as`. */
   const open = async (url) => {
     of.opened.push(url);
-    if (url !== `https://${HOST}/signin`) return;
-    const { aud } = rule(`${HOST}/signin`);
+    const { host, pathname } = new URL(url);
+    if (pathname !== "/signin" || !leads(host)) return;
+    const { aud } = rule(`${host}/signin`);
     const answer = await (await running()).fetch(url, { redirect: "manual", headers: { "Cf-Access-Jwt-Assertion": token(of.as, { claims: { aud: [aud] } }) } });
     of.signedIn.push(answer.headers.get("Location"));
   };
@@ -78,8 +81,8 @@ export async function account({ change = (rule) => rule, rules = [] } = {}) {
     const ok = (result) => Response.json({ success: true, errors: [], result });
     const no = (status, code, message) => Response.json({ success: false, errors: [{ code, message }], result: null }, { status });
     if (of.refused && path.includes(of.refused)) return no(403, 10000, "Authentication error");
-    if (path.startsWith("/zones?")) return ok([{ id: "zone", name: "example.test", status: of.zone }]);
-    if (path === "/zones/zone/workers/routes") return ok([]);
+    if (path.startsWith("/zones?")) return ok([{ id: "zone", name: "example.test", status: of.zone }, { id: "zone-2", name: "other.test", status: "active" }]);
+    if (/^\/zones\/zone(-2)?\/workers\/routes$/.test(path)) return ok([]);
     const [, what] = /^\/accounts\/0123456789abcdef0123456789abcdef\/([^?]+)/.exec(path);
     const asked = `${method} ${what}`;
     const id = what.split("/").at(-1);
@@ -92,8 +95,8 @@ export async function account({ change = (rule) => rule, rules = [] } = {}) {
       case "GET workers/scripts/opencozy/subdomain": return ok({ enabled: of.app.workers_dev, previews_enabled: of.app.preview_urls });
       case "DELETE workers/scripts/opencozy": of.app = undefined; of.secrets = {}; return ok(null);
       case "GET workers/domains": return ok(of.domains);
-      case "PUT workers/domains": of.domains.push({ id: "domain", ...body }); return ok(of.domains[0]);
-      case "DELETE workers/domains/domain": of.domains = []; return ok(null);
+      case "PUT workers/domains": of.domains.push({ id: `domain-${++ids}`, ...body }); return ok(of.domains.at(-1));
+      case `DELETE workers/domains/${id}`: of.domains = of.domains.filter((one) => one.id !== id); return ok(null);
       case "GET r2/buckets": return ok({ buckets: [] });
       case "POST r2/buckets": of.bucket = body.name; return ok(body);
       case "GET r2/buckets/opencozy-backups": return of.bucket ? ok({ name: of.bucket }) : no(404, 10006, "The specified bucket does not exist.");
@@ -131,8 +134,8 @@ export async function account({ change = (rule) => rule, rules = [] } = {}) {
     assert.ok(!JSON.stringify(headers).includes(KEY), "the key went somewhere else");
     const { "x-url": _, host: __, connection: ___, "content-length": ____, "transfer-encoding": _____, ...own } = headers;
     const send = { method, headers: own, redirect: "manual", ...(body && { body }) };
-    if (host === HOST && of.domains.some(({ hostname }) => hostname === HOST)) {
-      return pathname.startsWith("/signin") && rule(`${HOST}/signin`) ? loginPage() : (await running()).fetch(url, send);
+    if (leads(host)) {
+      return pathname.startsWith("/signin") && rule(`${host}/signin`) ? loginPage() : (await running()).fetch(url, send);
     }
     if (host === OPERATOR && of.operator) {
       const shown = own["cf-access-token"];
