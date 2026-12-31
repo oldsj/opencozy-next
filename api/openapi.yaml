@@ -1137,6 +1137,7 @@ paths:
         encrypted and never shown again, only how it ends. Without `key` the one from before stays, but only for
         the same service at the same address: otherwise 422 `key_needed`. `included` needs a server that pays:
         422 `not_included`.
+        `openai` without `zeroRetention` is 422 `zero_retention_needed`, before anything is sent.
 
         A yes counts for one service. After a change of the service or its address every parent is asked again.
         What was said with the one before is forgotten.
@@ -7218,6 +7219,11 @@ components:
           minLength: 8
           maxLength: 400
           pattern: ^[!-~]+$
+        zeroRetention:
+          type: boolean
+          description: |
+            Only for `openai`, and there it has to be true: a parent says that OpenAI approved zero data retention for
+            this account. OpenAI asks for that before it gets data about children under 13.
         questionsAMonth:
           $ref: '#/components/schemas/QuestionsAMonth'
         expectedVersion:

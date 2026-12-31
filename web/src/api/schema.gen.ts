@@ -443,6 +443,7 @@ export interface paths {
          *     encrypted and never shown again, only how it ends. Without `key` the one from before stays, but only for
          *     the same service at the same address: otherwise 422 `key_needed`. `included` needs a server that pays:
          *     422 `not_included`.
+         *     `openai` without `zeroRetention` is 422 `zero_retention_needed`, before anything is sent.
          *
          *     A yes counts for one service. After a change of the service or its address every parent is asked again.
          *     What was said with the one before is forgotten.
@@ -2832,6 +2833,11 @@ export interface components {
             address?: components["schemas"]["HelpAddress"];
             /** @description From the service's own page for keys. Only with `pays` own. */
             key?: string;
+            /**
+             * @description Only for `openai`, and there it has to be true: a parent says that OpenAI approved zero data retention for
+             *     this account. OpenAI asks for that before it gets data about children under 13.
+             */
+            zeroRetention?: boolean;
             questionsAMonth: components["schemas"]["QuestionsAMonth"];
             /** @description 0 the first time */
             expectedVersion: number;
