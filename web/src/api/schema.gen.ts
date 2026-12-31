@@ -336,8 +336,8 @@ export interface paths {
         };
         /**
          * What this wall display may show
-         * @description Whose wall it is, its scopes, so the board offers only what it can load, and the cards of the
-         *     view a parent chose for it. Cards outside its scopes are left out. Ask again on the live topic `views`.
+         * @description Whose wall it is, its scopes, so the board offers only what it can load, and the views that a parent chose
+         *     for it, as its pages. Cards outside its scopes are left out. Ask again on the live topic `views`.
          */
         get: operations["getDisplaySession"];
         put?: never;
@@ -360,7 +360,8 @@ export interface paths {
         put?: never;
         /**
          * Pair the wall display showing this code
-         * @description Needs a sign-in within the last 10 minutes. Every display gets `today`, whatever else it is given.
+         * @description Needs a sign-in within the last 10 minutes. Every display gets `today`, whatever else it is given. One that is
+         *     `mine` ends when its owner is no longer a parent here.
          */
         post: operations["createDisplay"];
         delete?: never;
@@ -386,7 +387,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/displays/{displayId}/view": {
+    "/displays/{displayId}/views": {
         parameters: {
             query?: never;
             header?: never;
@@ -395,11 +396,13 @@ export interface paths {
         };
         get?: never;
         /**
-         * Choose what a wall display shows
-         * @description A view of this household, or null for the standard wall. It changes nothing about what the display
-         *     may see: cards outside its scopes stay away (getDisplaySession).
+         * Choose which pages a wall display has
+         * @description Views of this household, in the order of the display's tabs; it starts with the first. None is the standard
+         *     wall. It changes nothing about what the display may see: cards outside its scopes stay away
+         *     (getDisplaySession). A view that is `mine` goes only on the caller's own display, and only its owner chooses for
+         *     that one: otherwise 422 `not_your_display`.
          */
-        put: operations["chooseDisplayView"];
+        put: operations["chooseDisplayViews"];
         post?: never;
         delete?: never;
         options?: never;
@@ -415,16 +418,19 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The household's dashboard views
-         * @description Which display shows which is in listDisplays.
+         * The household's dashboard views, and the caller's own
+         * @description Which display shows which is in listDisplays. A view that another parent has for themselves isn't here.
          */
         get: operations["listViews"];
         put?: never;
         /**
          * Add a dashboard view
-         * @description A view is a list of the wall's own cards, in order. Each kind is in it at most once: otherwise 422
-         *     `repeated_card`. A household has at most 20 views: 422 `too_many_views`. A new view is on no
-         *     display yet (chooseDisplayView).
+         * @description A view is a page of a wall display: a list of cards, in order. Each card is in it at most once: otherwise
+         *     422 `repeated_card`. The same `kind` can be there again for another child or another card of the house, but
+         *     `today` for all children and for one child don't go together. 422 `wrong_card` for a field that the kind
+         *     doesn't have or lacks, and for `tasks`, `hours` or `training` in a view that isn't `mine`; 422
+         *     `no_such_child`. A household has at most 20 views: 422 `too_many_views`. A new view is on no display yet
+         *     (chooseDisplayViews).
          */
         post: operations["createView"];
         delete?: never;
@@ -445,11 +451,11 @@ export interface paths {
         get?: never;
         /**
          * Rename a view or change its cards; displays showing it follow at once
-         * @description 422 `repeated_card` as in createView.
+         * @description The cards are checked as in createView. `mine` stays as it was.
          */
         put: operations["updateView"];
         post?: never;
-        /** Remove a view; displays showing it go back to the standard wall */
+        /** Remove a view; a display that showed only this one goes back to the standard wall */
         delete: operations["removeView"];
         options?: never;
         head?: never;
@@ -2609,8 +2615,10 @@ export interface components {
             id: components["schemas"]["Id"];
             name: string;
             scopes: components["schemas"]["DisplayScope"][];
-            /** @description The view it shows; missing for the standard wall */
-            viewId?: components["schemas"]["Id"];
+            /** @description The views it shows, in the order of its tabs; empty for the standard wall. Another parent's own ones are left out. */
+            viewIds: components["schemas"]["Id"][];
+            /** @description The parent whose own display this is. Missing for one of the whole family. */
+            owner?: components["schemas"]["Maker"];
             madeBy?: components["schemas"]["Maker"];
             /** Format: date-time */
             createdAt: string;
@@ -2623,32 +2631,49 @@ export interface components {
         };
         /**
          * @description The cards the app itself knows; never a web address, HTML or code. A display needs the scope of the
-         *     same name (`tvs` needs `tv`).
+         *     same name (`tvs` needs `tv`, and `house` needs `home`). `home` is the home tiles that the house sends here.
+         *     `house` is a card whose content only the house has, such as a room: this server knows its opaque ID and
+         *     nothing else about it. `tasks`, `hours` and `training` belong to one parent, are only in a view that is `mine`, and
+         *     their content comes from the house too.
          * @enum {string}
          */
-        CardKind: "today" | "tvs" | "calendar" | "meals" | "home";
+        CardKind: "today" | "tvs" | "calendar" | "meals" | "home" | "house" | "tasks" | "hours" | "training";
         /**
-         * @description The whole width or half of it. Two halves in a row sit side by side. `today` is always shown full.
+         * @description The whole width or half of it. Two halves in a row sit side by side. `today` for all children is always shown full.
          * @enum {string}
          */
         CardSize: "full" | "half";
+        /** @description The house's own ID for one of its cards. It says nothing, and is never used for another card. */
+        HouseCardId: string;
         ViewCard: {
             kind: components["schemas"]["CardKind"];
             size: components["schemas"]["CardSize"];
+            /** @description Only for `today`, one child's day. Without it all children's. */
+            childId?: components["schemas"]["Id"];
+            /** @description Only for `house`, and required there */
+            houseCardId?: components["schemas"]["HouseCardId"];
+        };
+        /** @description A view as the display that shows it gets it, without the cards it may not see */
+        WallPage: {
+            id: components["schemas"]["Id"];
+            name: string;
+            cards: components["schemas"]["ViewCard"][];
         };
         DisplaySession: {
             household: components["schemas"]["Household"];
             scopes: components["schemas"]["DisplayScope"][];
-            /** @description The cards of its view, from top to bottom. Missing for the standard wall. */
-            cards?: components["schemas"]["ViewCard"][];
+            /** @description Its views, in the order of its tabs. Missing for the standard wall. */
+            pages?: components["schemas"]["WallPage"][];
         };
         NewDisplay: {
             code: string;
             name: string;
             scopes: components["schemas"]["DisplayScope"][];
+            /** @description Only the caller's own, such as the screen on their desk. Only such a display shows views that are `mine`. */
+            mine?: boolean;
         };
         ViewChoice: {
-            viewId: components["schemas"]["Id"] | null;
+            viewIds: components["schemas"]["Id"][];
         };
         /** @description From top to bottom */
         ViewCards: components["schemas"]["ViewCard"][];
@@ -2656,6 +2681,8 @@ export interface components {
             id: components["schemas"]["Id"];
             name: string;
             cards: components["schemas"]["ViewCards"];
+            /** @description It is the caller's own */
+            mine: boolean;
             version: components["schemas"]["Version"];
         };
         ViewList: {
@@ -2665,6 +2692,8 @@ export interface components {
         NewView: {
             name: components["schemas"]["ViewName"];
             cards: components["schemas"]["ViewCards"];
+            /** @description Only the caller sees it, and only their own display shows it. It stays that way. */
+            mine?: boolean;
         };
         ViewEdit: {
             name: components["schemas"]["ViewName"];
@@ -4813,7 +4842,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description This display's household, scopes and view */
+            /** @description This display's household, scopes and pages */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4927,7 +4956,7 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    chooseDisplayView: {
+    chooseDisplayViews: {
         parameters: {
             query?: never;
             header: {
@@ -4947,14 +4976,16 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "viewId": "0190f0e0-0000-7000-8000-000000000001"
+                 *       "viewIds": [
+                 *         "0190f0e0-0000-7000-8000-000000000001"
+                 *       ]
                  *     }
                  */
                 "application/json": components["schemas"]["ViewChoice"];
             };
         };
         responses: {
-            /** @description The display, with its view */
+            /** @description The display, with its views */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -34,14 +34,14 @@ session:
     operationId: getDisplaySession
     summary: What this wall display may show
     description: |
-      Whose wall it is, its scopes, so the board offers only what it can load, and the cards of the
-      view a parent chose for it. Cards outside its scopes are left out. Ask again on the live topic `views`.
+      Whose wall it is, its scopes, so the board offers only what it can load, and the views that a parent chose
+      for it, as its pages. Cards outside its scopes are left out. Ask again on the live topic `views`.
     tags: [displays]
     x-actors: [display]
     x-display-scopes: [today]
     responses:
       '200':
-        description: This display's household, scopes and view
+        description: This display's household, scopes and pages
         content:
           application/json:
             schema:
@@ -111,7 +111,9 @@ displays:
   post:
     operationId: createDisplay
     summary: Pair the wall display showing this code
-    description: Needs a sign-in within the last 10 minutes. Every display gets `today`, whatever else it is given.
+    description: |
+      Needs a sign-in within the last 10 minutes. Every display gets `today`, whatever else it is given. One that is
+      `mine` ends when its owner is no longer a parent here.
     tags: [displays]
     x-actors: [adult]
     x-recent-auth: true
@@ -184,12 +186,12 @@ schemas:
         type: array
         items:
           $ref: '#/schemas/DisplayScope'
-      cards:
+      pages:
         type: array
-        description: The cards of its view, from top to bottom. Missing for the standard wall.
+        description: Its views, in the order of its tabs. Missing for the standard wall.
         maxItems: 8
         items:
-          $ref: views.yaml#/schemas/ViewCard
+          $ref: views.yaml#/schemas/WallPage
   DisplayScope:
     type: string
     enum: [today, tv, calendar, meals, home]
@@ -231,9 +233,12 @@ schemas:
         uniqueItems: true
         items:
           $ref: '#/schemas/DisplayScope'
+      mine:
+        type: boolean
+        description: Only the caller's own, such as the screen on their desk. Only such a display shows views that are `mine`.
   Display:
     type: object
-    required: [id, name, scopes, createdAt, expiresAt]
+    required: [id, name, scopes, viewIds, createdAt, expiresAt]
     properties:
       id:
         $ref: common.yaml#/schemas/Id
@@ -243,9 +248,16 @@ schemas:
         type: array
         items:
           $ref: '#/schemas/DisplayScope'
-      viewId:
-        $ref: common.yaml#/schemas/Id
-        description: The view it shows; missing for the standard wall
+      viewIds:
+        type: array
+        description: |
+          The views it shows, in the order of its tabs; empty for the standard wall. Another parent's own ones are left out.
+        maxItems: 8
+        items:
+          $ref: common.yaml#/schemas/Id
+      owner:
+        $ref: adults.yaml#/schemas/Maker
+        description: The parent whose own display this is. Missing for one of the whole family.
       madeBy:
         $ref: adults.yaml#/schemas/Maker
       createdAt:

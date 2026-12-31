@@ -433,7 +433,10 @@ impl Limits for CancelRedemptionBody {
 }
 
 /// The cards the app itself knows; never a web address, HTML or code. A display needs the scope of the
-/// same name (`tvs` needs `tv`).
+/// same name (`tvs` needs `tv`, and `house` needs `home`). `home` is the home tiles that the house sends here.
+/// `house` is a card whose content only the house has, such as a room: this server knows its opaque ID and
+/// nothing else about it. `tasks`, `hours` and `training` belong to one parent, are only in a view that is `mine`, and
+/// their content comes from the house too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CardKind {
     #[serde(rename = "today")]
@@ -446,9 +449,17 @@ pub enum CardKind {
     Meals,
     #[serde(rename = "home")]
     Home,
+    #[serde(rename = "house")]
+    House,
+    #[serde(rename = "tasks")]
+    Tasks,
+    #[serde(rename = "hours")]
+    Hours,
+    #[serde(rename = "training")]
+    Training,
 }
 
-/// The whole width or half of it. Two halves in a row sit side by side. `today` is always shown full.
+/// The whole width or half of it. Two halves in a row sit side by side. `today` for all children is always shown full.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CardSize {
     #[serde(rename = "full")]
@@ -1195,6 +1206,7 @@ impl Limits for DisconnectGoogleQuery {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct Display {
     #[serde(rename = "createdAt")]
     pub created_at: Timestamp,
@@ -1209,15 +1221,25 @@ pub struct Display {
     )]
     pub made_by: Option<Maker>,
     pub name: String,
-    pub scopes: Vec<DisplayScope>,
-    /// The view it shows; missing for the standard wall
+    /// The parent whose own display this is. Missing for one of the whole family.
     #[serde(
-        rename = "viewId",
         default,
         deserialize_with = "there",
         skip_serializing_if = "Option::is_none"
     )]
-    pub view_id: Option<Uuid>,
+    pub owner: Option<Maker>,
+    pub scopes: Vec<DisplayScope>,
+    /// The views it shows, in the order of its tabs; empty for the standard wall. Another parent's own ones are left out.
+    #[serde(rename = "viewIds")]
+    pub view_ids: Vec<Uuid>,
+}
+
+limited!(Display);
+impl Limits for Display {
+    fn check(&self) -> Result<(), Invalid> {
+        count("viewIds", &self.view_ids, 0, 8)?;
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1237,22 +1259,22 @@ pub enum DisplayScope {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct DisplaySession {
-    /// The cards of its view, from top to bottom. Missing for the standard wall.
+    pub household: Household,
+    /// Its views, in the order of its tabs. Missing for the standard wall.
     #[serde(
         default,
         deserialize_with = "there",
         skip_serializing_if = "Option::is_none"
     )]
-    pub cards: Option<Vec<ViewCard>>,
-    pub household: Household,
+    pub pages: Option<Vec<WallPage>>,
     pub scopes: Vec<DisplayScope>,
 }
 
 limited!(DisplaySession);
 impl Limits for DisplaySession {
     fn check(&self) -> Result<(), Invalid> {
-        if let Some(one) = &self.cards {
-            count("cards", one, 0, 8)?;
+        if let Some(one) = &self.pages {
+            count("pages", one, 0, 8)?;
         }
         Ok(())
     }
@@ -2385,6 +2407,13 @@ impl Limits for NewChore {
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct NewDisplay {
     pub code: String,
+    /// Only the caller's own, such as the screen on their desk. Only such a display shows views that are `mine`.
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub mine: Option<bool>,
     pub name: String,
     pub scopes: Vec<DisplayScope>,
 }
@@ -2625,13 +2654,20 @@ impl Limits for NewTv {
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct NewView {
     pub cards: Vec<ViewCard>,
+    /// Only the caller sees it, and only their own display shows it. It stays that way.
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub mine: Option<bool>,
     pub name: String,
 }
 
 limited!(NewView);
 impl Limits for NewView {
     fn check(&self) -> Result<(), Invalid> {
-        count("cards", &self.cards, 1, 8)?;
+        count("cards", &self.cards, 1, 24)?;
         length("name", &self.name, 1, 80)?;
         pattern("name", &self.name, "\\S")?;
         Ok(())
@@ -4382,6 +4418,8 @@ impl Limits for UpdateHouseholdBody {
 pub struct View {
     pub cards: Vec<ViewCard>,
     pub id: Uuid,
+    /// It is the caller's own
+    pub mine: bool,
     pub name: String,
     pub version: i64,
 }
@@ -4389,24 +4427,60 @@ pub struct View {
 limited!(View);
 impl Limits for View {
     fn check(&self) -> Result<(), Invalid> {
-        count("cards", &self.cards, 1, 8)?;
+        count("cards", &self.cards, 1, 24)?;
         whole("version", &self.version, 1, 2147483647)?;
         Ok(())
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct ViewCard {
+    /// Only for `today`, one child's day. Without it all children's.
+    #[serde(
+        rename = "childId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub child_id: Option<Uuid>,
+    /// Only for `house`, and required there
+    #[serde(
+        rename = "houseCardId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub house_card_id: Option<String>,
     pub kind: CardKind,
     pub size: CardSize,
 }
 
+limited!(ViewCard);
+impl Limits for ViewCard {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.house_card_id {
+            length("houseCardId", one, 1, 32)?;
+            pattern("houseCardId", one, "^[a-z0-9]+$")?;
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct ViewChoice {
-    #[serde(rename = "viewId", deserialize_with = "or_null")]
-    pub view_id: Option<Uuid>,
+    #[serde(rename = "viewIds")]
+    pub view_ids: Vec<Uuid>,
+}
+
+limited!(ViewChoice);
+impl Limits for ViewChoice {
+    fn check(&self) -> Result<(), Invalid> {
+        count("viewIds", &self.view_ids, 0, 8)?;
+        unique("viewIds", &self.view_ids)?;
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -4421,7 +4495,7 @@ pub struct ViewEdit {
 limited!(ViewEdit);
 impl Limits for ViewEdit {
     fn check(&self) -> Result<(), Invalid> {
-        count("cards", &self.cards, 1, 8)?;
+        count("cards", &self.cards, 1, 24)?;
         whole("expectedVersion", &self.expected_version, 1, 2147483647)?;
         length("name", &self.name, 1, 80)?;
         pattern("name", &self.name, "\\S")?;
@@ -4451,6 +4525,23 @@ pub struct WaitingTv {
     pub tv_id: Uuid,
     #[serde(rename = "tvName")]
     pub tv_name: String,
+}
+
+/// A view as the display that shows it gets it, without the cards it may not see
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct WallPage {
+    pub cards: Vec<ViewCard>,
+    pub id: Uuid,
+    pub name: String,
+}
+
+limited!(WallPage);
+impl Limits for WallPage {
+    fn check(&self) -> Result<(), Invalid> {
+        count("cards", &self.cards, 0, 24)?;
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

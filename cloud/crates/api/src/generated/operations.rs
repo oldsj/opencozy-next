@@ -76,7 +76,7 @@ pub enum Operation {
     ListDisplays,
     CreateDisplay,
     RevokeDisplay,
-    ChooseDisplayView,
+    ChooseDisplayViews,
     GetGamesAllowances,
     ListHomeTiles,
     AllowHomeTile,
@@ -229,7 +229,7 @@ impl Operation {
         Self::ListDisplays,
         Self::CreateDisplay,
         Self::RevokeDisplay,
-        Self::ChooseDisplayView,
+        Self::ChooseDisplayViews,
         Self::GetGamesAllowances,
         Self::ListHomeTiles,
         Self::AllowHomeTile,
@@ -1194,10 +1194,10 @@ impl Operation {
                 recorded: true,
                 body_limit: 65536,
             },
-            Self::ChooseDisplayView => &Rule {
-                id: "chooseDisplayView",
+            Self::ChooseDisplayViews => &Rule {
+                id: "chooseDisplayViews",
                 method: "PUT",
-                path: "/displays/{displayId}/view",
+                path: "/displays/{displayId}/views",
                 actors: &[Kind::Adult],
                 scopes: &[],
                 display_scopes: &[],
@@ -1205,7 +1205,7 @@ impl Operation {
                 recent_sign_in: false,
                 command: true,
                 recorded: true,
-                body_limit: 256,
+                body_limit: 1024,
             },
             Self::GetGamesAllowances => &Rule {
                 id: "getGamesAllowances",
@@ -2289,7 +2289,7 @@ impl Operation {
                 recent_sign_in: false,
                 command: true,
                 recorded: true,
-                body_limit: 2048,
+                body_limit: 8192,
             },
             Self::UpdateView => &Rule {
                 id: "updateView",
@@ -2302,7 +2302,7 @@ impl Operation {
                 recent_sign_in: false,
                 command: true,
                 recorded: true,
-                body_limit: 2048,
+                body_limit: 8192,
             },
             Self::RemoveView => &Rule {
                 id: "removeView",
@@ -2888,7 +2888,7 @@ pub enum ViewsRead {
 /// `views`, every other method.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ViewsChange {
-    ChooseDisplayView { display_id: Uuid, body: ViewChoice },
+    ChooseDisplayViews { display_id: Uuid, body: ViewChoice },
     CreateView { body: NewView },
     UpdateView { view_id: Uuid, body: ViewEdit },
     RemoveView { view_id: Uuid },
@@ -3127,7 +3127,7 @@ pub fn read(
         Operation::RevokeDisplay => Request::DisplaysChange(DisplaysChange::RevokeDisplay {
             display_id: parameters.read("displayId")?,
         }),
-        Operation::ChooseDisplayView => Request::ViewsChange(ViewsChange::ChooseDisplayView {
+        Operation::ChooseDisplayViews => Request::ViewsChange(ViewsChange::ChooseDisplayViews {
             display_id: parameters.read("displayId")?,
             body: from_body(body)?,
         }),
