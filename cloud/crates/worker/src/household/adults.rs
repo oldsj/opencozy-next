@@ -5,7 +5,7 @@
 use super::{
     Household, calendar,
     credentials::{self, Caller},
-    devices, google,
+    devices, google, help,
     live::Topic,
     people,
     work::{Change, Look},
@@ -158,6 +158,9 @@ fn let_in(change: &Change, address: &str) -> Result<(), Fault> {
 
 /// Their address leads nowhere now, and all their sessions end, on phones and in assistants too. What they
 /// have offered to a new device is no offer any more.
+///
+/// What only they may see goes here too, and not in `remove`: after another parent has changed their address,
+/// whoever has the new one signs in as them.
 fn shut_out(change: &Change, id: Uuid, address: &str) -> Result<(), Fault> {
     let door = must(door::of_address(change.env, address))?;
     credentials::close_door(change, &door)?;
@@ -167,7 +170,7 @@ fn shut_out(change: &Change, id: Uuid, address: &str) -> Result<(), Fault> {
     )?;
     devices::withdraw_offers(change, id)?;
     credentials::remove_all_of(change, id)?;
-    Ok(())
+    help::forget_parent(change, id)
 }
 
 /// Every parent who hasn't been removed: their ID and address.

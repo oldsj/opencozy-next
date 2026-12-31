@@ -1,8 +1,8 @@
 //! What a household does by itself at a certain time. It has one alarm, set to the job that is due
 //! next, and sleeps until then.
 use super::{
-    Household, backup, calendar, commands, credentials, devices, ending, google, house, locks,
-    push, restore, screen_time, sessions, thin, tvs, wakes,
+    Household, backup, calendar, commands, credentials, devices, ending, google, help, house,
+    locks, push, restore, screen_time, sessions, thin, tvs, wakes,
     work::{Change, Look},
 };
 use crate::fault::Fault;
@@ -43,6 +43,7 @@ pub enum Kind {
     EndTvTime,
     EndingSoon,
     FetchCalendar,
+    ForgetHelp,
     LeaveGoogle,
     SendDoors,
     SendPush,
@@ -68,6 +69,7 @@ async fn run(household: &Household, kind: Kind, key: &str) -> Result<(), Fault> 
         Kind::EndTvTime => household.change(&household.now()?, tvs::settle),
         Kind::EndingSoon => household.change(&household.now()?, |change| ending::soon(change, key)),
         Kind::FetchCalendar => calendar::fetch(household, key).await,
+        Kind::ForgetHelp => household.change(&household.now()?, help::clean),
         Kind::LeaveGoogle => google::leave(household, key).await,
         Kind::SendDoors => credentials::send_doors(household).await,
         Kind::SendPush => push::send(household, key).await,
@@ -170,6 +172,7 @@ fn clean_up(change: &Change) -> Result<(), Fault> {
     credentials::clean(change)?;
     devices::clean(change)?;
     google::clean(change)?;
+    help::clean(change)?;
     locks::clean(change)?;
     screen_time::clean(change)?;
     sessions::clean(change)?;

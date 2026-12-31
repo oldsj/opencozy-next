@@ -495,6 +495,15 @@ fn events(
     Ok(events)
 }
 
+/// What a parent sees from one day until before another, of all calendars.
+pub fn between(
+    look: &Look,
+    caller: &Caller,
+    days: (Date, Date),
+) -> Result<Vec<CalendarEvent>, Fault> {
+    events(look, caller, &calendars(look, None)?, days)
+}
+
 /// One event, and whether it repeats.
 fn event(look: &Look, caller: &Caller, id: Uuid) -> Result<(CalendarEvent, bool), Fault> {
     let all = rows(look, None)?;

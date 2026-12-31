@@ -13,6 +13,8 @@ mod ending;
 mod erase;
 mod export;
 mod google;
+mod help;
+mod help_family;
 mod house;
 mod house_copy;
 mod import;
@@ -83,6 +85,7 @@ const AREAS: &[Area] = &[
     ("displays", displays::STEPS),
     ("ending", ending::STEPS),
     ("google", google::STEPS),
+    ("help", help::STEPS),
     ("jobs", jobs::STEPS),
     ("learning", learning::STEPS),
     #[cfg(feature = "local")]
@@ -143,6 +146,7 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
         Wanted::CredentialsChange(wanted) => keys::change(change, caller, wanted),
         Wanted::DevicesChange(wanted) => devices::change(change, caller, wanted),
         Wanted::DisplaysChange(wanted) => displays::change(change, caller, wanted),
+        Wanted::HelpChange(wanted) => help::change(change, caller, wanted),
         Wanted::HouseholdChange(wanted) => people::change_household(change, caller, wanted),
         Wanted::InboxChange(wanted) => inbox::change(change, caller, wanted),
         Wanted::LearningChange(wanted) => learning::change(change, caller, wanted),
@@ -416,6 +420,9 @@ impl Household {
             Found::Operation(Operation::GoogleCallback | Operation::ListGoogleCalendars, _) => {
                 return google::answer(self, asked).await;
             }
+            Found::Operation(Operation::AskHelp | Operation::SetUpHelp, _) => {
+                return help::answer(self, asked).await;
+            }
             Found::Operation(Operation::GetHouseBackup, _) => {
                 return house_copy::backup(self, asked).await;
             }
@@ -460,7 +467,9 @@ impl Household {
         }
         let wanted = wanted(asked, operation, &parameters)?;
         if rule.command {
-            return commands::once(self, &now, &caller, asked, rule, wanted);
+            return commands::once(self, &now, &caller, asked, rule, |work| {
+                change(work, &caller, wanted)
+            });
         }
         match (asked.method.as_str(), wanted) {
             // What a child's device hears here is stored, because it goes by it also without us.
@@ -473,6 +482,10 @@ impl Household {
             // Whether Google is set up is in the settings.
             ("GET", Wanted::CalendarRead(CalendarRead::ListGoogleConnections)) => {
                 self.change(&now, google::list)
+            }
+            // So is AI help, and what was asked there is sealed.
+            ("GET", Wanted::HelpRead(wanted)) => {
+                self.change(&now, |work| help::read(work, &caller, wanted))
             }
             ("GET", wanted) => read(&look, &caller, wanted),
             (_, wanted) => self.change(&now, |work| change(work, &caller, wanted)),

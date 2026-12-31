@@ -1,9 +1,9 @@
 //! Backups: everything in this family's database, sealed, as one file in R2 each night.
 //!
 //! It is read table by table from the database itself, so a new table is in it without anybody thinking
-//! of it. The file is lines of JSON: what it is, the tables, their rows as lists, the indexes and
-//! triggers. It is sealed in pieces, and each opens only at its place in the file of this name.
-//! `restore.rs` reads it back.
+//! of it. The rows of one are left out on purpose (`NOT_KEPT`). The file is lines of JSON: what it is, the
+//! tables, their rows as lists, the indexes and triggers. It is sealed in pieces, and each opens only at its
+//! place in the file of this name. `restore.rs` reads it back.
 use super::{
     Household, house_copy,
     jobs::Kind,
@@ -57,6 +57,8 @@ const AT: &str = "03:00";
 const KEEP_S: i64 = 30 * 24 * 60 * 60;
 /// The job tries again by itself. After two nights without one it is time to tell somebody, at 9 AM.
 const PATIENCE_S: i64 = (2 * 24 + 6) * 60 * 60;
+/// What parents asked the AI service is gone after a day, and a backup would keep it for a month.
+const NOT_KEPT: &str = "help_question";
 /// How much is sealed at a time, and how many rows are read at a time.
 const PIECE: usize = 1 << 20;
 const ROWS: usize = 500;
@@ -283,6 +285,9 @@ pub fn everything(
     {
         if !exact {
             return Err(Fault::broken(Location::caller()));
+        }
+        if name == NOT_KEPT {
+            continue;
         }
         let select = format!(
             "SELECT json_array(rowid, {}) AS json FROM {} WHERE rowid > ?1->>'after' ORDER BY rowid LIMIT {ROWS}",

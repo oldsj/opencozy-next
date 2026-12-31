@@ -4,6 +4,7 @@
     clippy::disallowed_methods,
     reason = "the one place that reads settings"
 )]
+use crate::ai;
 use base64ct::{Base64, Encoding};
 use worker::Env;
 
@@ -81,6 +82,29 @@ impl Google {
             id: text(env, "GOOGLE_CLIENT_ID")?,
             secret: env.secret("GOOGLE_CLIENT_SECRET").ok()?.to_string(),
             back: format!("https://{}/api/calendar/google/callback", host(env)?),
+        })
+    }
+}
+
+/// Whether this server has AI help at all. Anything but this word is no.
+pub fn ai_help(env: &Env) -> bool {
+    text(env, "AI_HELP").as_deref() == Some("on")
+}
+
+/// The AI service that whoever runs this server pays for.
+pub struct Included {
+    pub model: String,
+    pub key: ai::Key,
+}
+
+impl Included {
+    /// `None` unless all of it is there. Only Anthropic can be paid for like this (`ai.rs`): OpenAI's
+    /// condition is one that a parent confirms for an account of their own.
+    pub fn from(env: &Env) -> Option<Self> {
+        text(env, "AI_SERVICE").filter(|service| service == "anthropic")?;
+        Some(Self {
+            model: text(env, "AI_MODEL")?,
+            key: ai::Key::new(env.secret("AI_KEY").ok()?.to_string()),
         })
     }
 }

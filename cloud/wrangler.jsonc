@@ -52,7 +52,9 @@
   // Notifications need Apple's key, the secret APNS_KEY (the text of the .p8 file), its ID, the team's ID and
   // the app's bundle ID. Without all four none is sent. Google calendars need a client of ours at Google: its
   // ID and the secret GOOGLE_CLIENT_SECRET. README.md says how to make one.
-  "vars": { "HOST": "", "ACCESS_TEAM": "", "ACCESS_AUDIENCE": "", "APNS_KEY_ID": "", "APNS_TEAM_ID": "", "APNS_TOPIC": "", "GOOGLE_CLIENT_ID": "" },
+  // AI help is off for everybody unless AI_HELP is "on". With AI_SERVICE, AI_MODEL and the secret AI_KEY this server
+  // pays for it itself. README.md, "AI help".
+  "vars": { "HOST": "", "ACCESS_TEAM": "", "ACCESS_AUDIENCE": "", "APNS_KEY_ID": "", "APNS_TEAM_ID": "", "APNS_TOPIC": "", "GOOGLE_CLIENT_ID": "", "AI_HELP": "", "AI_SERVICE": "", "AI_MODEL": "" },
   // Only our own log lines. Cloudflare's line for each request would keep the sender's address.
   "observability": {
     "enabled": true,

@@ -1,0 +1,531 @@
+//! What the AI service sees of the family, which is all in this file, and what it may suggest back.
+//!
+//! It sees only the parts that it asked for, and of a child only the first name and a code that means nothing
+//! elsewhere (`c1`). It never sees a place, a note or a guest of an event, which calendar one is from, time on a
+//! screen, a TV, an address, the family's name or an ID of ours. A new field in here is one more thing that leaves
+//! this server, so it has to be on the page where parents say yes, too.
+use super::{
+    calendar,
+    chores::{self, Kind},
+    credentials::Caller,
+    meals, people, points, rewards, today,
+    work::{Change, Look},
+};
+use crate::fault::{Fault, must, refuse};
+use api::{
+    requests::{ChoresChange, MealsChange},
+    types::{HelpPart, HelpSuggestion, HelpSuggestionKind, MealSlot, NewChore, SetMeal},
+};
+use jiff::civil::Date;
+use rules::{
+    chores::State,
+    day::{Days, add_days},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+/// The most days of the calendar, and the most weeks of meals.
+const MOST_DAYS: i64 = 31;
+const MOST_WEEKS: usize = 4;
+/// How far from today it may look.
+const BACK: i64 = 31;
+const AHEAD: i64 = 92;
+/// How far ahead it may suggest something, and how much of it.
+const SUGGEST_AHEAD: i64 = 60;
+const MOST_SUGGESTIONS: usize = 21;
+/// What a suggested chore may pay in a family whose own pay less.
+const FAIR_POINTS: i64 = 20;
+const WEEKDAYS: [&str; 7] = [
+    "sunday",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+];
+
+/// The parts it wants to see, within our limits.
+pub struct Wants {
+    pub parts: Vec<HelpPart>,
+    day: Date,
+    /// The first and the last day.
+    calendar: (Date, Date),
+    /// Mondays.
+    weeks: Vec<Date>,
+}
+
+impl Wants {
+    pub fn read(said: &Value, today: Date) -> Self {
+        let near = |date: Date| date.clamp(add_days(today, -BACK), add_days(today, AHEAD));
+        let date = |name: &str| said.get(name).and_then(date).map(near);
+        let all = [
+            HelpPart::Day,
+            HelpPart::Calendar,
+            HelpPart::Meals,
+            HelpPart::Points,
+        ];
+        let named = list(said, "parts");
+        let wanted = |part: &HelpPart| named.contains(&json!(part));
+        let from = date("from").unwrap_or(today);
+        let to = date("to").unwrap_or_else(|| add_days(from, 6));
+        let mut weeks: Vec<Date> = Vec::new();
+        for day in list(said, "weeks").iter().filter_map(self::date) {
+            let monday = monday_of(near(day));
+            if weeks.len() < MOST_WEEKS && !weeks.contains(&monday) {
+                weeks.push(monday);
+            }
+        }
+        if weeks.is_empty() {
+            weeks.push(monday_of(today));
+        }
+        weeks.sort_unstable();
+        Self {
+            parts: all.into_iter().filter(wanted).collect(),
+            day: date("day").unwrap_or(today),
+            calendar: (from, to.clamp(from, add_days(from, MOST_DAYS - 1))),
+            weeks,
+        }
+    }
+}
+
+fn list<'a>(said: &'a Value, name: &str) -> &'a [Value] {
+    let list = said.get(name).and_then(Value::as_array);
+    list.map(Vec::as_slice).unwrap_or_default()
+}
+
+fn date(said: &Value) -> Option<Date> {
+    said.as_str()?.trim().parse().ok()
+}
+
+fn monday_of(date: Date) -> Date {
+    add_days(date, -i64::from(date.weekday().to_monday_zero_offset()))
+}
+
+pub fn weekday(date: Date) -> String {
+    date.strftime("%A").to_string()
+}
+
+/// What it gets to see.
+pub struct Family {
+    pub shown: Value,
+    /// How many entries of a part didn't fit.
+    pub left_out: Value,
+    /// The child behind each code: `c1` is the first.
+    pub children: Vec<Uuid>,
+}
+
+/// How much more can be sent, in bytes.
+pub struct Room(pub usize);
+
+impl Room {
+    /// Those that still fit, from the start of the list, and how many don't.
+    pub fn take(&mut self, all: Vec<Value>) -> (Vec<Value>, usize) {
+        let count = all.len();
+        let mut taken = Vec::new();
+        for one in all {
+            // It is sent as text inside of other JSON.
+            let size = Value::from(one.to_string()).to_string().len();
+            let Some(rest) = self.0.checked_sub(size) else {
+                break;
+            };
+            self.0 = rest;
+            taken.push(one);
+        }
+        let left_out = count - taken.len();
+        (taken, left_out)
+    }
+}
+
+/// `room` is for all of it.
+pub fn family(look: &Look, caller: &Caller, wants: &Wants, room: usize) -> Result<Family, Fault> {
+    // What stands around the lists.
+    let mut room = Room(room.saturating_sub(1_000));
+    let mut shown = Map::new();
+    let mut left_out = Map::new();
+    let mut fit = |part: &str, all: Vec<Value>| {
+        let (taken, rest) = room.take(all);
+        if rest > 0 {
+            left_out.insert(part.into(), rest.into());
+        }
+        taken
+    };
+
+    let mut there = people::children(look, None)?;
+    there.retain(|child| !child.archived);
+    let children: Vec<Uuid> = there.iter().map(|child| child.id).collect();
+    let code = |id: Uuid| {
+        let place = children.iter().position(|child| *child == id);
+        place.map(|place| format!("c{}", place + 1))
+    };
+    if wants.parts.iter().any(|part| *part != HelpPart::Meals) {
+        let names = there.iter().map(|child| {
+            let first = child.name.split_whitespace().next();
+            json!({"code": code(child.id), "name": first})
+        });
+        shown.insert("children".into(), fit("children", names.collect()).into());
+    }
+    for part in &wants.parts {
+        match part {
+            HelpPart::Day => {
+                let mut all = Vec::new();
+                for (child, one) in day(look, wants.day)? {
+                    if let (Some(child), Value::Object(mut one)) = (code(child), one) {
+                        one.insert("child".into(), child.into());
+                        all.push(one.into());
+                    }
+                }
+                let day = json!({
+                    "date": wants.day, "weekday": weekday(wants.day), "list": fit("day", all),
+                });
+                shown.insert("day".into(), day);
+            }
+            HelpPart::Points => {
+                let mut each = Vec::new();
+                for child in &children {
+                    let points = points::balance(look, *child)?;
+                    each.push(json!({"child": code(*child), "points": points}));
+                }
+                let offered = rewards::rewards(look, None)?.into_iter();
+                let offered = offered.filter(|reward| reward.available);
+                let offered = offered.map(|one| json!({"title": one.title, "price": one.cost}));
+                let points = json!({
+                    "children": fit("points", each), "rewards": fit("rewards", offered.collect()),
+                });
+                shown.insert("points".into(), points);
+            }
+            HelpPart::Meals => {
+                let mut all = Vec::new();
+                for monday in &wants.weeks {
+                    for day in (0..7).map(|n| add_days(*monday, n)) {
+                        all.push(planned(look, day)?);
+                    }
+                }
+                shown.insert("meals".into(), fit("meals", all).into());
+            }
+            HelpPart::Calendar => {
+                let (from, to) = wants.calendar;
+                let events = calendar::between(look, caller, (from, add_days(to, 1)))?;
+                let mut all = Vec::new();
+                for event in events {
+                    let of = event.children.iter().filter_map(|child| code(*child));
+                    let of: Vec<_> = of.collect();
+                    all.push(match event.all_day {
+                        true => {
+                            let end: Date = must(event.end.parse().ok())?;
+                            json!({
+                                "title": event.title, "allDay": true, "from": event.start, "to": add_days(end, -1), "for": of,
+                            })
+                        }
+                        false => json!({
+                            "title": event.title, "allDay": false, "from": minute(&event.start), "to": minute(&event.end), "for": of,
+                        }),
+                    });
+                }
+                let calendar = json!({"from": from, "to": to, "events": fit("calendar", all)});
+                shown.insert("calendar".into(), calendar);
+            }
+        }
+    }
+    Ok(Family {
+        shown: shown.into(),
+        left_out: left_out.into(),
+        children,
+    })
+}
+
+/// The family's own time of day, without the zone.
+fn minute(time: &str) -> String {
+    time.get(..16).unwrap_or_default().replace('T', " ")
+}
+
+/// Each chore and routine of a day, and whose it is, as `today::read` has them for today.
+fn day(look: &Look, date: Date) -> Result<Vec<(Uuid, Value)>, Fault> {
+    let today = look.now.today();
+    let mut all = Vec::new();
+    for task in chores::tasks(look, None)? {
+        let rule = task.rule();
+        // For today also the date of a chore that was missed.
+        let day = match date == today {
+            true => rule.days.day_for(today, today),
+            false => date,
+        };
+        let on_day = today::on(look, &task, day)?;
+        let mut begun = day >= look.now.first_day;
+        if let Days::Weekly(_) = rule.days {
+            begun &= day >= rule.since;
+        }
+        if on_day.state == State::Open && !(begun && rule.days.has(day)) {
+            continue;
+        }
+        let kind = match task.kind {
+            Kind::Chore => "chore",
+            Kind::Routine => "routine",
+        };
+        let state = match on_day.state {
+            State::Open if day < today => "missed",
+            State::Open => "open",
+            State::Waiting(_) => "waits for a parent",
+            State::Done(_) => "done",
+        };
+        all.push((
+            on_day.child,
+            json!({"kind": kind, "title": task.title, "state": state}),
+        ));
+    }
+    Ok(all)
+}
+
+fn planned(look: &Look, date: Date) -> Result<Value, Fault> {
+    let mut day = Map::new();
+    day.insert("date".into(), json!(date));
+    day.insert("weekday".into(), weekday(date).into());
+    for slot in [MealSlot::Breakfast, MealSlot::Lunch, MealSlot::Dinner] {
+        let name = must(json!(slot).as_str().map(str::to_owned))?;
+        day.insert(name, Value::Null); // nothing yet
+    }
+    for meal in meals::meals(look, date)? {
+        let name = must(json!(meal.slot).as_str().map(str::to_owned))?;
+        let planned = match meal.note {
+            Some(note) => json!({"title": meal.title, "note": note}),
+            None => json!({"title": meal.title}),
+        };
+        day.insert(name, planned);
+    }
+    Ok(day.into())
+}
+
+/// The shape of its first answer: what it wants to see, or its words at once. Every service takes this part of
+/// JSON Schema: no limits, and nothing may be left out.
+pub fn wants_shape() -> Value {
+    let text = json!({"type": ["string", "null"]});
+    let part = json!({"type": "string", "enum": ["day", "calendar", "meals", "points"]});
+    object(json!({
+        "answer": text,
+        "parts": {"type": "array", "items": part},
+        "day": text,
+        "from": text,
+        "to": text,
+        "weeks": {"type": "array", "items": {"type": "string"}},
+    }))
+}
+
+/// And of its last one.
+pub fn says_shape() -> Value {
+    let text = json!({"type": ["string", "null"]});
+    let slot = json!({"type": "string", "enum": ["breakfast", "lunch", "dinner"]});
+    let weekday = json!({"type": "string", "enum": WEEKDAYS});
+    let suggestion = object(json!({
+        "kind": {"type": "string", "enum": ["meal", "chore"]},
+        "title": {"type": "string"},
+        "date": text,
+        "slot": {"anyOf": [slot, {"type": "null"}]},
+        "child": text,
+        "points": {"type": ["integer", "null"]},
+        "weekdays": {"anyOf": [{"type": "array", "items": weekday}, {"type": "null"}]},
+    }));
+    object(json!({
+        "answer": {"type": "string"},
+        "suggestions": {"type": "array", "items": suggestion},
+    }))
+}
+
+fn object(fields: Value) -> Value {
+    let names: Vec<&String> = fields.as_object().into_iter().flat_map(Map::keys).collect();
+    json!({"type": "object", "additionalProperties": false, "required": names, "properties": fields})
+}
+
+/// Something that a parent can add with a tap. It is within the contract's limits, and nothing else is ever added.
+#[derive(Serialize, Deserialize)]
+pub struct Suggestion {
+    pub id: Uuid,
+    pub added: bool,
+    pub what: What,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum What {
+    Meal {
+        date: Date,
+        slot: MealSlot,
+        title: String,
+    },
+    Chore(NewChore),
+}
+
+impl Suggestion {
+    pub fn shown(self) -> HelpSuggestion {
+        let shown = HelpSuggestion {
+            added: self.added,
+            child_id: None,
+            date: None,
+            days: None,
+            id: self.id,
+            kind: HelpSuggestionKind::Meal,
+            points: None,
+            slot: None,
+            title: String::new(),
+        };
+        match self.what {
+            What::Meal { date, slot, title } => HelpSuggestion {
+                date: Some(date),
+                slot: Some(slot),
+                title,
+                ..shown
+            },
+            What::Chore(chore) => HelpSuggestion {
+                kind: HelpSuggestionKind::Chore,
+                child_id: Some(chore.child_id),
+                date: chore.date,
+                days: chore.days,
+                points: Some(chore.points),
+                title: chore.title,
+                ..shown
+            },
+        }
+    }
+}
+
+/// Its suggestions that could be added right now. `children` are those behind its codes.
+pub fn suggestions(
+    change: &Change,
+    said: &Value,
+    children: &[Uuid],
+) -> Result<Vec<Suggestion>, Fault> {
+    let today = change.now.today();
+    let days = today..=add_days(today, SUGGEST_AHEAD);
+    let pays = chores::tasks(change, None)?.into_iter();
+    let highest = pays.map(|task| task.points).fold(FAIR_POINTS, i64::max);
+    let mut all: Vec<Suggestion> = Vec::new();
+    for one in list(said, "suggestions") {
+        if all.len() >= MOST_SUGGESTIONS {
+            break;
+        }
+        let date = one.get("date").and_then(date);
+        if date.is_some_and(|date| !days.contains(&date)) {
+            continue;
+        }
+        let what = match one.get("kind").and_then(Value::as_str) {
+            Some("meal") => meal(change, one, date, &all)?,
+            Some("chore") => chore(change, one, date, children, highest)?,
+            _ => None,
+        };
+        if let Some(what) = what {
+            all.push(Suggestion {
+                id: change.new_id()?,
+                added: false,
+                what,
+            });
+        }
+    }
+    Ok(all)
+}
+
+fn meal(
+    look: &Look,
+    said: &Value,
+    date: Option<Date>,
+    before: &[Suggestion],
+) -> Result<Option<What>, Fault> {
+    let slot = said.get("slot").cloned().unwrap_or_default();
+    let (Some(title), Some(date), Ok(slot)) = (title(said), date, serde_json::from_value(slot))
+    else {
+        return Ok(None);
+    };
+    let same = |one: &Suggestion| matches!(one.what, What::Meal { date: d, slot: s, .. } if d == date && s == slot);
+    if before.iter().any(same) || taken(look, date, slot)? {
+        return Ok(None);
+    }
+    let within: Result<SetMeal, _> =
+        serde_json::from_value(json!({"title": title, "expectedVersion": 0}));
+    Ok(within.ok().map(|_| What::Meal { date, slot, title }))
+}
+
+fn chore(
+    look: &Look,
+    said: &Value,
+    date: Option<Date>,
+    children: &[Uuid],
+    highest: i64,
+) -> Result<Option<What>, Fault> {
+    let code = said.get("child").and_then(Value::as_str);
+    let place = code.and_then(|code| code.trim().strip_prefix('c')?.parse::<usize>().ok());
+    let child = place.and_then(|place| children.get(place.checked_sub(1)?));
+    let (Some(title), Some(child)) = (title(said), child) else {
+        return Ok(None);
+    };
+    let named: Vec<&str> = list(said, "weekdays")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let mut days = Vec::new();
+    for (number, name) in (0..).zip(WEEKDAYS) {
+        if named.iter().any(|one| one.eq_ignore_ascii_case(name)) {
+            days.push(number);
+        }
+    }
+    let points = said.get("points").and_then(Value::as_i64).unwrap_or(0);
+    let mut new = json!({"childId": child, "title": title, "points": points});
+    match date {
+        Some(date) if days.is_empty() => set(&mut new, "date", json!(date)),
+        None if !days.is_empty() => set(&mut new, "days", json!(days)),
+        _ => return Ok(None), // both, or neither
+    }
+    if points > highest || people::live_child(look, *child).is_err() {
+        return Ok(None);
+    }
+    Ok(serde_json::from_value(new).ok().map(What::Chore))
+}
+
+fn set(object: &mut Value, name: &str, value: Value) {
+    if let Some(object) = object.as_object_mut() {
+        object.insert(name.into(), value);
+    }
+}
+
+fn title(said: &Value) -> Option<String> {
+    let title = plain(said.get("title")?.as_str()?);
+    let words: Vec<&str> = title.split_whitespace().collect();
+    Some(words.join(" ")).filter(|title| !title.is_empty())
+}
+
+/// Its words without anything that isn't one.
+pub fn plain(text: &str) -> String {
+    let plain = text.replace("\r\n", "\n");
+    plain
+        .chars()
+        .filter(|c| !c.is_control() || ['\n', '\t'].contains(c))
+        .collect()
+}
+
+fn taken(look: &Look, date: Date, slot: MealSlot) -> Result<bool, Fault> {
+    let there = meals::meals(look, date)?;
+    Ok(there.iter().any(|meal| meal.slot == slot))
+}
+
+/// Does what was stored, as if the parent had typed it into the page for meals or for chores.
+pub fn add(change: &Change, caller: &Caller, what: &What) -> Result<(), Fault> {
+    match what {
+        What::Meal { date, slot, title } => {
+            if taken(change, *date, *slot)? {
+                let words = "Something is planned there by now.";
+                return refuse(409, "slot_taken", words);
+            }
+            let body = SetMeal {
+                expected_version: 0,
+                note: None,
+                recipe_id: None,
+                title: Some(title.clone()),
+            };
+            let (date, slot) = (*date, *slot);
+            meals::change(change, caller, MealsChange::SetMeal { date, slot, body })?;
+        }
+        What::Chore(chore) => {
+            let body = chore.clone();
+            chores::change(change, caller, ChoresChange::CreateChore { body })?;
+        }
+    }
+    Ok(())
+}
