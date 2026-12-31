@@ -90,6 +90,8 @@ tags:
     description: Dashboard views - which cards a wall display shows, in what order
   - name: backup
     description: What the house fetches each night, for a copy outside the server
+  - name: help
+    description: AI help for parents - questions about the family's day, off until every parent says yes
   - name: mcp
     description: The assistant's Model Context Protocol endpoint
 
@@ -135,6 +137,16 @@ paths:
     $ref: displays.yaml#/display
   /displays/{displayId}/views:
     $ref: views.yaml#/displayViews
+  /help:
+    $ref: help.yaml#/help
+  /help/setup:
+    $ref: help.yaml#/setup
+  /help/answer:
+    $ref: help.yaml#/answer
+  /help/questions:
+    $ref: help.yaml#/questions
+  /help/questions/{questionId}/suggestions/{suggestionId}/add:
+    $ref: help.yaml#/addSuggestion
   /views:
     $ref: views.yaml#/views
   /views/{viewId}:

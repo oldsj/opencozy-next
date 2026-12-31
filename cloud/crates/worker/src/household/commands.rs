@@ -1,9 +1,9 @@
 //! Each command once: the answer to an `Idempotency-Key` is stored together with what the command
 //! changed, so the same request again gets the same answer and changes nothing.
 use super::{
-    Asked, Household, change,
+    Asked, Household,
     credentials::Caller,
-    jobs,
+    help, jobs,
     work::{Change, Look},
 };
 use crate::{
@@ -11,7 +11,7 @@ use crate::{
     fault::{Fault, refuse},
     runtime::hash,
 };
-use api::{access::Rule, requests::Request as Wanted};
+use api::access::Rule;
 use rules::Now;
 use serde::Deserialize;
 use serde_json::json;
@@ -37,14 +37,14 @@ struct Before {
     answer: Option<Answer>,
 }
 
-pub fn once(
+/// The answer from before, if this key had one. For whoever has to know before it asks outside.
+pub fn before(
     household: &Household,
     now: &Now,
     caller: &Caller,
     asked: &Asked,
     rule: &Rule,
-    wanted: Wanted,
-) -> Result<Answer, Fault> {
+) -> Result<Option<Answer>, Fault> {
     let printable = |key: &&str| {
         (1..=128).contains(&key.len()) && key.bytes().all(|byte| byte.is_ascii_graphic())
     };
@@ -61,40 +61,67 @@ pub fn once(
     match before {
         Some(before) if before.request != request => {
             let words = "This Idempotency-Key was used for a different request.";
-            return refuse(422, "idempotency_key_reused", words);
+            refuse(422, "idempotency_key_reused", words)
         }
         Some(Before { answer: None, .. }) => {
             let words = "This was already done. Its secret is shown only once: revoke it and create another if it was lost.";
-            return refuse(409, "already_done", words);
+            refuse(409, "already_done", words)
         }
         Some(Before {
             answer: Some(mut answer),
             ..
         }) => {
             answer.replayed = true;
-            return Ok(answer);
+            if let Some(question) = answer.question {
+                let again = |work: &Change| help::again(work, caller, question);
+                answer.json = Some(household.change(now, again)?);
+            }
+            Ok(Some(answer))
         }
-        None => {}
+        None => Ok(None),
     }
+}
 
+/// Does it, unless it was done before.
+pub fn once(
+    household: &Household,
+    now: &Now,
+    caller: &Caller,
+    asked: &Asked,
+    rule: &Rule,
+    act: impl FnOnce(&Change) -> Result<Answer, Fault>,
+) -> Result<Answer, Fault> {
+    if let Some(answer) = before(household, now, caller, asked, rule)? {
+        return Ok(answer);
+    }
+    let request = fingerprint(caller, asked, rule);
     let keep = |work: &Change, answer: &Answer| {
         // A cookie is a secret too, whatever the contract says about the rest.
         let secret = (!rule.recorded && answer.code.is_none()) || answer.cookie.is_some();
-        let answer = (!secret).then_some(answer);
+        // What was said to the AI service is kept in one place, sealed, and gone after a day.
+        let answer = (!secret).then(|| Answer {
+            json: answer.json.clone().filter(|_| answer.question.is_none()),
+            ..answer.clone()
+        });
         let soon_old = SOON_OLD.contains(&rule.id);
         if soon_old {
             clean(work)?; // or a whole day of them would pile up
         }
-        let until = now.at + if soon_old { KEEP_SOON_OLD_S } else { KEEP_S };
+        let until = now.at
+            + match answer.as_ref().and_then(|answer| answer.question) {
+                Some(_) => help::KEEP_S,
+                None if soon_old => KEEP_SOON_OLD_S,
+                None => KEEP_S,
+            };
         work.run(
             "INSERT INTO command (key, request, answer, until)
              VALUES (?1->>'key', ?1->>'request', ?1->'answer', ?1->>'until')",
-            json!({"key": key, "request": request, "answer": answer, "until": until.0}),
+            json!({"key": asked.key, "request": request, "answer": answer, "until": until.0}),
         )?;
         jobs::clean_up_daily(work)
     };
     let done = household.change(now, |work| {
-        let answer = change(work, caller, wanted)?;
+        let answer = act(work)?;
         keep(work, &answer)?;
         Ok(answer)
     });

@@ -12,17 +12,18 @@ type Call<O> = {
   body: O extends { requestBody: { content: { 'application/json': infer B } } } ? B : undefined;
 };
 type ErrorBody = components['schemas']['Error'];
+type Result<T> = T | Promise<T>;
 
 interface Route {
   method: string;
   pattern: RegExp;
   params: string[];
-  handle: (call: { path: unknown; query: unknown; body: unknown }) => { status: number; body: unknown };
+  handle: (call: { path: unknown; query: unknown; body: unknown }) => Result<{ status: number; body: unknown }>;
 }
 const routes: Route[] = [];
 
 /** Answers one operation of the contract. */
-export function on<P extends keyof paths, M extends VerbsOf<P>>(method: M, path: P, handle: (call: Call<paths[P][M]>) => Answer<paths[P][M]>) {
+export function on<P extends keyof paths, M extends VerbsOf<P>>(method: M, path: P, handle: (call: Call<paths[P][M]>) => Result<Answer<paths[P][M]>>) {
   const params = [...path.matchAll(/\{(\w+)\}/g)].map((m) => m[1] ?? '');
   routes.push({
     method: method.toUpperCase(),
@@ -46,12 +47,12 @@ export function must<T>(value: T | undefined | null): T {
   return value;
 }
 
-function answer(method: string, url: URL, body: unknown): { status: number; body: unknown } {
+async function answer(method: string, url: URL, body: unknown): Promise<{ status: number; body: unknown }> {
   for (const r of routes) {
     const m = r.method === method ? r.pattern.exec(url.pathname) : null;
     if (!m) continue;
     try {
-      return r.handle({
+      return await r.handle({
         path: Object.fromEntries(r.params.map((name, i) => [name, decodeURIComponent(m[i + 1] ?? '')])),
         query: Object.fromEntries(url.searchParams),
         body,
@@ -74,7 +75,7 @@ export async function demoFetch(input: RequestInfo | URL, init?: RequestInit): P
   const req = new Request(input, init);
   const text = await req.text();
   await new Promise((done) => setTimeout(done, 120)); // long enough to see "saving"
-  const { status, body } = answer(req.method, new URL(req.url), text ? JSON.parse(text) : undefined);
+  const { status, body } = await answer(req.method, new URL(req.url), text ? JSON.parse(text) : undefined);
   return body === undefined ? new Response(null, { status }) : Response.json(body, { status });
 }
 

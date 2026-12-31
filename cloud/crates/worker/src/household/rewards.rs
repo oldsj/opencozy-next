@@ -196,7 +196,7 @@ fn time(target: Option<Target>, minutes: Option<i64>) -> Option<ScreenTime> {
 }
 
 /// One of them or all, cheapest first, without the archived ones.
-fn rewards(look: &Look, only: Option<Uuid>) -> Result<Vec<types::Reward>, Fault> {
+pub fn rewards(look: &Look, only: Option<Uuid>) -> Result<Vec<types::Reward>, Fault> {
     look.rows(
         // The patch leaves out what is null, as the contract does.
         "SELECT json_patch('{}', json_object('id', id, 'title', title, 'cost', cost,

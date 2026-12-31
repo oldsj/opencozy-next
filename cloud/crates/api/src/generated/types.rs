@@ -1664,6 +1664,358 @@ impl Limits for GrantScreenTimeBody {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct Help {
+    pub available: bool,
+    /// About how many US cents that came to at the service's list price, rounded up. Missing for a model whose price
+    /// this server doesn't know.
+    #[serde(
+        rename = "centsThisMonth",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub cents_this_month: Option<i64>,
+    /// Whether this server can pay (`pays` included)
+    pub included: bool,
+    /// It is set up and every parent said yes
+    pub on: bool,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub setup: Option<HelpSetupShown>,
+    /// Which words on the page count now
+    pub terms: i64,
+    /// Questions sent this month, by the whole family
+    #[serde(rename = "usedThisMonth")]
+    pub used_this_month: i64,
+    /// The names of the parents whose yes is missing
+    #[serde(rename = "waitsFor")]
+    pub waits_for: Vec<String>,
+    /// The caller's own answer. `old` is a yes to other terms or another service, which doesn't count. Missing
+    /// when they never answered.
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub yours: Option<HelpYours>,
+}
+
+limited!(Help);
+impl Limits for Help {
+    fn check(&self) -> Result<(), Invalid> {
+        count("waitsFor", &self.waits_for, 0, 20)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct HelpAnswer {
+    pub service: HelpService,
+    pub terms: i64,
+    /// The setup's version that the page showed. After any change since then, 409 `other_terms`.
+    pub version: i64,
+    pub yes: bool,
+}
+
+limited!(HelpAnswer);
+impl Limits for HelpAnswer {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("terms", &self.terms, 1, 1000)?;
+        whole("version", &self.version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+/// A part of the family's data that a question may need. `day`: the children's first names, their chores and
+/// routines, and what is done. `calendar`: titles, times and who it is for, only of calendars that show on the wall
+/// (`showOnDisplay`). `meals`: what is planned. `points`: each child's points, and the rewards.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HelpPart {
+    #[serde(rename = "day")]
+    Day,
+    #[serde(rename = "calendar")]
+    Calendar,
+    #[serde(rename = "meals")]
+    Meals,
+    #[serde(rename = "points")]
+    Points,
+}
+
+/// The family with a key of its own, or whoever runs this server. Nothing changes from one to the other by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HelpPays {
+    #[serde(rename = "own")]
+    Own,
+    #[serde(rename = "included")]
+    Included,
+}
+
+/// `bad_key`: the service doesn't take the key any more. `no_credit`: its account is empty or at its own limit.
+/// `busy`: too many questions at the service, or it is down. `wont_answer`: it declined. `our_mistake`: it didn't take
+/// what was sent, or no longer has the model. `unfinished`: no answer that could be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HelpProblem {
+    #[serde(rename = "bad_key")]
+    BadKey,
+    #[serde(rename = "no_credit")]
+    NoCredit,
+    #[serde(rename = "busy")]
+    Busy,
+    #[serde(rename = "wont_answer")]
+    WontAnswer,
+    #[serde(rename = "our_mistake")]
+    OurMistake,
+    #[serde(rename = "unfinished")]
+    Unfinished,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct HelpQuestion {
+    /// The service's own words. Show them as plain text, never as links, pictures or HTML.
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub answer: Option<String>,
+    pub at: Timestamp,
+    pub id: Uuid,
+    /// Which parts were sent with this question
+    #[serde(rename = "lookedAt")]
+    pub looked_at: Vec<HelpPart>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub problem: Option<HelpProblem>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub service: Option<HelpService>,
+    pub state: HelpQuestionState,
+    pub suggestions: Vec<HelpSuggestion>,
+    pub text: String,
+}
+
+limited!(HelpQuestion);
+impl Limits for HelpQuestion {
+    fn check(&self) -> Result<(), Invalid> {
+        count("lookedAt", &self.looked_at, 0, 4)?;
+        count("suggestions", &self.suggestions, 0, 21)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct HelpQuestionList {
+    pub questions: Vec<HelpQuestion>,
+}
+
+limited!(HelpQuestionList);
+impl Limits for HelpQuestionList {
+    fn check(&self) -> Result<(), Invalid> {
+        count("questions", &self.questions, 0, 100)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HelpQuestionState {
+    #[serde(rename = "asked")]
+    Asked,
+    #[serde(rename = "answered")]
+    Answered,
+    #[serde(rename = "failed")]
+    Failed,
+}
+
+/// Who answers. `compatible` is any service on the internet that speaks like OpenAI's, at an address that a
+/// parent types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HelpService {
+    #[serde(rename = "anthropic")]
+    Anthropic,
+    #[serde(rename = "openai")]
+    Openai,
+    #[serde(rename = "compatible")]
+    Compatible,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct HelpSetup {
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub address: Option<String>,
+    /// 0 the first time
+    #[serde(rename = "expectedVersion")]
+    pub expected_version: i64,
+    /// From the service's own page for keys. Only with `pays` own.
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub key: Option<String>,
+    pub model: String,
+    pub pays: HelpPays,
+    #[serde(rename = "questionsAMonth")]
+    pub questions_a_month: i64,
+    pub service: HelpService,
+    /// Only for `openai`, and there it has to be true: a parent says that OpenAI approved zero data retention for
+    /// this account. OpenAI asks for that before it gets data about children under 13.
+    #[serde(
+        rename = "zeroRetention",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub zero_retention: Option<bool>,
+}
+
+limited!(HelpSetup);
+impl Limits for HelpSetup {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.address {
+            length("address", one, 9, 300)?;
+            pattern("address", one, "^https://")?;
+        }
+        whole("expectedVersion", &self.expected_version, 0, 2147483647)?;
+        if let Some(one) = &self.key {
+            length("key", one, 8, 400)?;
+            pattern("key", one, "^[!-~]+$")?;
+        }
+        length("model", &self.model, 1, 100)?;
+        pattern("model", &self.model, "^[A-Za-z0-9][A-Za-z0-9._:/@-]*$")?;
+        whole("questionsAMonth", &self.questions_a_month, 1, 2000)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct HelpSetupShown {
+    /// For `compatible`, where the questions go
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub host: Option<String>,
+    /// The key's last four characters
+    #[serde(
+        rename = "keyEnding",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub key_ending: Option<String>,
+    pub model: String,
+    pub pays: HelpPays,
+    #[serde(rename = "questionsAMonth")]
+    pub questions_a_month: i64,
+    pub service: HelpService,
+    pub version: i64,
+}
+
+limited!(HelpSetupShown);
+impl Limits for HelpSetupShown {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("version", &self.version, 1, 2147483647)?;
+        Ok(())
+    }
+}
+
+/// Something to add with one tap. This server checked it, and the page words it from these fields. `meal` has a
+/// `date` and a `slot`; `chore` has a `childId`, `points`, and either `days` or a `date`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct HelpSuggestion {
+    pub added: bool,
+    #[serde(
+        rename = "childId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub child_id: Option<Uuid>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub date: Option<Date>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub days: Option<Vec<i64>>,
+    pub id: Uuid,
+    pub kind: HelpSuggestionKind,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub points: Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub slot: Option<MealSlot>,
+    pub title: String,
+}
+
+limited!(HelpSuggestion);
+impl Limits for HelpSuggestion {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.days {
+            count("days", one, 0, 7)?;
+            unique("days", one)?;
+            for one in one {
+                whole("days", one, 0, 6)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HelpSuggestionKind {
+    #[serde(rename = "meal")]
+    Meal,
+    #[serde(rename = "chore")]
+    Chore,
+}
+
+/// The caller's own answer. `old` is a yes to other terms or another service, which doesn't count. Missing
+/// when they never answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HelpYours {
+    #[serde(rename = "yes")]
+    Yes,
+    #[serde(rename = "no")]
+    No,
+    #[serde(rename = "old")]
+    Old,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct History {
     pub balance: i64,
     /// The newest 200
@@ -2445,6 +2797,21 @@ impl Limits for NewGoogleCalendar {
     fn check(&self) -> Result<(), Invalid> {
         length("googleId", &self.google_id, 1, 1024)?;
         length("name", &self.name, 1, 80)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct NewHelpQuestion {
+    pub text: String,
+}
+
+limited!(NewHelpQuestion);
+impl Limits for NewHelpQuestion {
+    fn check(&self) -> Result<(), Invalid> {
+        length("text", &self.text, 1, 500)?;
+        pattern("text", &self.text, "\\S")?;
         Ok(())
     }
 }

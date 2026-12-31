@@ -1,6 +1,7 @@
 //! OpenCozy's Worker. Cloudflare serves the web app's files by itself. Every request for `/api`,
 //! `/signin` and `/.well-known` comes in here, and whatever isn't a file.
 mod access_token;
+mod ai;
 mod answer;
 mod apple;
 mod crash;

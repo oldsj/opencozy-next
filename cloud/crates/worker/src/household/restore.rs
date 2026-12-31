@@ -4,7 +4,7 @@
 use super::{
     AREAS, Household, adults,
     backup::{self, FORMAT, Line, PURPOSE},
-    credentials, jobs, people,
+    credentials, help, jobs, people,
     work::Change,
 };
 use crate::{
@@ -292,7 +292,10 @@ pub async fn take_over(
             let open = must(home(household, family).await?)?.doors;
             household.change(&now, |change| still_open(change, &open, parents))?
         } else if lost {
-            household.change(&now, open_all)?;
+            household.change(&now, |change| {
+                help::remove(change)?;
+                open_all(change)
+            })?;
             Vec::new()
         } else {
             return Err(not_found());
@@ -375,6 +378,8 @@ fn still_open(change: &Change, open: &[String], parents: &[Uuid]) -> Result<Vec<
     change.run("DELETE FROM code", json!({}))?;
     change.run("DELETE FROM link", json!({}))?;
     change.run("DELETE FROM pairing", json!({}))?;
+    // Somebody may have said no to AI help since, or taken the key out.
+    help::remove(change)?;
     // The Directory counts anew, and what it hadn't heard on that night is long over.
     change.run("DELETE FROM door_change", json!({}))?;
     for door in again {

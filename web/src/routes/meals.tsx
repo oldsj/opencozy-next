@@ -31,9 +31,9 @@ interface Editing {
 }
 
 // Manage: the week's meal plan, every day and slot, empty slots ready to fill.
-export function MealsPage() {
+export function MealsPage({ initialWeek }: { initialWeek?: string | undefined }) {
   const choose = useOpenEditor();
-  const [week, setWeek] = useState<string | undefined>(undefined);
+  const [week, setWeek] = useState(initialWeek);
   const plan = $api.useQuery('get', '/meals', { params: { query: week ? { week } : {} } });
   const recipes = $api.useQuery('get', '/recipes', {});
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -42,7 +42,7 @@ export function MealsPage() {
   return (
     <ListDetail prompt="Choose a meal to edit">
       <PageHeader
-        title="Meals this week"
+        title={week ? 'Meals' : 'Meals this week'}
         description={start ? `Week of ${dayLabel(start)}.` : undefined}
         actions={
           start && (

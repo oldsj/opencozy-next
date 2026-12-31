@@ -10,6 +10,7 @@ import { List, ListRow, PageHeader, ProfileAvatar, Button } from '@app/design';
 import { APP_NAME } from '../src/app-name';
 import { storage } from '../src/offline/saved';
 import { createAppRouter } from '../src/router';
+import { PretendHelp } from '../src/routes/help/setup';
 import { browser } from '../src/signin';
 import { demoFetch, DemoSocket, setOffline } from './api';
 import './demo.css';
@@ -38,14 +39,14 @@ function where(href: string) {
   const url = new URL(href, window.location.origin);
   const child = url.pathname === '/kid' ? url.searchParams.get('child') : null;
   const screen = url.pathname === START ? 'start' : url.pathname === '/display' ? url.searchParams.has('office') ? 'office' : 'wall' : (child ?? 'parent');
-  return { child, screen };
+  return { child, screen, help: url.pathname.startsWith('/help') };
 }
 const useWhere = () => where(useSyncExternalStore((changed) => history.subscribe(changed), () => history.location.href));
 // Each screen stands for a device of its own, so what it keeps in the browser is its own too.
 storage.name = () => `demo:${where(history.location.href).screen}`;
 
 function Demo() {
-  const { child, screen } = useWhere();
+  const { child, screen, help } = useWhere();
   const [offline, setOfflineScreens] = useState<ReadonlySet<string>>(new Set());
   const [more, open] = useState(false);
   const [restarts, setRestarts] = useState(0);
@@ -63,10 +64,10 @@ function Demo() {
   return (
     <>
       <div className="demo-strip">
-        <span>Made-up family<span className="hidden sm:inline"> · {name}</span></span>
+        {help ? <span className="demo-strip__must">Pretend answers</span> : <span>Made-up family<span className="hidden sm:inline"> · {name}</span></span>}
         <span className="demo-strip__actions">
-          {!child && <button type="button" onClick={() => { open(true); }}>Try more</button>}
-          <button type="button" onClick={turn}>{offline.has(screen) ? 'Go online' : 'Go offline'}</button>
+          {!child && !help && <button type="button" onClick={() => { open(true); }}>Try more</button>}
+          {!help && <button type="button" onClick={turn}>{offline.has(screen) ? 'Go online' : 'Go offline'}</button>}
           <button type="button" onClick={() => { setRestarts(restarts + 1); }}>Restart</button>
           <button type="button" onClick={() => { history.push(START); }}>All screens</button>
         </span>
@@ -88,7 +89,7 @@ function Screen() {
   });
   return (
     <QueryClientProvider client={app.queryClient}>
-      <RouterProvider router={app.router} />
+      <PretendHelp value={true}><RouterProvider router={app.router} /></PretendHelp>
     </QueryClientProvider>
   );
 }
@@ -108,6 +109,7 @@ function Start() {
         <ListRow title="Parent’s phone" meta="Home · Doors, rooms and cameras" trailing={go('/home', 'Home on the phone')} />
         <ListRow title="Office" meta="Sam’s cameras, doors, tasks, hours and training" trailing={go('/display?office', 'the office')} />
         <ListRow title="Parent’s app" meta={`Signed in to ${household.name}`} trailing={go('/', 'the parent’s app')} />
+        <ListRow title="AI help" meta="Pretend answers. Try “Dinner tonight” or “Try a problem”. Alex agrees after a moment." trailing={go('/help', 'AI help')} />
         <ListRow title="The wall" meta="The family’s shared screen" trailing={go('/display', 'the wall')} />
         {kids.filter((k) => !k.archived).map((k) => (
           <ListRow key={k.id} leading={<ProfileAvatar name={k.name} color={k.color} size="small" aria-hidden="true" />} title={`${k.name}’s iPad`} trailing={go(`/kid?child=${k.id}`, `${k.name}’s iPad`)} />

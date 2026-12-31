@@ -2,6 +2,7 @@
 use crate::fault::{Fault, Refused};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use uuid::Uuid;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Answer {
@@ -14,6 +15,10 @@ pub struct Answer {
     /// The name of a backup. The Worker sends the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
+    /// A question to the AI service. What is said there isn't recorded with the answer: `commands.rs` keeps
+    /// only this, and looks it up again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<Uuid>,
     /// What went wrong, for the log.
     pub code: Option<String>,
     /// The first answer to the same command, given again.
@@ -85,6 +90,7 @@ const fn plain(status: u16, json: Option<String>) -> Answer {
         json,
         words: None,
         file: None,
+        question: None,
         code: None,
         replayed: false,
         cookie: None,

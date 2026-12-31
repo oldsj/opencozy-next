@@ -210,7 +210,7 @@ fn meal(look: &Look, date: Date, slot: MealSlot) -> Result<Option<Meal>, Fault> 
 }
 
 /// A day's, from breakfast to dinner.
-fn meals(look: &Look, date: Date) -> Result<Vec<Meal>, Fault> {
+pub fn meals(look: &Look, date: Date) -> Result<Vec<Meal>, Fault> {
     look.rows(
         // `json_patch` leaves out what is null.
         "SELECT json_patch('{}', json_object('id', meal.id, 'slot', slot,

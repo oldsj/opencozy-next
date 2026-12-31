@@ -4,6 +4,9 @@
   "name": "opencozy",
   "main": "crates/worker/build/index.js",
   "compatibility_date": "2026-12-01",
+  // Without it, what the Worker asks on its own domain would go past Access and the firewall, straight to the server
+  // behind. Parents type addresses here, for calendars and for AI help, so everything goes through the front door.
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "send_metrics": false,
   // Without the feature `local`, so nothing in this build can make up a family or move its clock.
   "build": { "command": "worker-build --release", "cwd": "crates/worker" },
@@ -52,7 +55,9 @@
   // Notifications need Apple's key, the secret APNS_KEY (the text of the .p8 file), its ID, the team's ID and
   // the app's bundle ID. Without all four none is sent. Google calendars need a client of ours at Google: its
   // ID and the secret GOOGLE_CLIENT_SECRET. README.md says how to make one.
-  "vars": { "HOST": "", "ACCESS_TEAM": "", "ACCESS_AUDIENCE": "", "APNS_KEY_ID": "", "APNS_TEAM_ID": "", "APNS_TOPIC": "", "GOOGLE_CLIENT_ID": "" },
+  // AI help is off for everybody unless AI_HELP is "on". With AI_SERVICE, AI_MODEL and the secret AI_KEY this server
+  // pays for it itself. README.md, "AI help".
+  "vars": { "HOST": "", "ACCESS_TEAM": "", "ACCESS_AUDIENCE": "", "APNS_KEY_ID": "", "APNS_TEAM_ID": "", "APNS_TOPIC": "", "GOOGLE_CLIENT_ID": "", "AI_HELP": "", "AI_SERVICE": "", "AI_MODEL": "" },
   // Only our own log lines. Cloudflare's line for each request would keep the sender's address.
   "observability": {
     "enabled": true,
