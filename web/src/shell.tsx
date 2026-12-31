@@ -12,6 +12,7 @@ import {
   Inbox,
   ListChecks,
   LogOut,
+  MessageCircleQuestion,
   MonitorSmartphone,
   Plug,
   Settings,
@@ -31,6 +32,7 @@ import { $api, errorMessage, meQuery, useAttempts, type Me } from './api/client'
 import { listenForNavigation, reportNavigation, showNativeControl, type NavigationOwner } from './api/native';
 import { EditProvider, useDiscard } from './edits';
 import { FamilyZone } from './offline/clock';
+import { useHelp } from './routes/help/state';
 import { TV_REFRESH_MS } from './routes/tv';
 
 type Item = Omit<ManageNavItem, 'current'> & {
@@ -52,6 +54,7 @@ const groups: readonly { label: string; items: readonly Item[] }[] = [
       { href: '/rewards', label: 'Rewards', icon: Gift, also: [/^\/redemptions$/] },
       { href: '/screen-time', label: 'Screen time', icon: Hourglass },
       { href: '/learning', label: 'Learning', icon: Sparkles },
+      { href: '/help', label: 'AI help', icon: MessageCircleQuestion },
     ],
   },
   {
@@ -71,7 +74,7 @@ const groups: readonly { label: string; items: readonly Item[] }[] = [
       { href: '/devices', label: 'Devices', icon: Smartphone },
       { href: '/connections', label: 'Connections', icon: Plug },
       { href: '/parents', label: 'Parents', icon: UserRound },
-      { href: '/household', label: 'Household', icon: Settings, also: [/^\/since-switch$/] },
+      { href: '/household', label: 'Household', icon: Settings, also: [/^\/since-switch$/, /^\/help\/(setup|start)$/] },
     ],
   },
 ];
@@ -80,11 +83,11 @@ const groups: readonly { label: string; items: readonly Item[] }[] = [
  * The navigation for the page at `path`: its section marked current (a child's points under
  * Children), and the inbox's count.
  */
-export function manageGroups(path: string, waiting: number | undefined): ManageNavGroup[] {
+export function manageGroups(path: string, waiting: number | undefined, helpOn = false): ManageNavGroup[] {
   return groups.map((g) => {
     return {
       label: g.label,
-      items: g.items.map(({ also, ...item }) => ({
+      items: g.items.filter((item) => item.href !== '/help' || helpOn).map(({ also, ...item }) => ({
         ...item,
         current: item.href === path || (also?.some((re) => re.test(path)) ?? false),
         ...(item.href === '/inbox' && waiting ? { badge: waiting } : {}),
@@ -105,7 +108,8 @@ export function useWaiting(enabled = true) {
 export function AdultShell({ me }: { me: Me }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const waiting = useWaiting();
-  const navGroups = manageGroups(path, waiting);
+  const help = useHelp(path === '/help/start' ? 'waiting' : 'shell').data;
+  const navGroups = manageGroups(path, waiting, help?.available && help.on);
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [rail, setRail] = useState<boolean>();

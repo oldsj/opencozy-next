@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, type ReactNode } from 'react';
 import {
+  Navigate,
   Outlet,
   createRootRouteWithContext,
   createRoute,
@@ -18,6 +19,10 @@ import { LoginPage } from './routes/login';
 import { NotFoundPage } from './routes/not-found';
 import { appPath, isSignInError, type SignInError } from './signin';
 import { HomePage } from './routes/home';
+import { Questions } from './routes/help/questions';
+import { HelpGate, StartHelp } from './routes/help/start';
+import { SetupHelp } from './routes/help/setup';
+import { offerHelp, useHelp } from './routes/help/state';
 import { HomeTilesPage } from './routes/home-tiles';
 import { DisplayPage } from './routes/display';
 import { ChildrenPage } from './routes/children';
@@ -110,8 +115,38 @@ const homeRoute = createRoute({
   staticData: { title: 'Overview' },
   beforeLoad: signedIn,
   component: function Home() {
-    return <HomePage me={homeRoute.useRouteContext().me} />;
+    const { me } = homeRoute.useRouteContext();
+    const help = useHelp();
+    if (help.isLoading) return <p role="status">One moment…</p>;
+    if (offerHelp(help.data)) return <Navigate to="/help/start" replace />;
+    return <HomePage me={me} />;
   },
+});
+
+const helpRoute = createRoute({
+  getParentRoute: () => pageRoute,
+  path: '/help',
+  staticData: { title: 'AI help' },
+  beforeLoad: signedIn,
+  component: () => (
+    <HelpGate>{(help) => help.on ? <Questions /> : <Navigate to={help.yours === 'no' ? '/household' : '/help/start'} replace />}</HelpGate>
+  ),
+});
+
+const startHelpRoute = createRoute({
+  getParentRoute: () => pageRoute,
+  path: '/help/start',
+  staticData: { title: 'Household' },
+  beforeLoad: signedIn,
+  component: () => <HelpGate>{(help) => <StartHelp help={help} />}</HelpGate>,
+});
+
+const setupHelpRoute = createRoute({
+  getParentRoute: () => pageRoute,
+  path: '/help/setup',
+  staticData: { title: 'Household' },
+  beforeLoad: signedIn,
+  component: () => <HelpGate>{(help) => <SetupHelp help={help} />}</HelpGate>,
 });
 
 const loginRoute = createRoute({
@@ -201,7 +236,12 @@ const mealsRoute = createRoute({
   path: '/meals',
   staticData: { title: 'Meals' },
   beforeLoad: signedIn,
-  component: MealsPage,
+  validateSearch: (search: Record<string, unknown>): { week?: string } =>
+    typeof search.week === 'string' && /^\d{4}-\d\d-\d\d$/.test(search.week) ? { week: search.week } : {},
+  component: function Meals() {
+    const { week } = mealsRoute.useSearch();
+    return <MealsPage key={week} initialWeek={week} />;
+  },
 });
 
 const recipesRoute = createRoute({
@@ -375,7 +415,7 @@ const displayRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
-  pageRoute.addChildren([homeRoute, loginRoute, displaysRoute, viewsRoute, childrenRoute, choresRoute, routinesRoute, inboxRoute, pointsRoute, mealsRoute, recipesRoute.addChildren([recipeRoute]), rewardsRoute, calendarRoute, calendarEventRoute, calendarsRoute, connectionsRoute, learningRoute, devicesRoute, redemptionsRoute, screenTimeRoute, parentsRoute, householdRoute, sinceSwitchRoute, tvsRoute, homeTilesRoute]),
+  pageRoute.addChildren([homeRoute, loginRoute, displaysRoute, viewsRoute, childrenRoute, choresRoute, routinesRoute, inboxRoute, pointsRoute, mealsRoute, recipesRoute.addChildren([recipeRoute]), rewardsRoute, calendarRoute, calendarEventRoute, calendarsRoute, connectionsRoute, learningRoute, devicesRoute, redemptionsRoute, screenTimeRoute, parentsRoute, householdRoute, sinceSwitchRoute, tvsRoute, homeTilesRoute, helpRoute, startHelpRoute, setupHelpRoute]),
   displayRoute,
   kidRoute,
   deviceExpiredRoute,
