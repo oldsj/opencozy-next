@@ -2782,7 +2782,7 @@ export interface components {
          *     parent types.
          * @enum {string}
          */
-        HelpService: "anthropic" | "openai" | "google" | "compatible";
+        HelpService: "anthropic" | "openai" | "compatible";
         HelpSetupShown: {
             pays: components["schemas"]["HelpPays"];
             service: components["schemas"]["HelpService"];

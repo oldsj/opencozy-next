@@ -1822,8 +1822,6 @@ pub enum HelpService {
     Anthropic,
     #[serde(rename = "openai")]
     Openai,
-    #[serde(rename = "google")]
-    Google,
     #[serde(rename = "compatible")]
     Compatible,
 }

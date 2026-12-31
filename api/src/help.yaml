@@ -266,7 +266,7 @@ schemas:
     description: |
       Who answers. `compatible` is any service on the internet that speaks like OpenAI's, at an address that a
       parent types.
-    enum: [anthropic, openai, google, compatible]
+    enum: [anthropic, openai, compatible]
   HelpPays:
     type: string
     description: The family with a key of its own, or whoever runs this server. Nothing changes from one to the other by itself.
