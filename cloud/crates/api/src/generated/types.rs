@@ -1710,8 +1710,8 @@ impl Limits for HelpAnswer {
 }
 
 /// A part of the family's data that a question may need. `day`: the children's first names, their chores and
-/// routines, and what is done. `calendar`: titles and times. `meals`: what is planned. `points`: each child's points,
-/// and the rewards.
+/// routines, and what is done. `calendar`: titles, times and who it is for, only of calendars that show on the wall
+/// (`showOnDisplay`). `meals`: what is planned. `points`: each child's points, and the rewards.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HelpPart {
     #[serde(rename = "day")]

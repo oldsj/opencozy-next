@@ -286,7 +286,8 @@ schemas:
     pattern: '^https://'
   QuestionsAMonth:
     type: integer
-    description: Where it stops, for the whole family
+    description: |
+      Where it stops, for the whole family. With `pays` included at most 200: 400 `invalid_request`.
     minimum: 1
     maximum: 2000
   HelpSetup:
@@ -409,8 +410,8 @@ schemas:
     type: string
     description: |
       A part of the family's data that a question may need. `day`: the children's first names, their chores and
-      routines, and what is done. `calendar`: titles and times. `meals`: what is planned. `points`: each child's points,
-      and the rewards.
+      routines, and what is done. `calendar`: titles, times and who it is for, only of calendars that show on the wall
+      (`showOnDisplay`). `meals`: what is planned. `points`: each child's points, and the rewards.
     enum: [day, calendar, meals, points]
   HelpProblem:
     type: string

@@ -2824,7 +2824,7 @@ export interface components {
         HelpModel: string;
         /** @description Only for `compatible`, and then required. It begins with https and names a place on the internet. */
         HelpAddress: string;
-        /** @description Where it stops, for the whole family */
+        /** @description Where it stops, for the whole family. With `pays` included at most 200: 400 `invalid_request`. */
         QuestionsAMonth: number;
         HelpSetup: {
             pays: components["schemas"]["HelpPays"];
@@ -2858,8 +2858,8 @@ export interface components {
         HelpProblem: "bad_key" | "no_credit" | "busy" | "wont_answer" | "our_mistake" | "unfinished";
         /**
          * @description A part of the family's data that a question may need. `day`: the children's first names, their chores and
-         *     routines, and what is done. `calendar`: titles and times. `meals`: what is planned. `points`: each child's points,
-         *     and the rewards.
+         *     routines, and what is done. `calendar`: titles, times and who it is for, only of calendars that show on the wall
+         *     (`showOnDisplay`). `meals`: what is planned. `points`: each child's points, and the rewards.
          * @enum {string}
          */
         HelpPart: "day" | "calendar" | "meals" | "points";
