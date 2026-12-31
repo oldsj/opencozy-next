@@ -7,7 +7,7 @@ visit. The local house resolves card IDs. No demo module belongs in the app buil
 
 ## One list of cards
 
-Line numbers refer to the branch before the Home tab. Change the source contract
+Line numbers were right for main at 05a80f4. Change the source contract
 first and run `make gen`.
 
 - In `api/src/views.yaml` (25, 138, 180–258), extend `ViewCard` with two
@@ -88,14 +88,18 @@ and public Worker free of house state, camera pictures and PINs.
   when the bolt has been unknown for three seconds.
   Unlock, Open, Turn on, Turn off and PIN camera access need the app. Use
   `loadPicture={loadStill}` from `house/src/Cameras.tsx`. The thumbnail and
-  open view share a request. The agent must accept a decimal timestamp on
+  open view share a request. The agent takes a decimal timestamp on
   `/house/cameras/NAME/still.jpg?t=NUMBER`.
+  The default client asks the page's own address. So mount it only where the
+  agent serves the page. On the public address, orders with the names of
+  devices would go to the cloud. How a parent's phone reaches the agent is open.
 - Register adult Home in `web/src/router.tsx` (107, 377) and
   `web/src/shell.tsx` (64). In `web/src/routes/home.tsx` (142), show the
   parent's pinned cards after the children. “Show on Today” updates the
   existing Today view. Offer connection in `web/src/routes/household.tsx` (19).
-  Add the house source to `web/src/index.css` (2) and route `/house` through
-  the development proxy in `web/vite.config.ts` only for local development.
+  In `web/src/index.css` (3) leave out only `../house/demo` instead of the whole
+  folder, and route `/house` through the development proxy in
+  `web/vite.config.ts` only for local development.
 
 The separate Arrange list, `extra` and `allowed` props are gone. Once wired,
 drop the temporary types in `src/views.ts`, demo store, editor, mock grants,
@@ -157,13 +161,12 @@ when the page sends the order. Try Front door → Not known for this case.
 `joined/main.tsx` mounts just the local Home cards with the same-origin
 client, browser pad and JPEG loader. It has its own build folder.
 
-With the web toolchain, Rust and drawn cameras installed, run
-`web/house/joined.sh` from the repository root. It builds into the ignored
+With the web toolchain and Rust, run `house-agent/cameras/install.sh` once and
+then `web/house/joined.sh ../home-nextgen` from the repository root, with the
+path of a checkout of home-nextgen. It builds into the ignored
 `web/house/dist-joined` folder and runs the agent's `together.sh --check`.
 The check starts a temporary house, agent and camera guard, reads the
-stream and a still, tries orders and shuts down. To supply other checkouts,
-pass the agent directory, house repository and camera directory in that order.
-For an interactive run, use `joined.sh --build-only` and pass the house
+stream and a still, tries orders and shuts down. For an interactive run, use `joined.sh --build-only` and pass the house
 repository, built folder and camera directory to `together.sh`. Open its
 printed address and stop it with Control-C.
 
