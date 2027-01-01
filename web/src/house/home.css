@@ -146,8 +146,13 @@
   .oc-manage-shell__main .house-feature > .house-picture { aspect-ratio: 1.4; }
   .oc-manage-shell__main .house-home .house-thumb { width: 2rem; }
 }
+/* The cameras are as tall as three entrances and a bit. That bit goes below the entrances, not between them. */
+@media (min-width: 40rem) and (max-width: 84.99rem) {
+  .house-home > .oc-dash:has(> :nth-child(4) .house-cameras) { grid-template-rows: auto auto 1fr; }
+}
 /* On a tall display give the picture the width of the wall. */
 @media (min-width: 761px) and (orientation: portrait) {
+  .oc-app-frame__content > .house-home > .oc-dash:has(.house-cameras) { grid-template-rows: none; }
   .oc-app-frame__content > .house-home .oc-dash__item:has(.house-cameras) { grid-area: auto / 1 / auto / -1; }
   .oc-app-frame__content > .house-home .oc-dash__item:has(.house-access):has(+ .oc-dash__item .house-cameras):nth-child(odd) { grid-column: 1 / -1; }
   .oc-app-frame__content > .house-home .house-access { padding-block: var(--space-md); gap: var(--space-sm); }
