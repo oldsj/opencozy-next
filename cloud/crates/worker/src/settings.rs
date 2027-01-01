@@ -28,6 +28,12 @@ pub fn access_audience(env: &Env) -> Option<String> {
     text(env, "ACCESS_AUDIENCE")
 }
 
+/// The same for the application in front of `/mcp`, where a parent signs in for their own Claude. `None` closes that
+/// address and hides it in the app. With the audience of the pages it stays closed too: one token would open both.
+pub fn claude_audience(env: &Env) -> Option<String> {
+    text(env, "ACCESS_CLAUDE_AUDIENCE").filter(|own| access_audience(env).as_ref() != Some(own))
+}
+
 /// The key under which the Directory knows addresses. A new key means finding everybody's door again.
 pub fn address_key(env: &Env) -> Option<String> {
     env.secret("ADDRESS_KEY").ok().map(|key| key.to_string())

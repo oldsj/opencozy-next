@@ -3,7 +3,7 @@
 //! Nobody removes themselves or changes their own address. Whoever does it to another has just signed
 //! in, so one parent whose address works always stays.
 use super::{
-    Household, calendar,
+    Household, calendar, claude,
     credentials::{self, Caller},
     devices, google, help,
     live::Topic,
@@ -160,7 +160,8 @@ fn let_in(change: &Change, address: &str) -> Result<(), Fault> {
 /// wall screens too. What they have offered to a new device is no offer any more.
 ///
 /// What only they may see goes here too, and not in `remove`: after another parent has changed their address,
-/// whoever has the new one signs in as them. That is their own views, and what they asked the AI service.
+/// whoever has the new one signs in as them. That is their own views, what they asked the AI service, and what their own
+/// Claude proposed.
 fn shut_out(change: &Change, id: Uuid, address: &str) -> Result<(), Fault> {
     let door = must(door::of_address(change.env, address))?;
     credentials::close_door(change, &door)?;
@@ -171,6 +172,7 @@ fn shut_out(change: &Change, id: Uuid, address: &str) -> Result<(), Fault> {
     devices::withdraw_offers(change, id)?;
     credentials::remove_all_of(change, id)?;
     views::remove_all_of(change, id)?;
+    claude::forget_parent(change, id)?;
     help::forget_parent(change, id)
 }
 

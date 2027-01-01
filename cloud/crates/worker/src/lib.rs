@@ -1,9 +1,10 @@
-//! OpenCozy's Worker. Cloudflare serves the web app's files by itself. Every request for `/api`,
+//! OpenCozy's Worker. Cloudflare serves the web app's files by itself. Every request for `/api`, `/mcp`,
 //! `/signin` and `/.well-known` comes in here, and whatever isn't a file.
 mod access_token;
 mod ai;
 mod answer;
 mod apple;
+mod connector;
 mod crash;
 mod device_page;
 mod directory;
@@ -24,6 +25,7 @@ mod signin;
 mod store;
 
 use answer::Answer;
+use connector::Noted;
 use fault::{Fault, refuse};
 use front::Done;
 use worker::{Env, Request, Response, ResponseBody, ResponseBuilder};
@@ -72,16 +74,32 @@ async fn answer(request: &mut Request, env: &Env) -> Result<Response, Fault> {
     let get = request.inner().method() == "GET";
     if get && page::is_one(&path) && our_host(request, env)? {
         let response = page::open(request, env).await?;
-        log("page", response.status_code(), started, None);
+        log("page", response.status_code(), started, None, None);
         return Ok(response);
     }
     let mut done = Done::default();
-    let (name, response, code) = if path == "/signin" && get && our_host(request, env)? {
+    let (name, mut response, code) = if path == "/signin" && get && our_host(request, env)? {
         let (response, code) = signin::enter(request, env).await?;
         ("signin", response, code.map(str::to_owned))
     } else if path == "/device/session" && get && our_host(request, env)? {
         let (response, code) = device_page::enter(request, env).await?;
         ("device-page", response, code.map(str::to_owned))
+    } else if path == connector::PATH && our_host(request, env)? {
+        let mut noted = Noted::default();
+        let answer = connector::answer(request, env, &mut noted).await;
+        let answer = answer.unwrap_or_else(Answer::from);
+        let code = answer.code.clone().or_else(|| noted.code());
+        let mut response = respond(answer, Vec::new(), None)?;
+        safe(&mut response)?;
+        let status = response.status_code();
+        log(
+            &noted.name(),
+            status,
+            started,
+            code.as_deref(),
+            Some(noted.sizes),
+        );
+        return Ok(response);
     } else {
         let answer = if !our_host(request, env)? {
             refuse(421, "wrong_host", "Nobody lives at this address.")
@@ -92,7 +110,7 @@ async fn answer(request: &mut Request, env: &Env) -> Result<Response, Fault> {
         };
         let answer = answer.unwrap_or_else(Answer::from);
         if let Some(socket) = done.socket {
-            log("openLive", answer.status, started, None);
+            log("openLive", answer.status, started, None, None);
             return Ok(socket); // its headers can't be changed
         }
         let code = answer.code.clone();
@@ -101,11 +119,16 @@ async fn answer(request: &mut Request, env: &Env) -> Result<Response, Fault> {
             .map_or("none", |operation| operation.rule().id);
         (name, respond(answer, done.cookies, done.file)?, code)
     };
-    for (name, value) in SAFE {
-        response.headers().set(name, value)?;
-    }
-    log(name, response.status_code(), started, code.as_deref());
+    safe(&mut response)?;
+    log(name, response.status_code(), started, code.as_deref(), None);
     Ok(response)
+}
+
+fn safe(response: &mut Response) -> Result<(), Fault> {
+    for (name, value) in SAFE {
+        response.headers_mut().set(name, value)?;
+    }
+    Ok(())
 }
 
 fn respond(
@@ -161,10 +184,17 @@ fn our_host(request: &Request, env: &Env) -> Result<bool, Fault> {
 }
 
 /// The one line for each request. An operation and a code are names from our own lists, so nothing a
-/// person wrote is ever in it.
+/// person wrote is ever in it. `sizes` are the bytes in and out of a message from Claude.
 #[expect(clippy::disallowed_macros, reason = "the one line for each request")]
-fn log(operation: &str, status: u16, started: i64, code: Option<&str>) {
+fn log(
+    operation: &str,
+    status: u16,
+    started: i64,
+    code: Option<&str>,
+    sizes: Option<(usize, usize)>,
+) {
     let ms = runtime::now_ms() - started;
     let code = code.unwrap_or("-");
-    worker::console_log!("{operation} {status} {ms}ms {code}");
+    let sizes = sizes.map_or(String::new(), |(took, gave)| format!(" {took}B {gave}B"));
+    worker::console_log!("{operation} {status} {ms}ms {code}{sizes}");
 }
