@@ -151,8 +151,9 @@ Before connecting a house, the agent needs to identify each screen and
 filter the inventory, every change and every picture by its rights. Send
 a persistent local catalog with the snapshot and refresh it on removal or
 revocation. Never reuse a card ID. Only opaque IDs belong in cloud views.
-Until then, the real catalog is empty. A lock needs a unique sensor and
-a unique lock in the same named room. Ambiguous pairs stay unknown.
+Until then, the real catalog is empty. Only the house says which sensor is
+on a lock's door (`door`), never the room. Without it, or when two locks
+name the same one, the door is "Not known" and has no button.
 
 The installed app must keep keys, tickets and PINs outside the page. Its
 `DoorPad` asks for a PIN to unlock, open the garage or turn off the alarm.

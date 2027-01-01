@@ -30,7 +30,7 @@ function mount(pad: DoorPad) {
         house: 'connected', since: null, rooms: [], cameras: [],
         devices: [
           { name: 'door', kind: 'door', room: 'Hall', state: 'closed' },
-          { name: 'bolt', kind: 'lock', room: 'Hall', state: lock },
+          { name: 'bolt', kind: 'lock', room: 'Hall', state: lock, door: 'door' },
           { name: 'garage', kind: 'garage', state: 'closed' },
           { name: 'alarm', kind: 'alarm', state: alarm },
         ],

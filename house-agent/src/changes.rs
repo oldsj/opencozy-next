@@ -51,6 +51,9 @@ struct Device {
     label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     room: Option<String>,
+    /// The sensor on a lock's door. Only the house says it, never the room.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    door: Option<String>,
     state: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
     alert: Option<String>,
@@ -64,6 +67,10 @@ impl Device {
     fn prepare(&mut self, agent: &Agent) -> Option<()> {
         if !name_ok(&self.name) || agent.key.appears_in(self.label.as_bytes()) {
             return None;
+        }
+        // Without it a page knows nothing of the door and offers no button.
+        if self.kind != "lock" || !self.door.as_deref().is_some_and(name_ok) {
+            self.door = None;
         }
         if self.label.is_empty() {
             self.label = self.name.replace(['-', '_', '.'], " ");

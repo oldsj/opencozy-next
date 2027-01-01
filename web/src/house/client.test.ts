@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { browserPad, createHouse, type Device, type DoorPad, type Snapshot } from './client';
+import { doorStatus, entrances } from './doors';
 
 const mark = { 'X-OpenCozy-House': '1' };
 const all: Snapshot = {
@@ -117,7 +118,7 @@ it('keeps missing readings unknown even after a successful pad answer or a ringi
 const garage = { name: 'pelican-garage', kind: 'garage', state: 'closed' };
 const alarm = { name: 'foghorn-alarm', kind: 'alarm', state: 'off' };
 
-const lock = { name: 'barnacle-bolt', kind: 'lock', room: 'Hall', state: 'locked' };
+const lock = { name: 'barnacle-bolt', kind: 'lock', room: 'Hall', state: 'locked', door: 'driftwood-door' };
 const sensor = { name: 'driftwood-door', kind: 'door', room: 'Hall', state: 'closed' };
 
 async function report(device: Device) {
@@ -448,6 +449,38 @@ it.each([false, true])('allows Lock to replace an unconfirmed unlock and ignores
   attempt.finish('door_failed');
   await first;
   expect(house.read().orders[lock.name]).toBe(replacement);
+});
+
+it('locks one of two doors in a room, and neither shows nor asks anything of the other', async () => {
+  const sent = vi.fn();
+  const door = (name: string): Device[] => [
+    { name: name + '-door', kind: 'door', room: 'Boathouse', state: 'closed' },
+    { name: name + '-bolt', kind: 'lock', room: 'Boathouse', state: 'unlocked', door: name + '-door' },
+  ];
+  const [shoreDoor, shoreBolt] = door('mussel') as [Device, Device];
+  const house = await open([...door('mussel'), ...door('urchin')], sent);
+  const unlock = vi.fn(() => Promise.resolve('cancelled' as const));
+  const pad = { ...browserPad, available: true, unlock };
+  const read = () => entrances(house.read().devices).map(entry => [entry.id, doorStatus(entry).text]);
+  await house.order('mussel-bolt', 'locked');
+  expect(sent.mock.calls.map(([path]) => String(path))).toEqual(['/house/devices/mussel-bolt']);
+  expect(house.read().orders['urchin-bolt']).toBeUndefined();
+  await report({ ...shoreBolt, state: 'locked' });
+  expect(read()).toEqual([['door-mussel-bolt', 'Locked and closed'], ['door-urchin-bolt', 'Unlocked']]);
+  // An open shore door takes nothing from the pier door.
+  await report({ ...shoreDoor, state: 'open' });
+  expect(read()).toEqual([['door-mussel-bolt', 'Open'], ['door-urchin-bolt', 'Unlocked']]);
+
+  // Nothing says any more which sensor is on it: no order leaves the page.
+  sent.mockClear();
+  for (const state of ['unlocked', 'locked']) {
+    await report({ name: 'urchin-bolt', kind: 'lock', room: 'Boathouse', state });
+    await house.order('urchin-bolt', 'locked');
+    await house.askPad(pad, 'urchin-bolt', 'unlock');
+  }
+  expect(read()).toContainEqual(['door-urchin-bolt', 'Not known']);
+  expect(sent).not.toHaveBeenCalled();
+  expect(unlock).not.toHaveBeenCalled();
 });
 
 it('only sends names from the current stream, including delayed pictures and app controls', async () => {

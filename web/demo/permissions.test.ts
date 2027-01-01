@@ -20,7 +20,7 @@ const snapshot: Snapshot = {
   house: 'connected', since: null, rooms: ['Deck'],
   devices: [
     { kind: 'door', name: 'door', room: 'Deck', state: 'closed' },
-    { kind: 'lock', name: 'bolt', room: 'Deck', state: 'locked' },
+    { kind: 'lock', name: 'bolt', room: 'Deck', state: 'locked', door: 'door' },
     { kind: 'fan', name: 'fan', room: 'Deck', state: { on: false } },
     { kind: 'light', name: 'lamp', room: 'Deck', state: { on: true } },
   ],

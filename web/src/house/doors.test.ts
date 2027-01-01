@@ -3,7 +3,7 @@ import type { Device } from './client';
 import { doorActions, doorStatus, entrances } from './doors';
 
 const sensor: Device = { name: 'shell-door', label: 'Deck door', kind: 'door', room: 'Deck', state: 'closed' };
-const lock: Device = { name: 'tide-bolt', kind: 'lock', room: 'Deck', state: 'unlocked' };
+const lock: Device = { name: 'tide-bolt', kind: 'lock', room: 'Deck', state: 'unlocked', door: 'shell-door' };
 
 function read(change: Partial<Device>, contact = 'closed', pad = true) {
   const door = { id: 'deck', title: 'Deck door', sensor: { ...sensor, state: contact }, lock: { ...lock, ...change } };
@@ -40,20 +40,21 @@ it('requires a closed door and hides controls during a brief unknown reading', (
   expect(read({ state: 'unknown' })).toMatchObject({ text: 'Not known', actions: [] });
 });
 
-it('matches each lock to the sensor in its room and keeps other doors visible', () => {
-  const doors = entrances([lock, { ...sensor, name: 'side', label: 'Side door', room: 'Den' },
+it('matches a lock to the sensor the house names, whatever the rooms say', () => {
+  const doors = entrances([lock, { ...sensor, name: 'side', label: 'Side door' },
     { ...sensor, name: 'front', label: 'Front door', room: 'Hall', state: 'open' },
-    { ...lock, name: 'latch', room: 'Hall' }, sensor]);
+    { ...lock, name: 'latch', door: 'front' }, sensor]);
   expect(doors.map(entry => [entry.title, doorStatus(entry).text, doorActions(entry, false, false)])).toEqual([
     ['Deck door', 'Unlocked', ['Lock']], ['Front door', 'Open', []], ['Side door', 'Closed', []],
   ]);
 });
 
-it('never treats an ambiguous sensor as proof that a lock holds a closed door', () => {
-  const unknown = { text: 'Not known', actions: [] };
-  const closed = { text: 'Closed', actions: [] };
-  expect(entrances([sensor, lock, { ...lock, name: 'spare', state: 'locked' }])
-    .map(entry => ({ ...doorStatus(entry), actions: doorActions(entry, true, true) }))).toMatchObject([unknown, unknown, closed]);
-  expect(entrances([sensor, { ...sensor, name: 'side' }, lock])
-    .map(entry => ({ ...doorStatus(entry), actions: doorActions(entry, true, true) }))).toMatchObject([unknown, closed, closed]);
+it('knows nothing of a door, and offers no button, unless one lock names one sensor that is there', () => {
+  const read = (...devices: Device[]) => entrances(devices).map(entry => [doorStatus(entry).text, doorActions(entry, true, true)]);
+  const { door, ...unnamed } = lock;
+  expect(door).toBe(sensor.name);
+  expect(read(unnamed, sensor)).toEqual([['Not known', []], ['Closed', []]]);
+  expect(read(lock, { ...sensor, name: 'side' })).toEqual([['Not known', []], ['Closed', []]]);
+  expect(read(lock, { ...sensor, kind: 'leak' })).toEqual([['Not known', []]]);
+  expect(read(sensor, lock, { ...lock, name: 'spare', state: 'locked' })).toEqual([['Not known', []], ['Not known', []], ['Closed', []]]);
 });

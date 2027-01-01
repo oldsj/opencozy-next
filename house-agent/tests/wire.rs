@@ -414,10 +414,11 @@ async fn run() {
         assert_eq!(event(s, "all").await.get("house").unwrap(), "silent");
     }
     let all = json!({"devices":[
-        {"name":"barnacle-bolt","kind":"lock","state":"locked","alert":"jammed","bolt":"may_not_hold_door","needs_a_look":["lock_failed"]},
-        {"name":"gull-fan","kind":"fan","room":"Deck","state":{"on":true,"speed":40},"future":true},
+        {"name":"barnacle-bolt","kind":"lock","door":"driftwood-door","state":"locked","alert":"jammed","bolt":"may_not_hold_door","needs_a_look":["lock_failed"]},
+        {"name":"gull-fan","kind":"fan","room":"Deck","door":"driftwood-door","state":{"on":true,"speed":40},"future":true},
         {"name":"pelican-garage","kind":"garage","state":"closed"},
-        {"name":"foghorn-alarm","kind":"alarm","state":"closed"}
+        {"name":"foghorn-alarm","kind":"alarm","state":"closed"},
+        {"name":"urchin-bolt","kind":"lock","door":"Urchin door","state":"locked"}
     ]});
     changes
         .write_all(format!("event: all\r\ndata: {all}\r\n\r\n: still here\n\n").as_bytes())
@@ -426,9 +427,14 @@ async fn run() {
     for s in [&mut one, &mut two] {
         assert_eq!(event(s, "house").await.get("house").unwrap(), "connected");
         let first = event(s, "all").await;
-        assert_eq!(first.get("devices").unwrap().as_array().unwrap().len(), 4);
+        assert_eq!(first.get("devices").unwrap().as_array().unwrap().len(), 5);
         assert_eq!(first.pointer("/devices/0/state").unwrap(), "locked");
-        assert!(first.pointer("/devices/1/future").is_none());
+        // The sensor on a door, only for a lock and only by a proper name.
+        assert_eq!(first.pointer("/devices/0/door").unwrap(), "driftwood-door");
+        assert!(first.pointer("/devices/4/door").is_none());
+        for field in ["future", "door"] {
+            assert!(first.pointer(&format!("/devices/1/{field}")).is_none());
+        }
         assert_eq!(first.pointer("/devices/2/state").unwrap(), "closed");
         assert_eq!(first.pointer("/devices/3/state").unwrap(), "unknown");
     }

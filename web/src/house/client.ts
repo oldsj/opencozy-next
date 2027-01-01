@@ -31,6 +31,8 @@ export type Device = {
   alert?: 'jammed' | 'not_locking';
   needs_a_look?: ('lock_failed' | 'not_locked_for_too_long')[];
   bolt?: 'may_not_hold_door';
+  /** Only on a lock: the name of the sensor on its door, when this screen may see that one too. */
+  door?: string;
 };
 
 export interface Camera {
@@ -184,8 +186,8 @@ export function createHouse(send: Send = here) {
     const orders = Object.fromEntries(Object.entries(view.orders).filter(([name, order]) => pads.has(name) || order?.problem));
     publish({
       ...empty, orders, rooms: snapshot.rooms, since: since ?? view.since ?? new Date().toISOString(),
-      devices: snapshot.devices.map(({ name, kind, room, label }) => ({
-        name, kind, ...(room && { room }), ...(label && { label }), state: 'unknown',
+      devices: snapshot.devices.map(({ name, kind, room, label, door }) => ({
+        name, kind, ...(room && { room }), ...(label && { label }), ...(door && { door }), state: 'unknown',
       })),
       cameras: snapshot.cameras.map(camera => ({ ...camera, moved_at: null })),
     });

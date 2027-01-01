@@ -19,7 +19,7 @@ const cottage: Snapshot = {
     { name: 'whale-kettle', room: 'Kitchen', label: 'Kettle', kind: 'plug', state: { on: false } },
     { name: 'kelp-sink', room: 'Kitchen', label: 'Sink', kind: 'leak', state: 'dry' },
     { name: 'driftwood-door', room: 'Hall', label: 'Front door', kind: 'door', state: 'closed' },
-    { name: 'barnacle-bolt', room: 'Hall', label: 'Front door', kind: 'lock', state: 'locked' },
+    { name: 'barnacle-bolt', room: 'Hall', label: 'Front door', kind: 'lock', state: 'locked', door: 'driftwood-door' },
     { name: 'pelican-garage', room: 'Outside', label: 'Garage door', kind: 'garage', state: 'closed' },
     { name: 'foghorn-alarm', room: 'Hall', label: 'Alarm', kind: 'alarm', state: 'off' },
     { name: 'den-air', room: 'Den', label: 'Temperature', kind: 'temperature', state: { fahrenheit: 69 } },
@@ -58,7 +58,7 @@ function makeCottage() {
     for (const send of streams) send(event, value);
   }
   function closed(lock: Device) {
-    return state.devices.some(d => d.kind === 'door' && d.room === lock.room && d.state === 'closed');
+    return state.devices.some(d => d.kind === 'door' && d.name === lock.door && d.state === 'closed');
   }
   function stream(signal: AbortSignal | null | undefined) {
     const encoder = new TextEncoder();
