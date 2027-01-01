@@ -63,7 +63,7 @@ const TOOLS: [Tool; 8] = [
     Tool {
         name: "calendar",
         title: "The calendar",
-        about: "What is on: titles, times and which children it is for. From today for a week, or the days in `from` and `to`, at most 31 at once. Only calendars that the family shows on its wall are in here: when nothing is on, say that too.",
+        about: "What is on: titles, times and which children it is for. From today for a week, or the days in `from` and `to`, at most 31 at once, from yesterday to 90 days ahead: what was on before that isn't kept. Only calendars that the family shows on its wall are in here: when nothing is on, say that too.",
         takes: || {
             object(
                 &[],
@@ -95,14 +95,14 @@ const TOOLS: [Tool; 8] = [
     Tool {
         name: "time",
         title: "Screen time",
-        about: "Each child's saved minutes for the iPad and for TV, what is running now and until when, and the hours in which a child may start time by themselves. `allowedHours` null means at any time.",
+        about: "Each child's saved minutes for the iPad and for TV, what is running now and until when, and the hours in which a child may start time by themselves. `allowedHours` null means at any time. For the iPad, `savedMinutes` leaves out time that was started: that runs until `openUntil` and comes on top. For TV, `savedMinutes` still has the time that is running in it, and goes down while the child watches.",
         takes: || object(&[], json!({})),
         only_looks: true,
     },
     Tool {
         name: "proposals",
         title: "What became of proposals",
-        about: "The proposals of the last seven days, and for each entry whether it still waits for a parent, was added or was put away. One that isn't in here has run out.",
+        about: "The proposals that are still listed, and for each entry whether it waits for a parent, was added or was put away. A proposal leaves the list after seven days, or sooner when the last of its days is over, also when all of it was added. So when one isn't in here, don't say what became of it: look at `meals` or `day`.",
         takes: || object(&[], json!({})),
         only_looks: true,
     },

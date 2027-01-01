@@ -211,6 +211,9 @@ test("no family sees a word of another over any tool, and nothing that the page 
 
   // What isn't in its table is refused, and with it any try to name another family.
   for (const args of [{ household: harbor.household }, { date: "tomorrow" }, { date: day(100) }]) assert.equal(typeof (await maple.claude("day", args)), "string");
+  // The calendar keeps nothing from before yesterday, so "nothing was on" would be wrong.
+  for (const from of [-2, 91]) assert.match(await maple.claude("calendar", { from: day(from) }), /from yesterday to 90 days ahead/);
+  assert.equal((await maple.claude("calendar", { from: day(-1), to: day(-1) })).calendar.from, day(-1));
   assert.equal(typeof (await maple.claude("propose_chores", { chores: [chore({ childId: harbor.children[0] })] })), "string");
 });
 

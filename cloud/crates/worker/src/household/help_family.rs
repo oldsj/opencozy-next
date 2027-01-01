@@ -32,6 +32,9 @@ const MOST_WEEKS: usize = 4;
 /// How far from today it may look.
 const BACK: i64 = 31;
 const AHEAD: i64 = 92;
+/// The calendar has no events from before yesterday, and its last days may still be missing (`calendar.rs`).
+const CALENDAR_BACK: i64 = 1;
+const CALENDAR_AHEAD: i64 = 90;
 /// How far ahead it may suggest something, and how much of it.
 const SUGGEST_AHEAD: i64 = 60;
 const MOST_SUGGESTIONS: usize = 21;
@@ -98,13 +101,26 @@ impl Wants {
         weeks: &[Date],
         today: Date,
     ) -> Result<Self, &'static str> {
-        let reach = add_days(today, -BACK)..=add_days(today, AHEAD);
+        let (back, ahead, why) = match part {
+            HelpPart::Calendar => (
+                CALENDAR_BACK,
+                CALENDAR_AHEAD,
+                "The calendar can be looked at only from yesterday to 90 days ahead. What was on before that isn't kept.",
+            ),
+            _ => (
+                BACK,
+                AHEAD,
+                "Only days from 31 days ago to 92 days ahead can be looked at.",
+            ),
+        };
+        let last = add_days(today, ahead);
+        let reach = add_days(today, -back)..=last;
         let mut days = from.iter().chain(&to).chain(weeks);
         if !days.all(|day| reach.contains(day)) {
-            return Err("Only days from 31 days ago to 92 days ahead can be looked at.");
+            return Err(why);
         }
         let from = from.unwrap_or(today);
-        let to = to.unwrap_or_else(|| add_days(from, 6));
+        let to = to.unwrap_or_else(|| add_days(from, 6).min(last));
         if to < from || to >= add_days(from, MOST_DAYS) {
             return Err(
                 "`to` can't be before `from`, and at most 31 days can be looked at at once.",
