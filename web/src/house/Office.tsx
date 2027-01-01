@@ -61,7 +61,7 @@ export function Office({ owner, cards, slots }: { owner: string; cards: ViewCard
   return (
     <div className="office">
       {main.length > 0 && <Layout cards={main} fill />}
-      {side.length > 0 && <aside><PlanCards owner={owner} kinds={side} /></aside>}
+      {side.length > 0 && <aside><PlanCards key={view.plansRevision} owner={owner} kinds={side} /></aside>}
     </div>
   );
 }

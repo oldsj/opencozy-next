@@ -1,6 +1,7 @@
 import type { Camera, Device, DoorPad, Entry, Send, Setting, Snapshot } from '../src/house/client';
 import { houseMark } from '../src/house/stream';
 import { houseIds } from './house-ids';
+import { plans, type Example } from './Plans';
 
 type DoorState = 'Locked' | 'Unlocked' | 'Locking failed' | 'Not known';
 const fan = (name: string, room: string, on: boolean): Device =>
@@ -70,6 +71,8 @@ function setLock(lock: Device, value: DoorState) {
 // A single tab stands for the whole cottage. The page sees only the wire protocol.
 function makeCottage() {
   const state = structuredClone(cottage);
+  let example: Example = 'usual';
+  let chosenAt = Date.now();
   const streams = new Set<(event: string, value: unknown) => void>();
   let fail = false;
   function emit(event: string, value: unknown) {
@@ -101,6 +104,7 @@ function makeCottage() {
   }
   const send: Send = async (path, init) => {
     if (path === '/house/changes') return stream(init.signal);
+    if (path === '/house/plans') return Response.json(plans(example, chosenAt), { headers: { [houseMark]: '1' } });
     if (init.method !== 'PATCH' || typeof init.body !== 'string') return refuse('not_allowed', 'Not available.');
     const { state: change } = JSON.parse(init.body) as { state: Setting | string };
     if (change === 'unlocked') return refuse('door_needs_app', 'Use the app to unlock.');
@@ -196,6 +200,12 @@ function makeCottage() {
   };
   return {
     send, ...controls,
+    get example() { return example; },
+    choose(next: Example) {
+      example = next;
+      chosenAt = Date.now();
+      emit('plans', {});
+    },
     unknownBolt() {
       const bolt = state.devices.find(d => d.kind === 'lock');
       if (!bolt) return;

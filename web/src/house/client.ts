@@ -86,6 +86,8 @@ export interface Snapshot {
 
 export type { Send } from './stream';
 type View = Snapshot & {
+  /** A nudge to read again, never the plans themselves. */
+  plansRevision?: number;
   /** Goes up each time the readings are lost. An open camera or its PIN never outlives a round. */
   round: number;
   orders: Partial<Record<string, Order>>;
@@ -242,10 +244,12 @@ export function createHouse(send: Send = here) {
       misses = 0;
       if (all.house === 'connected') report(all);
       else forget(all.since, all);
+    } else if (name === 'plans' && view.plans_owner) {
+      publish({ ...view, plansRevision: (view.plansRevision ?? 0) + 1 });
     } else if (name === 'house') {
       // Even 'connected' must wait for a fresh all. Never revive old readings.
       const status = JSON.parse(data) as Pick<Snapshot, 'since'>;
-      forget(status.since);
+      forget(status.since, view);
     } else if (view.house === 'connected') {
       if (name === 'device') {
         const device = JSON.parse(data) as Device;

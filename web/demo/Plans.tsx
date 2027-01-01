@@ -5,10 +5,11 @@ import type { Plans } from '../src/house/client';
 
 export type Example = 'usual' | 'many' | 'done' | 'over' | 'stale' | 'unknown';
 
-export function plans(example: Example): Plans {
-  const age = example === 'unknown' ? 3900 : example === 'stale' ? 840 : 0;
-  const last = { last_ok: new Date(Date.now() - age * 1000).toISOString(), age_seconds: age };
-  if (example === 'unknown') return { ...last, status: 'unknown' };
+export function plans(example: Example, chosenAt: number): Plans {
+  const now = Date.now();
+  const heard = example === 'unknown' ? chosenAt - 65 * 60_000 : example === 'stale' ? chosenAt - 14 * 60_000 : now;
+  const last = { last_ok: new Date(heard).toISOString(), age_seconds: Math.floor((now - heard) / 1000) };
+  if (last.age_seconds >= 3600) return { ...last, status: 'unknown' };
   const today = [
     { minute: 16 * 60 + 45, title: 'Send the garden plan' },
     { minute: 17 * 60 + 30, title: 'Pick up the library books' },

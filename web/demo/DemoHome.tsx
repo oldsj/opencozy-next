@@ -1,12 +1,11 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button, Checkbox, Sheet } from '@app/design';
 
 import { HomeSource } from '../src/local-home';
-import { houseMark, type Send } from '../src/house/stream';
 import { agent } from './cottage';
 import { useDemoPad } from './Pad';
 import { loadDrawing } from './Picture';
-import { plans, training, type Example } from './Plans';
+import { training } from './Plans';
 import { ownDisplay } from './family';
 
 let quiet = false;
@@ -17,15 +16,10 @@ export default function DemoHome({ children, more, close }: { children: ReactNod
   const { pad, padFor, view, cancel } = useDemoPad();
   const [browser, setBrowser] = useState(false);
   const [silent, setSilent] = useState(quiet);
-  const [example, choose] = useState<Example>('usual');
-  const send = useCallback<Send>((path, init) => {
-    if (path === '/house/plans') return Promise.resolve(Response.json(plans(example), { headers: { [houseMark]: '1' } }));
-    return agent.send(path, init);
-  }, [example]);
   const act = (run: () => void) => () => { run(); close(); };
   return (
     <HomeSource value={{
-      send, loadPicture: loadDrawing, training,
+      send: agent.send, loadPicture: loadDrawing, training,
       ...(!browser && { pad, padFor }),
     }}>
       {children}
@@ -38,7 +32,7 @@ export default function DemoHome({ children, more, close }: { children: ReactNod
             <div className="flex flex-wrap gap-2">
               {([['usual', 'Usual day'], ['many', 'Many tasks'], ['done', 'Nothing left'], ['over', 'Over the goal'],
                 ['stale', 'No answer'], ['unknown', 'No answer for an hour']] as const).map(([value, label]) => (
-                <Button key={value} aria-pressed={example === value} onClick={act(() => { choose(value); })}>{label}</Button>
+                <Button key={value} aria-pressed={agent.example === value} onClick={act(() => { agent.choose(value); })}>{label}</Button>
               ))}
             </div>
           </>}
