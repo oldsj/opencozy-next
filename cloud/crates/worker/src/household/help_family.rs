@@ -31,6 +31,9 @@ const MOST_WEEKS: usize = 4;
 /// How far from today it may look.
 const BACK: i64 = 31;
 const AHEAD: i64 = 92;
+/// The calendar has no events from before yesterday, and its last days may still be missing (`calendar.rs`).
+const CALENDAR_BACK: i64 = 1;
+const CALENDAR_AHEAD: i64 = 90;
 /// How far ahead it may suggest something, and how much of it.
 const SUGGEST_AHEAD: i64 = 60;
 const MOST_SUGGESTIONS: usize = 21;
@@ -68,8 +71,11 @@ impl Wants {
         ];
         let named = list(said, "parts");
         let wanted = |part: &HelpPart| named.contains(&json!(part));
-        let from = date("from").unwrap_or(today);
-        let to = date("to").unwrap_or_else(|| add_days(from, 6));
+        let last = add_days(today, CALENDAR_AHEAD);
+        let from = date("from")
+            .unwrap_or(today)
+            .clamp(add_days(today, -CALENDAR_BACK), last);
+        let to = date("to").unwrap_or_else(|| add_days(from, 6)).min(last);
         let mut weeks: Vec<Date> = Vec::new();
         for day in list(said, "weeks").iter().filter_map(self::date) {
             let monday = monday_of(near(day));

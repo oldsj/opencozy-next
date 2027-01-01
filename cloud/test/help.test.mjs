@@ -206,7 +206,8 @@ test("only the parts that it asked for are sent, and of those only what is on th
 
   const each = {
     day: ({ day: { list, ...rest } }) => (assert.equal(rest.date, day()), list),
-    calendar: ({ calendar }) => calendar.events,
+    // It keeps nothing from before yesterday, so nothing may look as if it hadn't been on.
+    calendar: ({ calendar }) => (assert.equal(calendar.from, day(-1)), calendar.events),
     meals: ({ meals }) => meals.filter(({ dinner }) => dinner),
     points: ({ points }) => [points.children, points.rewards],
   };
@@ -221,7 +222,7 @@ test("only the parts that it asked for are sent, and of those only what is on th
     points: [[{ child: "c1", points: 9 }, { child: "c2", points: 0 }], [{ title: "Choose a game", price: 5 }, { title: "TV time", price: 6 }]],
   };
   for (const [part, read] of Object.entries(each)) {
-    says({ ...wants(part), to: day(365) }, { answer: "Here you are.", suggestions: [] });
+    says({ ...wants(part), from: day(-9), to: day(365) }, { answer: "Here you are.", suggestions: [] });
     const { body } = await home.ask(adult, `About ${part}`);
     assert.deepEqual([body.state, body.lookedAt], ["answered", [part]]);
     const [first, second] = sent().slice(-2).map(message);
