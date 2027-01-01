@@ -203,6 +203,7 @@ Neither app stores surnames, birthdays or photos, and the apps picked on an iPad
 | Google accounts that calendars are read from | The address, and a sealed token that only reads calendars, until a parent disconnects the account |
 | Home tiles | The last value only. Never a camera, a lock or who is home |
 | What a parent asked the AI service | 24 hours, sealed, only for that parent, and in no backup. The key: sealed, until a parent removes it |
+| What a parent's own Claude proposed | Seven days, sealed, for the parents, and in no backup. When it was used last: 30 days. What it asked: never |
 | Adults' Google addresses | In Access's list and its sign-in log. Never a child's: children don't use Access |
 | Which networks a wall was on | As a keyed hash, the last eight, until the wall is removed |
 | Hardware addresses, internet addresses, names in logs | Never |
@@ -214,7 +215,8 @@ in one for that long after it is gone here.
 **Who can see it:** the family, through the app. Technically also Cloudflare, the operator, and anyone who may
 deploy, because that right includes opening the database. Another family has to know this and agree before it joins.
 If every parent has said yes to AI help, also the service they chose, for each question what it needs and no more:
-[what is sent](../cloud/README.md#ai-help).
+[what is sent](../cloud/README.md#ai-help). The same for [a parent's own Claude](../cloud/README.md#a-parents-own-claude), with a yes of
+its own.
 Encrypting names wouldn't change it, so only what opens other doors is encrypted (calendar sign-ins, push
 addresses, a key for AI help), what was asked there, and backups.
 
@@ -273,7 +275,7 @@ local Worker. Three things for whoever builds it:
 | | |
 |---|---|
 | **Needed to switch** | Children, adults, sign-in through Access. Chores, one-off chores, routines, approvals, undo. Points, rewards, points from learning apps. Banked iPad time, allowed hours, asking for more. TV time, game sites, blocked websites. Parents' notifications. The wall, with the calendar (Google, iCloud and calendar links), meals and recipes. Dashboard views. Home tiles. Pairing. Alerts when the house stops asking, or an iPad hasn't been heard from for three days. A way for a parent to correct points and time |
-| **Soon after** | Assistant access (MCP), "5 minutes left" for children, real text in notifications |
+| **Soon after** | "5 minutes left" for children, real text in notifications |
 | **Before a second family** | One-time code to join, deleting a family |
 | **Later** | E-ink displays, weather. Neither works in the earlier app |
 | **Goes** | Passwords, our own passkeys and single sign-on code, Postgres, the chart |
