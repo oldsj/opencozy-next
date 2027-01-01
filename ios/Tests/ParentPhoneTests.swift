@@ -104,8 +104,8 @@ struct ParentPhoneTests {
         await model.didReceivePushToken(Data([0xab]))
         await model.refresh()
         #expect(model.approvals.map(\.id) == [Self.item, "t1"] && model.pendingCount == 3 && model.household?.name == "The Example House")
-        #expect(try await model.handleAction(.approve, push: push(["type": "approval.pending", "approvalId": Self.item, "approvalVersion": 3])) == .done)
-        #expect(try await model.handleTimeAction(.oneHour, push: push(["type": "time.pending", "requestId": Self.item, "requestVersion": 2])) == .done)
+        #expect(try await model.handleAction(.approve, push: push(["type": "approval.pending", "approvalId": Self.item, "approvalVersion": 3]), shown: .now) == .done)
+        #expect(try await model.handleTimeAction(.oneHour, push: push(["type": "time.pending", "requestId": Self.item, "requestVersion": 2]), shown: .now) == .done)
 
         #expect(server.requests.allSatisfy { $0.headers["Authorization"] == "Bearer ocp_old" })
         #expect(server.requests.first?.line == "PUT /api/v1/parent/push-token")
@@ -228,8 +228,8 @@ struct ParentPhoneTests {
         #expect(await model.handleTVAction(.notNow, push: question, shown: shown) == .alreadyHandled)
         #expect(log.posted.last?.title == ParentModel.alreadyHandledTitle)
         // The buttons of something else say nothing about a TV.
-        #expect(await model.handleAction(.approve, push: question) == .failed)
-        #expect(await model.handleTimeAction(.no, push: question) == .failed)
+        #expect(await model.handleAction(.approve, push: question, shown: .now) == .failed)
+        #expect(await model.handleTimeAction(.no, push: question, shown: .now) == .failed)
     }
 
     @Test func theWebViewGetsItsOwnCookie() async throws {
@@ -282,7 +282,7 @@ struct ParentPhoneTests {
         #expect(model.webDataOwner == owner, "the old server's sign-in stays in the web view for a way back")
 
         // A notification from before the change isn't decided on the other server.
-        #expect(try await model.handleAction(.approve, push: push(["type": "approval.pending", "approvalId": Self.item, "approvalVersion": 3])) == .failed)
+        #expect(try await model.handleAction(.approve, push: push(["type": "approval.pending", "approvalId": Self.item, "approvalVersion": 3]), shown: .now) == .failed)
         #expect(log.removed == [Self.item] && log.posted.map(\.title) == [ParentModel.notSentTitle])
         #expect(!(old.requests + new.requests).contains { $0.path.hasSuffix("/approve") })
 

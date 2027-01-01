@@ -22,7 +22,8 @@ The OpenCozy server is the source of truth for the unlock window, the device's c
 > registers its APNs token (`PUT /api/phone/session/push`). The app's notification actions approve, reject
 > (`/api/inbox/{id}/approve|reject`), answer a request for more time
 > (`/api/inbox/{id}/answer`) and a TV that asks who is watching (`/api/tv-prompts/{id}/answer`), with
-> an `Idempotency-Key` of `<phone session id>:<item id>:approve|reject|answer:<choice>|watch:<hash>`.
+> an `Idempotency-Key` of `<phone session id>:<item id>:approve|reject|answer:<hash>`. The hash is of the answer and
+> of when the notification came, because a child can ask again about the same item.
 > What somebody else has settled is shown as Already handled.
 
 ## Layout
@@ -209,7 +210,7 @@ Parents get a notification a week before and on the last day, and see the date i
    On the **old server**, sign in on its web page. The app then gets this phone's session for notifications by itself (`POST /api/parent-sessions` with the web view's cookie, sent natively, so the token never enters the page). **Stop notifications** under the bell removes it, and so does an adult who revokes the phone. After that it stays off until **Turn on notifications** is tapped there.
 4. **Approve.**
    - In the app, the inbox is the web app's.
-   - The buttons of a notification run in the background without unlocking, including from an Apple Watch. If one doesn't go through, a follow-up notification says why.
+   - The buttons of a notification run in the background without unlocking, including from an Apple Watch. If one doesn't go through, or the server hasn't answered after 20 seconds, a follow-up notification says so.
    - Both parents share one inbox, and the first decision wins. A stale action is answered with an **Already handled** notification.
    - When an item is settled elsewhere, the server sends a background push. The app removes that item's notification from the lock screen and updates the badge, so a stale button can't be tapped later. Apple throttles background pushes, so this is best effort.
    - The old server is LAN-only. Away from home without the VPN, the app says **Can't reach OpenCozy. Are you home or on the VPN?** with **Try again**.
@@ -334,8 +335,8 @@ Beside that, the new server tells the child, in plain words without names:
 Apple can read a notification, so the server sends only plain words for its kind ("A chore waits for your OK") and the ID of what it is about. Before iOS shows it, `NotificationService/` asks the server what this one says (`GET /api/phone/notifications/{itemId}`), with this phone's own sign-in, and puts in the title, the text and the buttons. The server words all of it, as it is at that moment.
 
 - **The plain words stay, without buttons,** if the server hasn't answered within 10 seconds, if nobody is signed in, if it has been answered by now, and for the old server's. A tap opens the app.
-- **The sign-in.** App and extension read it from a keychain group that only they are signed for (`Phone/PhoneAccess.swift`), together with the server's address: the token never goes to an address from a notification. The extension never signs the phone out. Signing out in the app takes the sign-in away for both. An app from before the extension kept it in its own place: the new app moves it the first time it runs, so until then the plain words stay. If it can't be moved, it stays where it was, and the phone signed in.
-- **Buttons.** iOS shows only those of a category that it knows, so the extension registers one for each set of buttons (`NoticeCategory`), and the app removes those that no notification uses any more. A button that the app doesn't know is left out. The old server's notifications keep their own two categories.
+- **The sign-in.** App and extension read it from a keychain group that only they are signed for (`Phone/PhoneAccess.swift`), together with the server's address: the token never goes to an address from a notification. The extension never signs the phone out. Signing out in the app takes the sign-in away for both, and every notification that is still on the phone. An app from before the extension kept it in its own place: the new app moves it the first time it runs, so until then the plain words stay. If it can't be moved, it stays where it was, and the phone signed in.
+- **Buttons.** iOS shows only those of a category that it knows, so the extension registers one for each set of buttons (`NoticeCategory`). A button that the app doesn't know is left out. The old server's notifications keep their own two categories.
 - **Without a sound:** a TV's question that the child can answer on their own device.
 
 ### Communication apps are never locked

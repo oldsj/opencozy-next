@@ -88,10 +88,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUser
             return
         }
         guard roles.role == .parent, let push = ApprovalPush(userInfo: response.notification.request.content.userInfo) else { return }
+        let shown = response.notification.date
         switch NoticeAnswer(action: response.actionIdentifier) {
-        case .decide(let decision): await parent.handleAction(decision, push: push)
-        case .time(let choice): await parent.handleTimeAction(choice, push: push)
-        case .watch(let answer): await parent.handleTVAction(answer, push: push, shown: response.notification.date)
+        case .decide(let decision): await parent.handleAction(decision, push: push, shown: shown)
+        case .time(let choice): await parent.handleTimeAction(choice, push: push, shown: shown)
+        case .watch(let answer): await parent.handleTVAction(answer, push: push, shown: shown)
         case nil: await parent.refresh()
         }
     }
@@ -103,8 +104,11 @@ final class RoleStore {
     var role: DeviceRole? = DeviceRole.load() {
         didSet {
             DeviceRole.save(role)
-            // A signed-in web session must never carry over into another role.
-            if role != oldValue { WebDataGate.shared.reset() }
+            // A signed-in web session, or a parent's notifications, must never carry over into another role.
+            if role != oldValue {
+                WebDataGate.shared.reset()
+                ApprovalNotifications.clear()
+            }
         }
     }
 }

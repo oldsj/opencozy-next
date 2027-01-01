@@ -70,6 +70,7 @@ struct LegacyCredentialTests {
 final class NotificationLog {
     var removed: [String] = []
     var badges: [Int] = []
+    var cleared = 0
     var posted: [(title: String, body: String)] = []
     var synced: [(ids: Set<String>, count: Int)] = []
 
@@ -77,6 +78,7 @@ final class NotificationLog {
         ApprovalNotifier(sync: { [self] in synced.append(($0, $1)) },
                          remove: { [self] in removed.append($0) },
                          setBadge: { [self] in badges.append($0) },
+                         clear: { [self] in cleared += 1 },
                          post: { [self] in posted.append(($0, $1)) })
     }
 }
@@ -124,7 +126,7 @@ struct ResolvedPushTests {
         let log = NotificationLog()
         let (model, server) = await signedIn([ParentModelTests.approval("a", minutesAgo: 5)], log: log)
         await server.fail([.server(status: 409, message: "Someone already decided this one.", code: "already_decided")])
-        let outcome = await model.handleAction(.reject, push: ApprovalPush(approvalId: "a", event: .pending))
+        let outcome = await model.handleAction(.reject, push: ApprovalPush(approvalId: "a", event: .pending), shown: .now)
         #expect(outcome == .alreadyHandled)
         #expect(log.removed == ["a"])
         #expect(log.posted.map(\.title) == [ParentModel.alreadyHandledTitle])
@@ -134,7 +136,7 @@ struct ResolvedPushTests {
     @Test func successfulActionClearsTheNotificationQuietly() async {
         let log = NotificationLog()
         let (model, _) = await signedIn([ParentModelTests.approval("a", minutesAgo: 5)], log: log)
-        let outcome = await model.handleAction(.approve, push: ApprovalPush(approvalId: "a", event: .pending))
+        let outcome = await model.handleAction(.approve, push: ApprovalPush(approvalId: "a", event: .pending), shown: .now)
         #expect(outcome == .done)
         #expect(log.removed == ["a"])
         #expect(log.posted.isEmpty)
@@ -144,11 +146,10 @@ struct ResolvedPushTests {
         let log = NotificationLog()
         let (model, server) = await signedIn([ParentModelTests.approval("a", minutesAgo: 5)], log: log)
         await server.fail([.transport("offline"), .transport("offline"), .transport("offline")])
-        let outcome = await model.handleAction(.approve, push: ApprovalPush(approvalId: "a", event: .pending))
-        #expect(outcome == .failed)
+        let outcome = await model.handleAction(.approve, push: ApprovalPush(approvalId: "a", event: .pending), shown: .now)
+        #expect(outcome == .unsure)
         #expect(log.removed.isEmpty)
-        #expect(log.posted.map(\.title) == [ParentModel.notSentTitle])
-        #expect(log.posted.first?.body == ServerSide.new.unreachableMessage)
+        #expect(log.posted.map(\.title) == [ParentModel.unsureTitle], "the server may have it")
     }
 }
 

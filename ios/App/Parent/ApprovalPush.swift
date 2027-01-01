@@ -60,8 +60,8 @@ enum ApprovalNotifications {
     static let category = "APPROVAL"
     static let timeCategory = "TIME_REQUEST"
 
-    /// Called at each launch. The categories that the notification extension made stay as long as one of their
-    /// notifications is there.
+    /// Called at each launch. The categories that the notification extension made stay: one may belong to a
+    /// notification that is about to be shown, and there are only a few, one for each set of buttons.
     ///
     /// The actions run without unlocking the iPhone, so they work from an Apple Watch (which is
     /// itself unlocked on the parent's wrist). Parents hide them on a locked iPhone with
@@ -79,9 +79,10 @@ enum ApprovalNotifications {
             UNNotificationCategory(identifier: category, actions: [approve, reject], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: timeCategory, actions: time, intentIdentifiers: [], options: []),
         ]
-        let shown = Set(await center.deliveredNotifications().map(\.request.content.categoryIdentifier))
-        let made = await center.notificationCategories().filter { $0.identifier.hasPrefix(NoticeCategory.prefix) && shown.contains($0.identifier) }
-        center.setNotificationCategories(own.union(made))
+        let known = await center.notificationCategories()
+        // This replaces the whole list, and the extension may be adding to it right now.
+        guard !own.isSubset(of: known) else { return }
+        center.setNotificationCategories(own.union(known.filter { $0.identifier.hasPrefix(NoticeCategory.prefix) }))
     }
 
     /// Removes delivered notifications for items no longer pending, and sets the badge.
@@ -101,6 +102,12 @@ enum ApprovalNotifications {
             .filter { ApprovalPush(userInfo: $0.request.content.userInfo)?.approvalId == approvalId }
             .map(\.request.identifier)
         if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+    }
+
+    /// Nothing of what came stays: whoever signs out, or gives the phone to a child, takes the names along.
+    static func clear(center: UNUserNotificationCenter = .current()) {
+        center.removeAllDeliveredNotifications()
+        center.setBadgeCount(0, withCompletionHandler: nil)
     }
 
     static func setBadge(_ count: Int, center: UNUserNotificationCenter = .current()) async {
@@ -124,6 +131,8 @@ struct ApprovalNotifier: Sendable {
     /// Remove delivered notifications for one approval.
     var remove: @MainActor @Sendable (String) async -> Void
     var setBadge: @MainActor @Sendable (Int) async -> Void
+    /// Remove all delivered notifications. Done before it returns, so one that is posted next stays.
+    var clear: @MainActor @Sendable () -> Void
     /// Post a local notification: title, body.
     var post: @MainActor @Sendable (String, String) async -> Void
 
@@ -131,9 +140,10 @@ struct ApprovalNotifier: Sendable {
         sync: { await ApprovalNotifications.sync(pendingIds: $0, pendingCount: $1) },
         remove: { await ApprovalNotifications.remove(approvalId: $0) },
         setBadge: { await ApprovalNotifications.setBadge($0) },
+        clear: { ApprovalNotifications.clear() },
         post: { await ApprovalNotifications.post(title: $0, body: $1) })
 
-    static let none = ApprovalNotifier(sync: { _, _ in }, remove: { _ in }, setBadge: { _ in }, post: { _, _ in })
+    static let none = ApprovalNotifier(sync: { _, _ in }, remove: { _ in }, setBadge: { _ in }, clear: {}, post: { _, _ in })
 }
 
 extension Data {

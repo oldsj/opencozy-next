@@ -373,24 +373,30 @@ struct ParentModelTests {
         #expect(model.household?.name == "The Example House")
     }
 
-    @Test func timeActionAnswersWithAStableKey() async throws {
+    /// A retry of one tap has the same key. A reminder has keys of its own, because the server keeps a no.
+    @Test func timeActionHasAKeyForEachNotification() async throws {
         let item = InboxItem(id: "t", kind: .timeRequest, child: .init(id: "k", name: "Robin"), title: "More iPad time", points: nil,
                              submittedAt: Date(), minutesRequested: nil)
         let (model, server) = await signedIn([item])
         let push = ApprovalPush(approvalId: "t", event: .pending, kind: "time_request")
         // Approve/Reject don't apply to a time request.
-        #expect(await model.handleAction(.approve, push: push) == .failed)
-        #expect(await model.handleTimeAction(.oneHour, push: push) == .done)
-        let answer = try #require(await server.answers.first)
-        #expect(answer.id == "t" && answer.choice == "1h" && answer.key == "s:t:answer:1h")
+        let shown = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(await model.handleAction(.approve, push: push, shown: shown) == .failed)
+        await server.fail([.transport("lost"), .server(status: 409, message: "Try again once it has.", code: "waiting_for_ipad")])
+        #expect(await model.handleTimeAction(.oneHour, push: push, shown: shown) == .failed)
+        #expect(await model.handleTimeAction(.oneHour, push: push, shown: shown + 600) == .done)
+        let answers = await server.answers
+        #expect(answers.map(\.id) == ["t", "t", "t"] && answers.map(\.choice) == ["1h", "1h", "1h"])
+        #expect(answers[0].key == answers[1].key && answers[1].key != answers[2].key)
+        #expect(answers.allSatisfy { $0.key.hasPrefix("s:t:answer:") })
         #expect(model.approvals.isEmpty)
         // Answered elsewhere: Already handled.
-        #expect(await model.handleTimeAction(.no, push: push) == .alreadyHandled)
+        #expect(await model.handleTimeAction(.no, push: push, shown: .now) == .alreadyHandled)
     }
 
     @Test func approveSendsAStableKeyAndRemovesItem() async throws {
         let (model, server) = await signedIn([Self.approval("a", minutesAgo: 5)])
-        #expect(await model.handleAction(.approve, push: ApprovalPush(approvalId: "a", event: .pending)) == .done)
+        #expect(await model.handleAction(.approve, push: ApprovalPush(approvalId: "a", event: .pending), shown: .now) == .done)
         let (id, key) = try #require(await server.approves.first)
         #expect(id == "a")
         #expect(key == "s:a:approve")
@@ -405,17 +411,17 @@ struct ParentModelTests {
         #expect(model.store.sessionId == "s")
         let relaunched = ParentModel(store: model.store, makeAPI: { _, t in FakeParentAPI(server: server, token: t) }, notifier: .none)
         #expect(relaunched.session == nil)
-        #expect(await relaunched.handleAction(.approve, push: ApprovalPush(approvalId: "a", event: .pending)) == .done)
+        #expect(await relaunched.handleAction(.approve, push: ApprovalPush(approvalId: "a", event: .pending), shown: .now) == .done)
         model.store.sessionId = nil
         let forgetful = ParentModel(store: model.store, makeAPI: { _, t in FakeParentAPI(server: server, token: t) }, notifier: .none)
-        #expect(await forgetful.handleAction(.approve, push: ApprovalPush(approvalId: "b", event: .pending)) == .done)
+        #expect(await forgetful.handleAction(.approve, push: ApprovalPush(approvalId: "b", event: .pending), shown: .now) == .done)
         #expect(await server.approves.map(\.key) == ["s:a:approve", "s:b:approve"])
         #expect(model.store.sessionId == "s")
     }
 
     @Test func rejectFromANotificationHasNoReason() async throws {
         let (model, server) = await signedIn([Self.approval("a", minutesAgo: 5)])
-        #expect(await model.handleAction(.reject, push: ApprovalPush(approvalId: "a", event: .pending)) == .done)
+        #expect(await model.handleAction(.reject, push: ApprovalPush(approvalId: "a", event: .pending), shown: .now) == .done)
         #expect(await server.rejects.map(\.request.reason) == [nil])
         #expect(await server.rejects.map(\.key) == ["s:a:reject"])
     }
@@ -424,7 +430,7 @@ struct ParentModelTests {
         let (model, server) = await signedIn([Self.approval("a", minutesAgo: 5)])
         // Meanwhile the other parent approved it, so the next list is empty.
         _ = try await server.approve("a", key: "other-session:a:approve")
-        #expect(await model.handleAction(.reject, push: ApprovalPush(approvalId: "a", event: .pending)) == .alreadyHandled)
+        #expect(await model.handleAction(.reject, push: ApprovalPush(approvalId: "a", event: .pending), shown: .now) == .alreadyHandled)
         #expect(model.approvals.isEmpty)
         #expect(model.errorMessage == "Someone already decided this one.")
     }
@@ -455,7 +461,7 @@ struct ParentModelTests {
     @Test func notificationActionRetriesWithTheSameKey() async throws {
         let (model, server) = await signedIn([Self.approval("a", minutesAgo: 5)])
         await server.fail([.transport("offline")])
-        let ok = await model.handleAction(.approve, push: ApprovalPush(approvalId: "a", event: .pending))
+        let ok = await model.handleAction(.approve, push: ApprovalPush(approvalId: "a", event: .pending), shown: .now)
         #expect(ok == .done)
         let approves = await server.approves
         #expect(approves.count == 2)
@@ -464,7 +470,7 @@ struct ParentModelTests {
 
     @Test func resolvedPushIsNotAnAction() async {
         let (model, server) = await signedIn([Self.approval("a", minutesAgo: 5)])
-        let ok = await model.handleAction(.approve, push: ApprovalPush(approvalId: "a", event: .resolved))
+        let ok = await model.handleAction(.approve, push: ApprovalPush(approvalId: "a", event: .resolved), shown: .now)
         #expect(ok == .failed)
         #expect(await server.approves.isEmpty)
     }
