@@ -1,0 +1,14 @@
+{
+  "listen": "127.0.0.1:7220",
+  "house": "127.0.0.1:7210",
+  "go2rtc": "127.0.0.1:7240",
+  "key_file": "local/house.key",
+  "pages": "../web/dist",
+  "cameras": [
+    {"name":"den", "label":"Den", "room":"Den", "needs_pin":true},
+    {"name":"front-step", "label":"Front step", "room":"Hall", "needs_pin":false},
+    {"name":"garden-gate", "label":"Garden gate", "room":"Outside", "needs_pin":false},
+    {"name":"pond", "label":"Pond", "room":"Outside", "needs_pin":false},
+    {"name":"shed", "label":"Shed", "room":"Outside", "needs_pin":false}
+  ]
+}

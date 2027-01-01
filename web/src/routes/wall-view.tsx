@@ -1,56 +1,73 @@
 import type { ReactNode } from 'react';
 
-import { DashboardGrid, DashboardItem, EmptyState } from '@app/design';
+import { EmptyState, Notice } from '@app/design';
 
-import type { Child, DisplayScope } from '../api/client';
+import type { Child } from '../api/client';
 import type { components } from '../api/schema.gen';
+import { useCheckingHome, useLocalHome } from '../local-home';
+import type { DisplaySession } from '../offline/saved';
 import { DisplayCalendar } from './display-calendar';
 import { DisplayHome } from './display-home';
 import { DisplayMeals } from './display-meals';
 import { DisplayTvs } from './display-tv';
+import { Layout, type Slot } from './Layout';
+import { cardKey, cardLabels, isKnown, knownKinds, localCard, type KnownKind, type ViewCard } from './view-cards';
 
-export type ViewCard = components['schemas']['ViewCard'];
-export type CardKind = ViewCard['kind'];
+export type WallPage = components['schemas']['WallPage'];
 
-/** Every kind of card, in the standard wall's order, with the scope a display needs for it. */
-export const cardLabels: Record<CardKind, { title: string; detail: string; scope: DisplayScope }> = {
-  today: { title: 'Today', detail: 'Each child’s chores and routines.', scope: 'today' },
-  tvs: { title: 'TVs', detail: 'Who’s watching, and asking for a TV.', scope: 'tv' },
-  calendar: { title: 'Calendar', detail: 'What’s coming up.', scope: 'calendar' },
-  meals: { title: 'Meals', detail: 'What’s to eat.', scope: 'meals' },
-  home: { title: 'Home', detail: 'The home tiles you allowed, such as a temperature.', scope: 'home' },
-};
-export const cardKinds = Object.keys(cardLabels) as CardKind[];
-
-// The wall display's Today tab: the view a parent chose for it, or the standard wall, which is the
-// people board (`children`) and then every card this display may show, two to a row. `session` is
-// undefined until the first answer, so that no other card shows first, and null when there was none.
-// `at`: the household's time, by the server's clock.
-export function WallView({
-  session,
-  at,
-  kids = [],
-  children,
-}: {
-  session: components['schemas']['DisplaySession'] | null | undefined;
+export function WallView({ session, page, atHome, at, kids = [], day }: {
+  session: DisplaySession | null | undefined;
+  page: WallPage | undefined;
+  atHome: boolean;
   at: number;
   kids?: readonly Pick<Child, 'id' | 'name' | 'color'>[] | undefined;
-  children: ReactNode;
+  day: (childId: string | undefined) => ReactNode;
 }) {
-  const show: Record<CardKind, ReactNode> = { today: children, tvs: <DisplayTvs />, calendar: <DisplayCalendar at={at} kids={kids} />, meals: <DisplayMeals at={at} />, home: <DisplayHome /> };
+  const local = useLocalHome();
+  const checking = useCheckingHome();
   if (session === undefined) return null;
-  const cards: readonly ViewCard[] =
-    session?.cards ?? cardKinds.filter((kind) => kind === 'today' || session?.scopes.includes(cardLabels[kind].scope)).map((kind) => ({ kind, size: 'half' }));
-  if (cards.length === 0) {
-    return <EmptyState variant="surface" title="Nothing to show here" description="This display isn’t allowed to show the cards of its view. A parent can choose another under Displays." />;
+  const show: Record<Exclude<KnownKind, 'today'>, ReactNode> = {
+    tvs: <DisplayTvs />, calendar: <DisplayCalendar at={at} kids={kids} />, meals: <DisplayMeals at={at} />, home: <DisplayHome />,
+  };
+  const allowed = (kind: KnownKind) => kind === 'today' || session?.scopes.some(s => s === cardLabels[kind].scope);
+  // With a house, Home shows more than the tiles, so the standard wall leaves
+  // them out. It has no placeholder while checking. A chosen card stays.
+  const standard = () => knownKinds.filter(kind => (kind !== 'home' || (!local && !checking)) && allowed(kind)).map((kind): ViewCard => ({ kind, size: 'half' }));
+  const cards = atHome ? [] : page?.cards ?? standard();
+  const slots: Slot[] = [];
+  const here = new Set<KnownKind>();
+  let hasLocal = false;
+  for (const card of cards) {
+    const { kind, size, childId } = card;
+    const id = cardKey(card);
+    if (kind === 'house') {
+      const item = localCard(card, session?.scopes ?? [], local?.catalog);
+      if (!local || !item) continue;
+      hasLocal = true;
+      slots.push({ id, size, content: <local.HouseCard item={item} wall /> });
+    } else if (isKnown(kind) && allowed(kind)) {
+      here.add(kind);
+      slots.push({
+        id, size: kind === 'today' && !childId ? 'full' : size,
+        content: kind === 'today' ? day(childId) : show[kind],
+      });
+    }
   }
+
+  // Keep other pages' family answers warm for the saved day. Never
+  // mount another page's local controls, cameras or private cards.
+  const others = session?.pages?.length ? session.pages.flatMap(p => p.cards) : standard();
+  const elsewhere = new Set(others.map(c => c.kind)
+    .filter(isKnown).filter(kind => kind !== 'home' && allowed(kind) && !here.has(kind)));
+  const family = <Layout cards={slots} fill={!page || slots.length < cards.length} />;
   return (
-    <DashboardGrid fill={!session?.cards}>
-      {cards.map(({ kind, size }) => (
-        <DashboardItem key={kind} size={kind === 'today' ? 'full' : size}>
-          {show[kind]}
-        </DashboardItem>
-      ))}
-    </DashboardGrid>
+    <>
+      {hasLocal && local?.warning && <Notice tone="attention">{local.warning}</Notice>}
+      {atHome && local ? <local.Home wall />
+        : local?.office && page ? <local.Office cards={cards} slots={slots} />
+        : slots.length ? family
+        : <EmptyState variant="surface" title="Nothing to show here" description="This display can’t show the cards of this page. A parent can choose another under Displays." />}
+      <div hidden>{[...elsewhere].map(kind => kind !== 'today' && <div key={kind}>{show[kind]}</div>)}</div>
+    </>
   );
 }

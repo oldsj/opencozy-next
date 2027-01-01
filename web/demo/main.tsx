@@ -2,7 +2,7 @@
 // Its own page and build, so nothing here can reach the app's (`make demo` checks that).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createBrowserHistory, RouterProvider } from '@tanstack/react-router';
-import { StrictMode, useState, useSyncExternalStore } from 'react';
+import { lazy, StrictMode, Suspense, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { List, ListRow, PageHeader, ProfileAvatar, Button } from '@app/design';
@@ -13,7 +13,9 @@ import { createAppRouter } from '../src/router';
 import { browser } from '../src/signin';
 import { demoFetch, DemoSocket, setOffline } from './api';
 import './demo.css';
-import { household, kids, setDeviceChild } from './family';
+import { household, kids, selectDisplay, setDeviceChild } from './family';
+
+const DemoHome = lazy(() => import('./DemoHome'));
 
 globalThis.fetch = demoFetch;
 globalThis.WebSocket = DemoSocket as unknown as typeof WebSocket;
@@ -35,7 +37,7 @@ const history = createBrowserHistory({
 function where(href: string) {
   const url = new URL(href, window.location.origin);
   const child = url.pathname === '/kid' ? url.searchParams.get('child') : null;
-  const screen = url.pathname === START ? 'start' : url.pathname === '/display' ? 'wall' : (child ?? 'parent');
+  const screen = url.pathname === START ? 'start' : url.pathname === '/display' ? url.searchParams.has('office') ? 'office' : 'wall' : (child ?? 'parent');
   return { child, screen };
 }
 const useWhere = () => where(useSyncExternalStore((changed) => history.subscribe(changed), () => history.location.href));
@@ -45,27 +47,35 @@ storage.name = () => `demo:${where(history.location.href).screen}`;
 function Demo() {
   const { child, screen } = useWhere();
   const [offline, setOfflineScreens] = useState<ReadonlySet<string>>(new Set());
+  const [more, open] = useState(false);
   const [restarts, setRestarts] = useState(0);
   if (screen === 'start') return <Start />;
   setDeviceChild(child);
+  selectDisplay(screen === 'office');
   setOffline(offline.has(screen));
   const turn = () => {
     setOfflineScreens(new Set(offline.has(screen) ? [...offline].filter((s) => s !== screen) : [...offline, screen]));
     // What a browser says when its network goes or comes back.
     setTimeout(() => window.dispatchEvent(new Event(offline.has(screen) ? 'online' : 'offline')));
   };
-  const name = screen === 'wall' ? 'The wall' : screen === 'parent' ? 'Parent’s app' : `${kids.find((k) => k.id === child)?.name ?? ''}’s iPad`;
+  const name = screen === 'wall' ? 'The wall' : screen === 'office' ? 'Office' : screen === 'parent' ? 'Parent’s app' : `${kids.find((k) => k.id === child)?.name ?? ''}’s iPad`;
+  const app = <Screen key={screen + String(restarts)} />;
   return (
     <>
       <div className="demo-strip">
-        <span>Made-up family · {name}</span>
+        <span>Made-up family<span className="hidden sm:inline"> · {name}</span></span>
         <span className="demo-strip__actions">
+          {!child && <button type="button" onClick={() => { open(true); }}>Try more</button>}
           <button type="button" onClick={turn}>{offline.has(screen) ? 'Go online' : 'Go offline'}</button>
           <button type="button" onClick={() => { setRestarts(restarts + 1); }}>Restart</button>
           <button type="button" onClick={() => { history.push(START); }}>All screens</button>
         </span>
       </div>
-      <Screen key={`${screen}:${String(restarts)}`} />
+      {child ? app : (
+        <Suspense fallback={null}>
+          <DemoHome key={screen + String(restarts)} more={more} close={() => { open(false); }}>{app}</DemoHome>
+        </Suspense>
+      )}
     </>
   );
 }
@@ -90,7 +100,13 @@ function Start() {
   return (
     <main className="mx-auto max-w-2xl px-4 py-10">
       <PageHeader title={`${APP_NAME} click-through`} description="Every screen, with a made-up family. What you do on one screen shows on the others, here in this window. Each can go offline and restart on its own. Reload to start over." />
+      <p className="mb-5 text-muted-foreground">
+        New in Home · Try the garage door and alarm on the wall or phone. Choose Try more to make the alarm ring.
+        Use 271828 on the practice pad. In the parent’s app, add a house card under Views and choose its screen under Displays.
+      </p>
       <List aria-label="Screens">
+        <ListRow title="Parent’s phone" meta="Home · Doors, rooms and cameras" trailing={go('/home', 'Home on the phone')} />
+        <ListRow title="Office" meta="Sam’s cameras, doors, tasks, hours and training" trailing={go('/display?office', 'the office')} />
         <ListRow title="Parent’s app" meta={`Signed in to ${household.name}`} trailing={go('/', 'the parent’s app')} />
         <ListRow title="The wall" meta="The family’s shared screen" trailing={go('/display', 'the wall')} />
         {kids.filter((k) => !k.archived).map((k) => (

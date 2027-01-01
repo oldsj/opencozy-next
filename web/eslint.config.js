@@ -24,4 +24,11 @@ export default tseslint.config(
       'no-restricted-globals': ['error', { name: 'fetch', message: 'Use the client in src/api.' }],
     },
   },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/api/client.ts', 'src/house/stream.ts'],
+    rules: {
+      'no-restricted-properties': ['error', { object: 'globalThis', property: 'fetch', message: 'Use the API client or the local house connection.' }],
+    },
+  },
 );

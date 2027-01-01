@@ -20,12 +20,16 @@ api/src/*.yaml          The wire contract, one file per domain; bundled into api
 web/                    React + Vite app; web/src/api/schema.gen.ts is generated
 web/src/offline/        The wall and a child's page without internet: the saved day, held ticks, /sw.js;
                         and the wall's live updates (/api/live)
+web/src/house/          Local Home cards, loaded only after the house answers. The made-up house lives in web/demo.
 web/design/             OpenCozy's design system (@app/design): tokens, components, previews (its README; why: DESIGN.md)
 ios/                    iOS app (XcodeGen, Swift): its own README; CI in .github/workflows/ios.yml
 .template/              Shared by every app made from the template. Never edit it here: its README
 android/                The wall display's WebView shell (Gradle, Java): its own README; CI in .github/workflows/android.yml
 cloud/                  The server, in Rust for Cloudflare: its own README, which says how to add an area.
                         `make cloud`; CI in .github/workflows/cloud.yml
+house-agent/            A small program for the house, a Rust workspace of its own: it serves the pages to the screens there
+                        and stands between them and the lights, locks and cameras. Made-up data only so far. Its README;
+                        `make house-agent`; CI in .github/workflows/house-agent.yml
 
 The Go server, frozen:
 cmd/app/                main: `app serve` (default), `migrate`, `bootstrap-owner`, `add-adult`, `rekey`, `import`
@@ -61,6 +65,9 @@ tools/go.mod            Pinned Go tools (oapi-codegen, sqlc, golangci-lint, govu
   print or commit the list.
 
 - **The server's own rules** are in `cloud/README.md`. Read it before you change anything in `cloud/`.
+- **The house agent** (`house-agent/README.md`) listens on 127.0.0.1 only, because screens can't sign in to it yet. The only
+  word that it passes on to a device is `locked`: never one that unlocks a door, opens a garage door or sets an alarm. Don't
+  weaken that, and never put a real key, camera, device or room into the repository.
 - **Contract first.** Change `api/src/*.yaml`, then `make gen`. Never edit `api/openapi.yaml`,
   `web/src/api/schema.gen.ts` or `cloud/crates/api/src/generated/`.
 - **Go only** (frozen; for a fix that can't wait): never edit `*.gen.go` or `internal/db/dbq/`, and the
@@ -73,7 +80,8 @@ tools/go.mod            Pinned Go tools (oapi-codegen, sqlc, golangci-lint, govu
 - **Schema changes are new goose migrations** (`internal/db/migrations/NNNNN_name.sql`); never edit
   one that has been merged.
 - **The web app calls the API only through `web/src/api/client.ts`** (`$api` hooks, or `client`).
-  ESLint forbids `fetch` and `dangerouslySetInnerHTML`.
+  ESLint forbids `fetch` and `dangerouslySetInnerHTML`. The house agent isn't that API: only
+  `web/src/house/stream.ts` and its client talk to it.
 - **Errors** are `{"error": {"code", "message"}}`: `code` is stable snake_case, `message` is safe
   to show.
 - **Sign-in** is `/signin`, outside the app and `/api` ("Signing in" in `api/src/openapi.yaml`). The web
@@ -136,9 +144,10 @@ make lint      # tsc, eslint, redocly
 make design    # design system: build previews, check tokens, @dsCard markers, axe
 make test      # vitest
 make dev       # the app and the server with two made-up families, on http://localhost:5173/signin (cloud/README.md)
-make demo      # the click-through (web/demo): a made-up family, no server
-make security  # pnpm audit, osv-scanner on the web and Rust lockfiles
+make demo      # the click-through (web/demo): a made-up family and house, no server
+make security  # pnpm audit, osv-scanner on the web, Rust and camera lockfiles
 make cloud     # the server: generated code, format, clippy, tests, the Worker built and asked (needs worker-build)
+make house-agent # the program for the house: format, clippy, tests on 127.0.0.1:7221-7224
 make ci        # what CI runs for the web app, design system and contract
 
 make dev-go    # the frozen Go server: Postgres + API with hot reload (:8080) + Vite; the web app can't sign in to it

@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     answer::{Answer, created, nothing, ok},
-    fault::{Fault, not_found, refused},
+    fault::{Fault, must, not_found, refused},
 };
 use api::{
     access::Kind,
@@ -94,10 +94,10 @@ pub fn notice_network(
 
 pub fn read(look: &Look, caller: &Caller, wanted: DisplaysRead) -> Result<Answer, Fault> {
     match wanted {
-        DisplaysRead::ListDisplays => ok(&displays(look, None)?),
+        DisplaysRead::ListDisplays => ok(&displays(look, caller.adult, None)?),
         DisplaysRead::GetDisplaySession => ok(&DisplaySession {
-            cards: views::cards(look, caller)?,
             household: people::household(look)?,
+            pages: views::pages(look, caller)?,
             scopes: serde_json::from_value(json!(caller.scopes))?,
         }),
     }
@@ -120,7 +120,7 @@ pub fn change(change: &Change, caller: &Caller, wanted: DisplaysChange) -> Resul
 }
 
 /// The wall that shows this code is this family's from now on.
-fn pair(change: &Change, caller: &Caller, new: &NewDisplay) -> Result<Answer, Fault> {
+fn pair(change: &Change, caller: &Caller, body: &NewDisplay) -> Result<Answer, Fault> {
     let no_such_code = || {
         let words =
             "No display is showing that code. Check it, or start pairing again on the display.";
@@ -132,7 +132,7 @@ fn pair(change: &Change, caller: &Caller, new: &NewDisplay) -> Result<Answer, Fa
         return Err(no_such_code());
     }
     let mut scopes = vec![TODAY.to_owned()];
-    for scope in &new.scopes {
+    for scope in &body.scopes {
         if let Value::String(scope) = json!(scope)
             && scope != TODAY
         {
@@ -147,18 +147,21 @@ fn pair(change: &Change, caller: &Caller, new: &NewDisplay) -> Result<Answer, Fa
         device: None,
         scopes: &scopes,
         children: None,
-        name: new.name.trim(),
+        name: body.name.trim(),
         lasts: Some(LASTS_S),
         public_key: None,
     };
     credentials::add(change, id, &new, door)?;
-    created(&display(change, id)?)
+    if body.mine == Some(true) {
+        credentials::give(change, id, must(caller.adult)?)?;
+    }
+    created(&display(change, caller.adult, id)?)
 }
 
 /// What a wall hears when its code has been entered, or nothing if this isn't one of ours any more.
 pub fn claim(look: &Look, door: &str) -> Result<Option<Answer>, Fault> {
     let display = match of_door(look, door)? {
-        Some(id) => displays(look, Some(id))?.pop(),
+        Some(id) => displays(look, None, Some(id))?.pop(),
         None => None,
     };
     display.map(|display| ok(&display)).transpose()
@@ -171,21 +174,25 @@ fn of_door(look: &Look, door: &str) -> Result<Option<Uuid>, Fault> {
     )
 }
 
-pub fn display(look: &Look, id: Uuid) -> Result<Display, Fault> {
-    displays(look, Some(id))?.pop().ok_or_else(not_found)
+pub fn display(look: &Look, viewer: Option<Uuid>, id: Uuid) -> Result<Display, Fault> {
+    let display = displays(look, viewer, Some(id))?.pop();
+    display.ok_or_else(not_found)
 }
 
-/// One of them or all, oldest first.
-fn displays(look: &Look, only: Option<Uuid>) -> Result<Vec<Display>, Fault> {
+/// One of them or all, oldest first, as this parent sees them: without the views that are another's own.
+fn displays(look: &Look, viewer: Option<Uuid>, only: Option<Uuid>) -> Result<Vec<Display>, Fault> {
     look.rows(
         // `json_patch` leaves out what is null.
-        "SELECT json_patch('{}', json_object('id', id, 'name', name, 'scopes', json(scopes), 'viewId', view,
+        "SELECT json_patch('{}', json_object('id', id, 'name', name, 'scopes', json(scopes),
+            'viewIds', json((SELECT json_group_array(id) FROM (SELECT view.id FROM wall_page JOIN view ON view.id = wall_page.view
+                WHERE wall_page.wall = credential.id AND (view.owner IS NULL OR view.owner = ?1->>'viewer')
+                ORDER BY wall_page.place))),
+            'owner', json((SELECT json_object('id', adult.id, 'name', adult.name) FROM adult WHERE adult.id = credential.owner)),
             'madeBy', json((SELECT json_object('id', adult.id, 'name', adult.name) FROM adult WHERE adult.id = maker)),
             'createdAt', strftime('%FT%TZ', created, 'unixepoch'),
             'expiresAt', strftime('%FT%TZ', until, 'unixepoch'))) AS json
-         FROM credential LEFT JOIN wall_view ON wall_view.wall = credential.id
-         WHERE kind = 'display' AND until > ?1->>'now' AND id = coalesce(?1->>'only', id)
-         ORDER BY created, credential.rowid",
-        json!({"only": only, "now": look.now.at.0}),
+         FROM credential WHERE kind = 'display' AND until > ?1->>'now' AND id = coalesce(?1->>'only', id)
+         ORDER BY created, rowid",
+        json!({"only": only, "viewer": viewer, "now": look.now.at.0}),
     )
 }

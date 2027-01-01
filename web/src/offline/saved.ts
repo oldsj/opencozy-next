@@ -3,7 +3,9 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 
 import type { Child, Household } from '../api/client';
+import type { components } from '../api/schema.gen';
 
+export type DisplaySession = components['schemas']['DisplaySession'];
 export type Place = 'display' | 'kid';
 
 /** Who this browser belongs to: a household, and on a child's device that child. */
@@ -44,22 +46,45 @@ export const pairingOf = (who: Who) => [who.household.id, who.child?.id].filter(
 // The click-through gives each of its screens a record of its own.
 export const storage = { name: (place: Place) => `opencozy:saved:1:${place}` };
 
-// Storage can be missing or throw (blocked, full); then what is saved lasts as long as the page.
+// Keep the family's pages, never a reference to a local card, personal
+// content, tiles or permission to contact a house. Also scrub older saves.
+function familyOnly(saved: Saved | undefined) {
+  if (!saved?.day) return saved;
+  const answers = saved.day.answers.filter(({ key }) => key[0] === 'display' && ['today', 'session', 'tvs', 'calendar', 'meals', 'rewards'].includes(String(key[1])))
+    .map(answer => {
+      if (answer.key[1] !== 'session') return answer;
+      const { household, scopes, pages } = answer.data as DisplaySession;
+      const session: DisplaySession = {
+        household, scopes: scopes.filter(scope => scope !== 'home'),
+        ...(pages && { pages: pages.map(({ id, name, cards }) => ({
+          id, name, cards: cards.flatMap(({ kind, size, childId }) =>
+            kind === 'today' || kind === 'tvs' || kind === 'calendar' || kind === 'meals'
+              ? [{ kind, size, ...(childId && { childId }) }] : []),
+        })).filter(page => page.cards.length) }),
+      };
+      return { ...answer, data: session };
+    });
+  return { ...saved, day: { ...saved.day, answers } };
+}
+
 export function read(name: string): Saved | undefined {
   try {
-    return (JSON.parse(localStorage.getItem(name) ?? 'null') as Saved | null) ?? undefined;
+    return familyOnly((JSON.parse(localStorage.getItem(name) ?? 'null') as Saved | null) ?? undefined);
   } catch {
     return undefined;
   }
 }
 
-export function write(name: string, saved: Saved | undefined) {
+// Storage can be missing or throw (blocked, full); then what is saved lasts as long as the page.
+export function write(name: string, next: Saved | undefined) {
+  const saved = familyOnly(next);
   try {
     if (saved) localStorage.setItem(name, JSON.stringify(saved));
     else localStorage.removeItem(name);
   } catch {
     // memory only
   }
+  return saved;
 }
 
 declare module '@tanstack/react-query' {

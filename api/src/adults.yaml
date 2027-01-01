@@ -75,8 +75,8 @@ adult:
     operationId: updateAdult
     summary: Change a parent's name or address
     description: |
-      A new address ends all their sessions, phones and assistants at once. From then on only the new
-      address gets in. 409 `address_unavailable` as for addAdult. Nobody changes their own address, so one
+      A new address ends all their sessions, phones, assistants and own displays at once, and deletes the views
+      that are only theirs. From then on only the new address gets in. 409 `address_unavailable` as for addAdult. Nobody changes their own address, so one
       parent who can sign in always stays: 409 `own_account`.
     tags: [adults]
     x-actors: [adult]
@@ -115,8 +115,8 @@ adult:
     operationId: removeAdult
     summary: Remove a parent
     description: |
-      Ends all their sessions, phones and assistants at once, and what they have offered to a new device.
-      What they did stays in the history. Nobody removes themselves, so the last one always stays: 409
+      Ends all their sessions, phones, assistants and own displays at once, and what they have offered to a new
+      device. The views that are only theirs are deleted. What they did stays in the history. Nobody removes themselves, so the last one always stays: 409
       `own_account`.
     tags: [adults]
     x-actors: [adult]

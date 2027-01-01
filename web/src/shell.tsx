@@ -17,6 +17,7 @@ import {
   Settings,
   Smartphone,
   Sparkles,
+  Sun,
   Thermometer,
   Tv,
   UserRound,
@@ -30,6 +31,7 @@ import { Button, ManageNav, ManageShell, Notice, type ManageNavGroup, type Manag
 import { $api, errorMessage, meQuery, useAttempts, type Me } from './api/client';
 import { listenForNavigation, reportNavigation, showNativeControl, type NavigationOwner } from './api/native';
 import { EditProvider, useDiscard } from './edits';
+import { LocalHome, useLocalHome } from './local-home';
 import { FamilyZone } from './offline/clock';
 import { TV_REFRESH_MS } from './routes/tv';
 
@@ -44,7 +46,7 @@ const groups: readonly { label: string; items: readonly Item[] }[] = [
   {
     label: 'Family',
     items: [
-      { href: '/', label: 'Overview', icon: House },
+      { href: '/', label: 'Overview', icon: Sun },
       { href: '/inbox', label: 'Inbox', icon: Inbox },
       { href: '/children', label: 'Children', icon: Users, also: [/^\/children\//] },
       { href: '/chores', label: 'Chores', icon: ClipboardCheck },
@@ -57,6 +59,7 @@ const groups: readonly { label: string; items: readonly Item[] }[] = [
   {
     label: 'Home',
     items: [
+      { href: '/home', label: 'Home', icon: House },
       { href: '/calendar', label: 'Calendar', icon: CalendarDays, also: [/^\/calendar\//, /^\/calendars$/] },
       { href: '/meals', label: 'Meals', icon: Utensils },
       { href: '/recipes', label: 'Recipes', icon: BookOpen, also: [/^\/recipes\//] },
@@ -80,11 +83,11 @@ const groups: readonly { label: string; items: readonly Item[] }[] = [
  * The navigation for the page at `path`: its section marked current (a child's points under
  * Children), and the inbox's count.
  */
-export function manageGroups(path: string, waiting: number | undefined): ManageNavGroup[] {
+export function manageGroups(path: string, waiting: number | undefined, connected = false): ManageNavGroup[] {
   return groups.map((g) => {
     return {
       label: g.label,
-      items: g.items.map(({ also, ...item }) => ({
+      items: g.items.filter(item => connected || item.href !== '/home').map(({ also, ...item }) => ({
         ...item,
         current: item.href === path || (also?.some((re) => re.test(path)) ?? false),
         ...(item.href === '/inbox' && waiting ? { badge: waiting } : {}),
@@ -103,9 +106,15 @@ export function useWaiting(enabled = true) {
 // The signed-in adult's frame: the grouped navigation (a rail on wide screens, a bar with Menu on
 // a phone), their account and Sign out, and the page.
 export function AdultShell({ me }: { me: Me }) {
+  const login = useRouterState({ select: state => state.location.pathname === '/login' });
+  return <LocalHome key={me.household.id + '/' + me.adult.id} enabled={!login}><AdultPages me={me} /></LocalHome>;
+}
+
+function AdultPages({ me }: { me: Me }) {
+  const local = useLocalHome();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const waiting = useWaiting();
-  const navGroups = manageGroups(path, waiting);
+  const navGroups = manageGroups(path, waiting, !!local);
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [rail, setRail] = useState<boolean>();
@@ -150,7 +159,7 @@ export function AdultShell({ me }: { me: Me }) {
             menu={{ open: menuOpen, setOpen: setMenuOpen }}
             externalToolbar={owner === 'toolbar'}
             railTools={tools}
-            pinned={['/', '/inbox', '/children', '/chores', '/calendar']}
+            pinned={['/', '/inbox', '/children', '/chores', local ? '/home' : '/calendar']}
             shortcut="/inbox"
             renderLink={({ href, target, ...props }) => <Link to={href} {...props} {...(target ? { target } : {})} />}
             footer={<AccountFooter me={me} />}

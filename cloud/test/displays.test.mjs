@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, test } from "node:test";
 import * as apple from "../local/outside/apple.mjs";
-import { start } from "../local/world.mjs";
+import { caller, start } from "../local/world.mjs";
 import { address } from "../local/things/displays.mjs";
 
 const world = await start();
@@ -18,7 +18,16 @@ async function wall() {
   const waiting = cookieOf(started);
   return { code: started.body.code, waiting, claim: (beside = "") => world.send("POST", "/api/display/pairings/claim", { headers: { ...headers, Cookie: `${waiting}; ${beside}` } }) };
 }
-const family = (name) => world.family({ name, adults: [["Olive", `${crypto.randomUUID()}@example.test`]], children: ["Robin"] });
+const family = (name, parents = ["Olive"], children = ["Robin"]) => world.family({ name, adults: parents.map((parent) => [parent, `${crypto.randomUUID()}@example.test`]), children });
+/** A wall that this parent has paired: who it is, and what it shows. */
+async function paired(adult, more) {
+  const screen = await wall();
+  const { id } = await adult.made("/displays", { code: screen.code, name: "Desk", scopes: ["today"], ...more });
+  const display = caller(world, { id, kind: "display", secret: cookieOf(await screen.claim()).split("=")[1] });
+  return Object.assign(display, { pages: async () => (await display.get("/display/session")).body.pages });
+}
+const choose = (adult, display, ...viewIds) => adult.send("PUT", `/displays/${display.id}/views`, { viewIds });
+const card = (kind, more) => ({ kind, size: "half", ...more });
 
 test("a wall gets in with a parent's yes, may do what it was given, and is out at once", async () => {
   const home = await family("Maple House");
@@ -72,23 +81,136 @@ test("a browser that is a wall never acts as a parent", async () => {
   assert.equal((await ask("GET", "/today")).status, 401, "nor once the wall is removed");
 });
 
-test("a view shows no wall more than it may see, and is gone from the walls when it is removed", async () => {
-  const home = await family("Maple House");
+test("no page of a wall shows more than it may see, in the order that was chosen, until its view is removed", async () => {
+  const home = await family("Maple House", ["Olive"], ["Robin", "Wren"]);
+  const [robin, wren] = home.children;
   const adult = await home.as("adult");
   const wall = await home.as("display", { scopes: ["today", "meals"] });
-  const cards = ["tvs", "meals", "today", "home"].map((kind) => ({ kind, size: "half" }));
-  const { id: viewId } = await adult.made("/views", { name: "Kitchen", cards });
-  const shows = async () => (await wall.get("/display/session")).body.cards;
-  assert.equal(await shows(), undefined);
-  assert.equal((await adult.send("PUT", `/displays/${wall.id}/view`, { viewId })).body.viewId, viewId);
-  assert.deepEqual(await shows(), [cards[1], cards[2]]);
-  await adult.send("PUT", `/views/${viewId}`, { name: "Kitchen", cards: [cards[0]], expectedVersion: 1 });
-  assert.deepEqual(await shows(), []);
+  const pages = async () => (await wall.get("/display/session")).body.pages;
+  const cards = [card("tvs"), card("meals"), card("today", { childId: wren }), card("home"), card("house", { houseCardId: "k3x9" })];
+  const [kitchen, hall] = [await adult.made("/views", { name: "Kitchen", cards }), await adult.made("/views", { name: "Hall", cards: [card("calendar"), card("today")] })];
+  assert.deepEqual([kitchen.cards, kitchen.mine], [cards, false]);
+  assert.equal(await pages(), undefined);
+  assert.deepEqual((await choose(adult, wall, kitchen.id, hall.id)).body.viewIds, [kitchen.id, hall.id]);
+  const shown = { id: kitchen.id, name: "Kitchen", cards: [cards[1], cards[2]] };
+  assert.deepEqual(await pages(), [shown, { id: hall.id, name: "Hall", cards: [card("today")] }]);
+  assert.deepEqual((await choose(adult, wall, hall.id, kitchen.id)).body.viewIds, [hall.id, kitchen.id]);
+  assert.deepEqual((await pages()).map(({ name }) => name), ["Hall", "Kitchen"]);
+
+  // A child who is archived isn't on a wall any more, and a parent still finds the card.
+  assert.equal((await adult.send("PATCH", `/children/${wren}`, { name: "Wren", archived: true, expectedVersion: 1 })).status, 200);
+  assert.deepEqual((await pages())[1].cards, [cards[1]]);
+  assert.deepEqual((await adult.get("/views")).body.views.find(({ id }) => id === kitchen.id).cards, cards);
+  const edit = (cards) => adult.send("PUT", `/views/${kitchen.id}`, { name: "Kitchen", cards, expectedVersion: 1 });
+  const wrong = {
+    no_such_child: [cards, [card("today", { childId: crypto.randomUUID() })]],
+    repeated_card: [[card("meals"), card("meals", { size: "full" })], [card("today"), card("today", { childId: robin })], [cards[4], cards[4]]],
+    wrong_card: [[card("house")], [card("meals", { childId: robin })], [card("today", { houseCardId: "k3x9" })], [card("tasks")], [card("hours")], [card("training")]],
+  };
+  for (const [why, all] of Object.entries(wrong)) for (const cards of all) assert.equal(code(await edit(cards)), why, JSON.stringify(cards));
+  assert.equal((await edit([card("house", { houseCardId: "a" }), card("house", { houseCardId: "b" })])).status, 200);
+  assert.deepEqual((await pages())[1].cards, [], "a page without a card that it may see stays");
   assert.equal((await wall.get("/tvs/display")).status, 403);
 
-  assert.equal((await adult.send("DELETE", `/views/${viewId}`)).status, 204);
-  assert.equal(await shows(), undefined);
-  assert.equal((await adult.get("/displays")).body[0].viewId, undefined);
+  assert.equal((await adult.send("DELETE", `/views/${hall.id}`)).status, 204);
+  assert.deepEqual((await pages()).map(({ name }) => name), ["Kitchen"]);
+  assert.equal((await adult.send("DELETE", `/views/${kitchen.id}`)).status, 204);
+  assert.equal(await pages(), undefined);
+  assert.deepEqual((await adult.get("/displays")).body[0].viewIds, []);
+});
+
+test("what is one parent's own is on their own display only, and nobody else learns of it", async () => {
+  const [home, other] = [await family("Maple House", ["Olive", "Ash"]), await family("Harbor House")];
+  const [olive, ash, cora] = [await home.as("adult"), await home.as("adult", { adult: home.adults[1] }), await other.as("adult")];
+  const shared = await olive.made("/views", { name: "Kitchen", cards: [card("today")] });
+  const desk = await paired(olive, { mine: true });
+  const [ashs, kitchen] = [await paired(ash, { mine: true }), await paired(ash)];
+  const heard = await Promise.all([ash, ashs, kitchen, cora].map((one) => one.listen()));
+  const hers = await Promise.all([olive, desk].map((one) => one.listen()));
+
+  const own = await olive.made("/views", { name: "Olive's plan", cards: [card("tasks"), card("training"), card("meals")], mine: true });
+  assert.equal(own.mine, true);
+  const edit = { name: "Olive's day", cards: own.cards };
+  assert.equal((await olive.send("PUT", `/views/${own.id}`, { ...edit, expectedVersion: 1 })).body.mine, true);
+  assert.deepEqual((await choose(olive, desk, own.id, shared.id)).body.viewIds, [own.id, shared.id]);
+  assert.deepEqual((await desk.pages()).map(({ name, cards }) => [name, cards.map(({ kind }) => kind)]), [["Olive's day", ["tasks", "training"]], ["Kitchen", ["today"]]]);
+  for (const socket of heard) assert.deepEqual(await socket.heard(), []);
+  for (const socket of hers) assert.ok((await socket.heard()).some(({ topic }) => topic === "views"));
+
+  // For the other parent it is as if there were none.
+  const secret = (answer) => assert.ok(!answer.text.includes(own.id) && !answer.text.includes("Olive's"), answer.text);
+  const [views, displays] = [await ash.get("/views"), await ash.get("/displays")];
+  for (const answer of [views, displays, await ash.get("/inbox"), await ash.get("/household/export")]) secret(answer);
+  assert.deepEqual(views.body.views.map(({ id }) => id), [shared.id]);
+  const seen = displays.body.find(({ id }) => id === desk.id);
+  assert.deepEqual([seen.owner, seen.viewIds], [{ id: home.adults[0], name: "Olive" }, [shared.id]]);
+  assert.ok((await olive.get("/household/export")).text.includes("Olive's day"));
+  for (const parent of [ash, cora]) {
+    for (const ask of [
+      (id) => parent.send("PUT", `/views/${id}`, { ...edit, expectedVersion: 2 }),
+      (id) => parent.send("DELETE", `/views/${id}`),
+      (id) => choose(parent, kitchen, id),
+      (id) => choose(parent, ashs, id),
+    ]) {
+      const [there, nowhere] = [await ask(own.id), await ask(crypto.randomUUID())];
+      assert.deepEqual([there.status, there.body], [404, nowhere.body]);
+    }
+  }
+  assert.equal(code(await choose(ash, desk, shared.id)), "not_your_display");
+  assert.equal(code(await choose(olive, ashs, shared.id)), "not_your_display");
+  assert.equal(code(await choose(olive, kitchen, own.id)), "not_your_display");
+  // Whose they are counts at each read, whatever was stored before.
+  await home.rows(`INSERT INTO wall_page (wall, place, view) VALUES ('${kitchen.id}', 0, '${own.id}'), ('${ashs.id}', 0, '${own.id}')`);
+  for (const display of [kitchen, ashs]) secret(await display.get("/display/session"));
+  secret(await ash.get("/displays"));
+
+  // A parent can end the other's display. When the other one leaves, all of it goes with them.
+  const second = await paired(olive, { mine: true });
+  assert.equal((await ash.send("DELETE", `/displays/${second.id}`)).status, 204);
+  assert.equal((await second.get("/today")).status, 401);
+  // With another address too: whoever comes in with it may be somebody else.
+  await ash.made("/views", { name: "Ash's plan", cards: [card("hours")], mine: true });
+  assert.equal((await olive.send("PUT", `/adults/${home.adults[1]}`, { name: "Ash", email: "ash.desk@example.test" })).status, 200);
+  assert.equal((await ashs.get("/display/session")).status, 401);
+  const back = await home.as("adult", { adult: home.adults[1] });
+  assert.deepEqual((await back.get("/views")).body.views.map(({ id }) => id), [shared.id]);
+  assert.equal((await back.send("DELETE", `/adults/${home.adults[0]}`)).status, 204);
+  assert.equal((await desk.get("/display/session")).status, 401);
+  assert.deepEqual(await home.rows("SELECT json_quote(id) AS json FROM view"), [shared.id]);
+  assert.deepEqual((await back.get("/displays")).body.map(({ id }) => id), [kitchen.id]);
+});
+
+test("a wall from before has the one view that it had", async () => {
+  const home = await family("Maple House");
+  const adult = await home.as("adult");
+  const [first, plain] = [await home.as("display", { scopes: ["today"] }), await home.as("display", { scopes: ["today"] })];
+  const view = await adult.made("/views", { name: "Kitchen", cards: [card("today")] });
+  // The tables as they were, in a backup. Another object gets it, and then the steps that it hasn't had.
+  await home.rows(`DROP TABLE wall_page;
+    ALTER TABLE view DROP COLUMN owner;
+    ALTER TABLE credential DROP COLUMN owner;
+    CREATE TABLE wall_view (
+        wall TEXT PRIMARY KEY REFERENCES credential (id) ON DELETE CASCADE,
+        view TEXT NOT NULL REFERENCES view (id) ON DELETE CASCADE
+    ) STRICT;
+    CREATE INDEX wall_view_view ON wall_view (view);
+    INSERT INTO wall_view (wall, view) VALUES ('${first.id}', '${view.id}');
+    DELETE FROM step WHERE (area, number) IN (VALUES ('views', 1), ('credentials', 2))`);
+  const store = crypto.randomUUID();
+  const operator = async (object, call) => {
+    const { status, json } = await world.object("HOUSEHOLD", object, { Operator: call });
+    assert.ok(status < 300, json);
+    return json && JSON.parse(json);
+  };
+  await operator(store, { Restore: await operator(home.store, "BackUp") });
+  await operator(store, { TakeOver: { lost: false, parents: [] } });
+  const get = async (who, path) => {
+    const answer = await who.get(path);
+    return answer.status === 503 ? who.get(path) : answer; // the Worker remembers the old one, once
+  };
+  assert.deepEqual((await get(first, "/display/session")).body.pages, [{ id: view.id, name: "Kitchen", cards: view.cards }]);
+  assert.equal((await get(plain, "/display/session")).body.pages, undefined);
+  assert.deepEqual((await get(adult, "/views")).body.views, [view]);
 });
 
 test("parents hear once when a wall turns up on another network, and the network is stored nowhere", async () => {
