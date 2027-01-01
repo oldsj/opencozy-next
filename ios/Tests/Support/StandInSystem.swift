@@ -8,6 +8,11 @@ import ManagedSettings
 final class StandInSystem: LockSchedules {
     var schedules: [DeviceActivityName: DeviceActivitySchedule] = [:]
     var refuses = 0
+    /// Refuses these, however often.
+    var refused: Set<DeviceActivityName> = []
+    /// Every schedule that was set, in order, and the minutes of use that the last one of each name has.
+    private(set) var started: [DeviceActivityName] = []
+    private(set) var steps: [DeviceActivityName: [Int]] = [:]
     /// Calls the monitor when a schedule starts, as iOS does. Without it, schedules are accepted and nothing comes.
     var calls = true
     private var made: ScreenTimeLock?
@@ -18,7 +23,10 @@ final class StandInSystem: LockSchedules {
     func startMonitoring(_ activity: DeviceActivityName, during schedule: DeviceActivitySchedule,
                          events: [DeviceActivityEvent.Name: DeviceActivityEvent]) throws {
         if refuses > 0 { refuses -= 1; throw Refused() }
+        if refused.contains(activity) { throw Refused() }
         schedules[activity] = schedule
+        started.append(activity)
+        steps[activity] = events.values.map { ($0.threshold.hour ?? 0) * 60 + ($0.threshold.minute ?? 0) }.sorted()
         if calls { made?.monitorCalled() }
     }
     func stopMonitoring(_ activities: [DeviceActivityName]) { activities.forEach { schedules[$0] = nil } }

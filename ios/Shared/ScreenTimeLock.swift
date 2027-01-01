@@ -17,6 +17,9 @@ extension DeviceActivityName {
     /// A second, independent schedule ending a minute after the window, so one
     /// lost callback can't leave the shield off (see `ScreenTimeLock.ensureMonitoring`).
     static var backstop: Self { Self("org.opencozy.backstop") }
+    /// Calls the monitor while the chosen apps are used, also after the window (`MonitorPlan.useSteps`): for when
+    /// iOS forgets both ends, and the apps would stay open until the next round.
+    static var play: Self { Self("org.opencozy.play") }
     /// Hourly rounds: they lock when every callback of a window was lost, for example because the device was
     /// off or restarting at its end. Apple's callbacks do get lost, and nothing else runs while the app is closed.
     static var rounds: [Self] { MonitorPlan.roundHours.map { Self("org.opencozy.round.\($0)") } }
@@ -50,7 +53,7 @@ public enum LockDecision: Equatable, Sendable {
     public enum Context: Equatable, Sendable {
         /// The app, or the shield-action extension.
         case ordinary
-        /// `intervalDidStart` in the extension, and an hourly round. It shields an expired window but
+        /// `intervalDidStart` in the extension, an hourly round, and use of the apps. It shields an expired window but
         /// never arms: arming from here raced the app, which records the schedule as it arms it.
         case intervalStart
         /// `intervalWillEndWarning` / `intervalDidEnd` in the extension.
@@ -248,6 +251,9 @@ public struct ScreenTimeLock {
         guard !selection.isEmpty else { throw SelectionError.empty }
         store.selectionData = try JSONEncoder().encode(selection)
         store.tokensVoid = false
+        // It watches the apps from before. The next reconcile sets it anew.
+        let center = schedules()
+        if center.activities.contains(.play) { center.stopMonitoring([.play]) }
     }
 
     /// Whether a parent has to choose the apps on this device before anything is locked for sure: none are
@@ -353,6 +359,8 @@ public struct ScreenTimeLock {
                 shieldAfterWindow(selection)
                 return .shielded
             }
+            // Not from the monitor, which iOS gives little memory. The one from before still holds there.
+            if context == .ordinary { watchUse(of: selection, clock: clock) }
             // A schedule that iOS accepts but never calls would leave the apps open. What is open already stays open.
             if store.openUntil == nil, !store.monitorCalled {
                 shield(selection)
@@ -384,6 +392,28 @@ public struct ScreenTimeLock {
     /// iOS has called the monitor, whatever for: so it will be there to lock again.
     public func monitorCalled() {
         if !store.monitorCalled { store.monitorCalled = true }
+    }
+
+    /// What iOS calls the monitor for.
+    public enum Call: Sendable {
+        case start, warning, end
+        /// The chosen apps were used up to one of the steps. It can come right after arming, late, or not at all.
+        case use
+    }
+
+    /// The monitor was called. Which call it is never decides whether the device locks, only whether a new schedule may be
+    /// needed: after the end of one that belongs to a window. Everything else only shields what is over,
+    /// and opens what waited for a call.
+    @discardableResult
+    public func called(_ call: Call, for activity: DeviceActivityName, clock: ClockReading = .now()) -> Outcome? {
+        monitorCalled()
+        if activity == .selfTest {
+            if call == .start { answerSelfTest() }
+            return nil
+        }
+        let isRound = DeviceActivityName.rounds.contains(activity)
+        let endsWindow = (call == .warning || call == .end) && activity != .play && !isRound
+        return reconcile(clock: clock, context: endsWindow ? .intervalEnd : .intervalStart)
     }
 
     /// Time runs and its schedule is armed, but iOS hasn't called the monitor yet, so it is still locked.
@@ -478,7 +508,7 @@ public struct ScreenTimeLock {
     }
 
     private func stopWindow(_ center: any LockSchedules) {
-        let ours = center.activities.filter { $0 == .grant || $0 == .backstop }
+        let ours = center.activities.filter { [.grant, .backstop, .play].contains($0) }
         if !ours.isEmpty { center.stopMonitoring(ours) }
     }
 
@@ -553,6 +583,21 @@ public struct ScreenTimeLock {
         try? center.startMonitoring(.backstop, during: DeviceActivitySchedule(
             intervalStart: backstop.startComponents(), intervalEnd: backstop.endComponents(), repeats: false), events: [:])
         return true
+    }
+
+    /// Has the monitor called while the chosen apps are used, until well after the window that was just armed. Best effort,
+    /// like the backstop: refused, it is tried again at the next reconcile.
+    private func watchUse(of selection: FamilyActivitySelection, clock: ClockReading) {
+        let center = schedules()
+        guard let lockAt = store.scheduledLockAt, let plan = MonitorPlan.use(now: clock.wall, lockAt: lockAt),
+              !Self.isArmed(center, .play, end: plan.end) else { return }
+        let steps = MonitorPlan.useSteps(window: lockAt.timeIntervalSince(clock.wall)).map { minutes in
+            (DeviceActivityEvent.Name("\(DeviceActivityName.play.rawValue).\(minutes)"),
+             DeviceActivityEvent(applications: selection.applicationTokens, categories: selection.categoryTokens,
+                                 threshold: DateComponents(hour: minutes / 60, minute: minutes % 60), includesPastActivity: false))
+        }
+        try? center.startMonitoring(.play, during: DeviceActivitySchedule(
+            intervalStart: plan.startComponents(), intervalEnd: plan.endComponents(), repeats: false), events: Dictionary(uniqueKeysWithValues: steps))
     }
 
     /// Whether the system still holds the grant schedule that locks at `lockAt`.
