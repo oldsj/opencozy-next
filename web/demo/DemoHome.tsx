@@ -12,7 +12,7 @@ let quiet = false;
 
 // This wrapper only supplies what would come from the house and installed
 // app. Navigation, forms, display session, layout and controls are the app's.
-export default function DemoHome({ children, more, close }: { children: ReactNode; more: boolean; close: () => void }) {
+export default function DemoHome({ children, more, close, extra }: { children: ReactNode; more: boolean; close: () => void; extra?: ReactNode }) {
   const { pad, padFor, view, cancel } = useDemoPad();
   const [browser, setBrowser] = useState(false);
   const [silent, setSilent] = useState(quiet);
@@ -26,6 +26,7 @@ export default function DemoHome({ children, more, close }: { children: ReactNod
       {view && <Sheet title="Parent PIN" open onClose={cancel} className="wall-pad">{view}</Sheet>}
       <Sheet open={more} onClose={close} title="Try more" className="demo-options">
         <div className="grid gap-3 p-4">
+          {extra}
           <p>The house and pictures are made up. Use 271828 on the practice pad.</p>
           <Checkbox label="Plain browser" checked={browser} onChange={e => { setBrowser(e.target.checked); }} />
           <Checkbox label="House silent" checked={silent} onChange={e => {

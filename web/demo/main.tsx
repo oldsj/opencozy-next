@@ -2,19 +2,21 @@
 // Its own page and build, so nothing here can reach the app's (`make demo` checks that).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createBrowserHistory, RouterProvider } from '@tanstack/react-router';
-import { lazy, StrictMode, Suspense, useState, useSyncExternalStore } from 'react';
+import { lazy, StrictMode, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { List, ListRow, PageHeader, ProfileAvatar, Button } from '@app/design';
+import { List, ListRow, PageHeader, ProfileAvatar, Button, Section } from '@app/design';
 
 import { APP_NAME } from '../src/app-name';
 import { storage } from '../src/offline/saved';
 import { createAppRouter } from '../src/router';
+import { claudeKey, proposalsKey } from '../src/routes/claude/state';
 import { PretendHelp } from '../src/routes/help/setup';
 import { browser } from '../src/signin';
 import { demoFetch, DemoSocket, setOffline } from './api';
 import './demo.css';
-import { household, kids, selectDisplay, setDeviceChild } from './family';
+import { claude, household, kids, selectDisplay, setDeviceChild } from './family';
+import type { Example } from './claude';
 
 const DemoHome = lazy(() => import('./DemoHome'));
 
@@ -74,10 +76,31 @@ function Demo() {
       </div>
       {child ? app : (
         <Suspense fallback={null}>
-          <DemoHome key={screen + String(restarts)} more={more} close={() => { open(false); }}>{app}</DemoHome>
+          <DemoHome key={screen + String(restarts)} more={more} close={() => { open(false); }}
+            extra={more && screen === 'parent' && <PretendClaude close={() => { open(false); }} />}>{app}</DemoHome>
         </Suspense>
       )}
     </>
+  );
+}
+
+function PretendClaude({ close }: { close: () => void }) {
+  const on = useSyncExternalStore(claude.subscribe, () => claude.state().on);
+  const [error, setError] = useState<string>();
+  if (!on) return null;
+  const choose = (example: Example) => () => {
+    const problem = claude.propose(example);
+    if (problem) { setError(problem); return; }
+    close();
+    if (history.location.pathname === '/claude') history.push('/inbox');
+  };
+  return (
+    <Section title="Pretend to be Claude" description="See what you suggest in the Inbox.">
+      <Button onClick={choose('dinners')}>Dinners for next week</Button>
+      <Button onClick={choose('chores')}>Chores for Saturday</Button>
+      <Button onClick={choose('trouble')}>A suggestion with trouble</Button>
+      {error && <p role="alert">{error}</p>}
+    </Section>
   );
 }
 
@@ -87,6 +110,10 @@ function Screen() {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false }, mutations: { networkMode: 'always' } } });
     return { queryClient, router: createAppRouter(queryClient, history) };
   });
+  useEffect(() => claude.subscribe(() => {
+    void app.queryClient.invalidateQueries({ queryKey: claudeKey });
+    void app.queryClient.invalidateQueries({ queryKey: proposalsKey });
+  }), [app]);
   return (
     <QueryClientProvider client={app.queryClient}>
       <PretendHelp value={true}><RouterProvider router={app.router} /></PretendHelp>
@@ -110,6 +137,7 @@ function Start() {
         <ListRow title="Office" meta="Sam’s cameras, doors, tasks, hours and training" trailing={go('/display?office', 'the office')} />
         <ListRow title="Parent’s app" meta={`Signed in to ${household.name}`} trailing={go('/', 'the parent’s app')} />
         <ListRow title="AI help" meta="Pretend answers. Try “Dinner tonight” or “Try a problem”. Alex agrees after a moment." trailing={go('/help', 'AI help')} />
+        <ListRow title="In the Claude app" meta="Choose Read and decide under In the Claude app in Household. After Alex agrees, use Try more to pretend to be Claude." trailing={go('/household', 'Household')} />
         <ListRow title="The wall" meta="The family’s shared screen" trailing={go('/display', 'the wall')} />
         {kids.filter((k) => !k.archived).map((k) => (
           <ListRow key={k.id} leading={<ProfileAvatar name={k.name} color={k.color} size="small" aria-hidden="true" />} title={`${k.name}’s iPad`} trailing={go(`/kid?child=${k.id}`, `${k.name}’s iPad`)} />
