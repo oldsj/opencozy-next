@@ -2781,10 +2781,14 @@ export interface components {
         WallPage: {
             id: components["schemas"]["Id"];
             name: string;
+            /** @description True only for the display owner's own view. Absent for family views. */
+            mine?: boolean;
             cards: components["schemas"]["ViewCard"][];
         };
         DisplaySession: {
             household: components["schemas"]["Household"];
+            /** @description Only for a personal display. Identifies its parent without giving the display any adult rights. */
+            ownerId?: components["schemas"]["Id"];
             scopes: components["schemas"]["DisplayScope"][];
             /** @description Its views, in the order of its tabs. Missing for the standard wall. */
             pages?: components["schemas"]["WallPage"][];

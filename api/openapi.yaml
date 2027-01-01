@@ -7092,6 +7092,9 @@ components:
           $ref: '#/components/schemas/Id'
         name:
           type: string
+        mine:
+          type: boolean
+          description: True only for the display owner's own view. Absent for family views.
         cards:
           type: array
           maxItems: 24
@@ -7105,6 +7108,9 @@ components:
       properties:
         household:
           $ref: '#/components/schemas/Household'
+        ownerId:
+          $ref: '#/components/schemas/Id'
+          description: Only for a personal display. Identifies its parent without giving the display any adult rights.
         scopes:
           type: array
           items:

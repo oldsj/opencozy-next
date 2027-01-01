@@ -1260,6 +1260,14 @@ pub enum DisplayScope {
 #[serde(remote = "Self")]
 pub struct DisplaySession {
     pub household: Household,
+    /// Only for a personal display. Identifies its parent without giving the display any adult rights.
+    #[serde(
+        rename = "ownerId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub owner_id: Option<Uuid>,
     /// Its views, in the order of its tabs. Missing for the standard wall.
     #[serde(
         default,
@@ -4900,6 +4908,13 @@ pub struct WaitingTv {
 pub struct WallPage {
     pub cards: Vec<ViewCard>,
     pub id: Uuid,
+    /// True only for the display owner's own view. Absent for family views.
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub mine: Option<bool>,
     pub name: String,
 }
 

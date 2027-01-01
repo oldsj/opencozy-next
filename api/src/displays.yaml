@@ -182,6 +182,9 @@ schemas:
     properties:
       household:
         $ref: household.yaml#/schemas/Household
+      ownerId:
+        $ref: common.yaml#/schemas/Id
+        description: Only for a personal display. Identifies its parent without giving the display any adult rights.
       scopes:
         type: array
         items:

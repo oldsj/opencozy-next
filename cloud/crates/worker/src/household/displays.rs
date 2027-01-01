@@ -97,6 +97,11 @@ pub fn read(look: &Look, caller: &Caller, wanted: DisplaysRead) -> Result<Answer
         DisplaysRead::ListDisplays => ok(&displays(look, caller.adult, None)?),
         DisplaysRead::GetDisplaySession => ok(&DisplaySession {
             household: people::household(look)?,
+            owner_id: look.one(
+                "SELECT json_quote(owner) AS json FROM credential
+                 WHERE id = ?1->>'wall' AND kind = 'display' AND owner IS NOT NULL",
+                json!({"wall": caller.id}),
+            )?,
             pages: views::pages(look, caller)?,
             scopes: serde_json::from_value(json!(caller.scopes))?,
         }),
