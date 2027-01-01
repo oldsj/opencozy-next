@@ -406,6 +406,43 @@ test("when iPad time runs out the child's own devices hear it once, without a so
   assert.equal(shown(own).length, 1);
 });
 
+test("the end of iPad time is told once for each end, also when time is saved up just then", async () => {
+  const home = await family(["Olive"]);
+  const time = `/children/${home.children[0]}/screen-time`;
+  const [ipad, own] = [await home.as("device"), address()];
+  await register(ipad, own);
+  const give = async (startNow) => assert.equal((await home.adult.post(`${time}/grant`, { minutes: 10, startNow })).status, 200);
+  const runsUntil = async () => Date.parse((await ipad.get(time)).body.unlockedUntil) / 1000;
+  const told = () => apple.sent.filter(({ to, payload }) => to === own && payload.aps.alert?.body.startsWith("Open ")).map(({ payload }) => payload.opencozy.over);
+  const pass = async (seconds) => {
+    await home.quiet();
+    await home.pass(seconds);
+    await home.quiet();
+  };
+  await give(true);
+  const ends = [await runsUntil()];
+  // A minute between the end and the notification, because this test isn't always done within five seconds.
+  await home.rows("UPDATE job SET due = due + 60 WHERE kind = 'time_up'");
+  await pass(602);
+  assert.deepEqual(told(), []);
+  await give(false);
+  await pass(70);
+  assert.deepEqual(told(), ends);
+
+  // A parent ends the second of two, and the iPad never says that it has heard: it is open until that would have ended.
+  await give(true);
+  const first = await runsUntil();
+  await give(true);
+  ends.push(first, await runsUntil());
+  assert.equal((await home.adult.post(`${time}/end`, { scope: "queued", refund: true })).status, 200);
+  await home.rows("DELETE FROM job WHERE kind = 'wake_ipads'"); // those have their own test
+  await pass(610);
+  assert.deepEqual(told(), ends.slice(0, 2));
+  await pass(600);
+  await pass(600);
+  assert.deepEqual(told(), ends);
+});
+
 test("a warning that is sent once waits for the end of a mute and for a parent's first phone, while it is true", async () => {
   const home = await family(["Olive", "Ash", "Basil"]);
   const [quiet, lifted, late] = [address(), address(), address()];

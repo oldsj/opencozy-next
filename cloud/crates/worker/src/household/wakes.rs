@@ -37,7 +37,10 @@ struct Wakes {
 /// A parent has just ended time. If an iPad is still open for it, it is woken from now on.
 pub fn begin(change: &Change, child: Uuid) -> Result<(), Fault> {
     // The newest one is enough.
-    forget(change, Kind::WakeIpads, child)?;
+    change.run(
+        "DELETE FROM job WHERE kind = ?1->>'kind' AND key->>'child' = ?1->>'child'",
+        json!({"kind": Kind::WakeIpads, "child": child}),
+    )?;
     let since = change.now.at;
     next(
         change,
@@ -46,13 +49,6 @@ pub fn begin(change: &Change, child: Uuid) -> Result<(), Fault> {
             since: since.0,
         },
         since + FIRST_S,
-    )
-}
-
-fn forget(change: &Change, kind: Kind, child: Uuid) -> Result<(), Fault> {
-    change.run(
-        "DELETE FROM job WHERE kind = ?1->>'kind' AND key->>'child' = ?1->>'child'",
-        json!({"kind": kind, "child": child}),
     )
 }
 
@@ -108,9 +104,13 @@ struct End {
     at: i64,
 }
 
-/// The child's iPad time is over then, as of now. It replaces the end from before.
+/// The child's iPad time is over then, as of now. It replaces an end that hasn't come yet. One that has come is
+/// still told, unless there is time again by then.
 pub fn at_end(change: &Change, child: Uuid, end: Option<Moment>) -> Result<(), Fault> {
-    forget(change, Kind::TimeUp, child)?;
+    change.run(
+        "DELETE FROM job WHERE kind = ?1->>'kind' AND key->>'child' = ?1->>'child' AND key->>'at' > ?1->>'now'",
+        json!({"kind": Kind::TimeUp, "child": child, "now": change.now.at.0}),
+    )?;
     let Some(end) = end else {
         return Ok(());
     };
