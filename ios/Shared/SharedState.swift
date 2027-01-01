@@ -200,6 +200,7 @@ public struct SharedStore: Sendable {
     private static let timeRequestKey = "timeRequest.v1"
     private static let webFilterKey = "webFilter.v1"
     private static let openUntilKey = "openUntil.v1"
+    private static let triedLockKey = "triedLock.v1"
     private static let lateLockKey = "lateLock.v1"
     private static let tokensVoidKey = "tokensVoid.v1"
     private static let shieldStoresKey = "shieldStores.v1"
@@ -312,6 +313,13 @@ public struct SharedStore: Sendable {
         nonmutating set { encode(newValue, Self.openUntilKey) }
     }
 
+    /// The notification extension has tried to lock, and nobody has seen yet whether that worked: what `openUntil` was
+    /// until then (`ScreenTimeLock.checkTriedLock`).
+    public var triedLock: Date? {
+        get { decode(Date.self, Self.triedLockKey) }
+        nonmutating set { encode(newValue, Self.triedLockKey) }
+    }
+
     /// The device was open after its time, until a server that wants to know has heard it.
     public var lateLock: LateLock? {
         get { decode(LateLock.self, Self.lateLockKey) }
@@ -385,14 +393,16 @@ public struct SharedStore: Sendable {
 
     /// What the lock did last, newest first.
     public var lockNotes: [LockNote] {
-        let all = LockNote.Keeper.allCases.flatMap(notes)
+        let all = LockNote.Keeper.allCases.flatMap { notes(of: $0).reversed() }
         return Array(all.sorted { $0.at > $1.at }.prefix(LockNote.most))
     }
 
     public func add(_ note: LockNote) {
+        // The app looks every minute, and a notification may come every five. "Still locked" is no news until somebody has
+        // said something else.
+        if note.did == .alreadyLocked || note.by == .app && note.did == .leftOpen,
+           lockNotes.prefix(while: { $0.did == note.did }).contains(where: { $0.by == note.by && $0.call == note.call }) { return }
         let keeper = note.by.keeper, before = notes(of: keeper)
-        // The app looks every minute. That is news only if something else came of it.
-        if note.by == .app, before.last?.did == note.did { return }
         encode((before + [note]).suffix(LockNote.most), "\(Self.lockNotesKey).\(keeper.rawValue)")
     }
 

@@ -155,6 +155,45 @@ struct LockAgainTests {
         #expect(lock.called(.start, for: .grant, clock: Self.at(1)) == Self.until(60))
     }
 
+    /// iOS didn't let it. So the device is open, but may not count as open: new time waits for a call, as always.
+    @Test func aNoticeThatCouldNotLockGivesNothingAway() {
+        open(for: 10)
+        (system.shield.refuses, system.calls) = (true, false)
+        #expect(lock.heard(over: Self.server(10), clock: Self.at(10)) == .shielded)
+        #expect(!system.shield.isUp && store.openUntil == nil && store.lockNotes.first?.did == .tried)
+        system.shield.refuses = false
+        store.unlockState = UnlockState(unlockedUntil: Self.at(60).wall, synced: Self.at(12), said: Self.server(12))
+        lock.checkTriedLock(clock: Self.at(12))
+        #expect(lock.reconcile(clock: Self.at(12)) == .shielded && system.shield.isUp)
+        #expect(lock.called(.start, for: .grant, clock: Self.at(12.1)) == Self.until(60) && !system.shield.isUp)
+    }
+
+    /// The monitor locks for sure, so there is nothing left to find out.
+    @Test func theMonitorSettlesWhatANoticeOnlyTried() {
+        open(for: 10)
+        system.shield.refuses = true
+        lock.heard(over: Self.server(10), clock: Self.at(10))
+        system.shield.refuses = false
+        #expect(lock.called(.end, for: .backstop, clock: Self.at(16)) == .shielded && system.shield.isUp)
+        #expect(store.triedLock == nil && store.lockNotes.first?.did == .locked)
+    }
+
+    @Test func timeThatBeginsWhileANoticeLocksOpensAtTheNextLook() {
+        open(for: 10)
+        system.shield.between = { [lock] in lock.update(unlockedUntil: Self.at(40).wall, said: Self.server(10.1), clock: Self.at(10.1)) }
+        #expect(lock.heard(over: Self.server(10), clock: Self.at(10.1)) == .shielded)
+        #expect(system.shield.isUp && store.lockNotes.allSatisfy { $0.by == .app }, "it doesn't say that it locked anything")
+        lock.checkTriedLock(clock: Self.at(10.2))
+        #expect(lock.reconcile(clock: Self.at(10.2)) == Self.until(40) && !system.shield.isUp)
+    }
+
+    /// It comes after the app has looked and before it opens.
+    @Test func aNoticeWhileTheAppOpensLocks() {
+        system.between = { [lock] in lock.heard(over: Self.server(0.5), clock: Self.at(0)) }
+        #expect(lock.update(unlockedUntil: Self.at(60).wall, said: Self.server(0), clock: Self.at(0)) == .shielded)
+        #expect(system.shield.isUp && store.openUntil == nil && store.timeOver != nil)
+    }
+
     @Test func withoutChosenAppsANoticeDoesNothing() {
         store.selectionData = nil
         #expect(lock.heard(over: Self.server(0), clock: Self.at(0)) == nil)

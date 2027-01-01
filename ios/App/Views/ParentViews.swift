@@ -208,25 +208,38 @@ private struct LockNotesRows: View {
         DisclosureGroup("What the lock did") {
             if notes.isEmpty { Text("Nothing yet") }
             ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
-                LabeledContent(note.at.formatted(.dateTime.weekday().hour().minute().second()), value: "\(note.by.words): \(note.did.words)")
+                LabeledContent(note.at.formatted(.dateTime.weekday().hour().minute().second()), value: note.words)
             }
         }
         .font(.footnote)
     }
 }
 
+private extension LockNote {
+    var words: String { [by.words, call?.words].compactMap(\.self).joined(separator: " ") + ": " + did.words }
+}
+
 private extension LockNote.Caller {
     var words: String {
         switch self {
         case .app: AppName.text
-        case .start: "Schedule started"
-        case .warning: "Schedule nearly over"
-        case .end: "Schedule ended"
+        case .window: "Schedule"
         case .backstop: "Second schedule"
+        case .use: "App watch"
         case .round: "Hourly round"
-        case .use: "Apps in use"
         case .notice: "Notification"
         case .shieldButton: "One more minute"
+        }
+    }
+}
+
+private extension ScreenTimeLock.Call {
+    var words: String {
+        switch self {
+        case .start: "started"
+        case .warning: "nearly over"
+        case .end: "ended"
+        case .use: "saw use"
         }
     }
 }
@@ -238,6 +251,7 @@ private extension LockNote.Did {
         case .alreadyLocked: "was locked"
         case .leftOpen: "left open"
         case .opened: "opened"
+        case .tried: "tried to lock"
         }
     }
 }

@@ -308,6 +308,7 @@ final class AppModel {
     /// unlocked behind another app. One that lay asleep was open for nobody.
     private func noteLateLock() {
         let clock = clockNow()
+        lock.checkTriedLock(clock: clock)
         guard UIApplication.shared.isProtectedDataAvailable, let since = lock.openTooLongSince(clock: clock) else { return }
         lock.store.lateLock = LateLock(over: since, locked: clock.wall)
     }

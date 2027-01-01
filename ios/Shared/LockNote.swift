@@ -7,18 +7,16 @@ public struct LockNote: Codable, Equatable, Sendable {
 
     public enum Caller: String, Codable, Sendable {
         case app
-        /// A schedule of a window began, is about to end, or ended.
-        case start, warning, end
-        case backstop, round
-        /// The chosen apps were used for a while.
-        case use
+        /// The monitor, called for one of its schedules: the window's own, the second one, the one for the use of the apps,
+        /// or an hourly round.
+        case window, backstop, use, round
         case notice, shieldButton
 
         /// Which process that is. Each keeps its own notes, so none is lost when two of them look at once.
         var keeper: Keeper {
             switch self {
             case .app: .app
-            case .start, .warning, .end, .backstop, .round, .use: .monitor
+            case .window, .backstop, .use, .round: .monitor
             case .notice: .notice
             case .shieldButton: .shield
             }
@@ -29,9 +27,13 @@ public struct LockNote: Codable, Equatable, Sendable {
 
     public enum Did: String, Codable, Sendable {
         case locked, alreadyLocked, leftOpen, opened
+        /// The notification extension, which can't tell whether iOS let it.
+        case tried
     }
 
     public var at: Date
     public var by: Caller
+    /// What iOS called the monitor for.
+    public var call: ScreenTimeLock.Call?
     public var did: Did
 }
