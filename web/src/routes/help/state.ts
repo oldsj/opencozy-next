@@ -80,8 +80,7 @@ export function useAnswerHelp() {
     if (!help.setup || answer.isPending) return;
     // The words that this page showed, which aren't always those that the server counts now.
     const body = { yes, terms: TERMS, service: help.setup.service, version: help.setup.version };
-    const attempt = JSON.stringify(body);
-    answer.mutate({ params: attempts.params(attempt), body }, { onSuccess: done, onSettled: attempts.settleIfAnswered(attempt) });
+    answer.mutate({ params: attempts.setting('answer', body), body }, { onSuccess: done, onSettled: attempts.settleIfAnswered('answer') });
   };
   return { ...answer, decide };
 }
