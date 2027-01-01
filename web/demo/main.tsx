@@ -137,7 +137,7 @@ function Start() {
         <ListRow title="Office" meta="Sam’s cameras, doors, tasks, hours and training" trailing={go('/display?office', 'the office')} />
         <ListRow title="Parent’s app" meta={`Signed in to ${household.name}`} trailing={go('/', 'the parent’s app')} />
         <ListRow title="AI help" meta="Pretend answers. Try “Dinner tonight” or “Try a problem”. Alex agrees after a moment." trailing={go('/help', 'AI help')} />
-        <ListRow title="In the Claude app" meta="Choose Read and decide under In the Claude app in Household. After Alex agrees, use Try more to pretend to be Claude." trailing={go('/household', 'Household')} />
+        <ListRow title="In the Claude app" meta="Turn it on. Alex agrees after a moment. Then choose Try more and pretend to be Claude." trailing={go('/claude', 'In the Claude app')} />
         <ListRow title="The wall" meta="The family’s shared screen" trailing={go('/display', 'the wall')} />
         {kids.filter((k) => !k.archived).map((k) => (
           <ListRow key={k.id} leading={<ProfileAvatar name={k.name} color={k.color} size="small" aria-hidden="true" />} title={`${k.name}’s iPad`} trailing={go(`/kid?child=${k.id}`, `${k.name}’s iPad`)} />

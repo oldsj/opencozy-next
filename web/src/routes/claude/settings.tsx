@@ -5,7 +5,8 @@ import { Button, ButtonPrimary, ChoiceGroup, ConfirmDialog, Notice, PageHeader, 
 
 import { APP_NAME } from '../../app-name';
 import { RouterButtonLink } from '../../link';
-import { oldPage, TERMS, useAnswer, useClaude, useWhen, type Claude } from './state';
+import { oldPage, useAnswer, useClaude, useWhen, type Claude } from './state';
+import { TERMS } from './terms';
 
 const title = 'In the Claude app';
 
@@ -148,7 +149,7 @@ function Connect() {
           </div>
           {copied === false && <p role="alert" className="text-meta text-danger-ink">Couldn’t copy. Select the address and copy it yourself.</p>}
         </li>
-        <li>Sign in with the address you use here.</li>
+        <li>Sign in the same way as you do here.</li>
       </ol>
       <p className="mt-4 text-meta text-muted-foreground">After that it’s in Claude on your phone too. Each parent connects their own.</p>
     </Panel>

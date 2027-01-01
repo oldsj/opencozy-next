@@ -4,14 +4,13 @@ import { useRef } from 'react';
 import { $api, errorCode, meQuery, useAttempts } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 import { useFamilyTime } from '../../offline/clock';
+import { TERMS } from './terms';
 
 type S = components['schemas'];
 export type Claude = S['Claude'];
 export type Proposal = S['ClaudeProposal'];
 export type Entry = S['ClaudeEntry'];
 
-// The words in Consent. Independent of AI help and its terms.
-export const TERMS = 1;
 export const claudeKey = ['get', '/claude'] as const;
 export const proposalsKey = ['get', '/claude/proposals'] as const;
 

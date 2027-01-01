@@ -37,7 +37,7 @@ function Proposals({ proposals }: { proposals: Proposal[] }) {
   const chores = proposals.some((p) => p.entries.some((e) => e.kind === 'chore'));
   const children = $api.useQuery('get', '/children', {}, { enabled: chores, retry: false });
   const when = useWhen('Today');
-  const weekday = useFamilyTime({ weekday: 'long' });
+  const day = useFamilyTime({ weekday: 'short', month: 'short', day: 'numeric' });
   const busy = !!actions.pending;
   return (
     <>
@@ -50,7 +50,7 @@ function Proposals({ proposals }: { proposals: Proposal[] }) {
         const remaining = ordered.filter((e) => !e.added && !e.problem);
         return (
           <Section key={id} className="wrap-anywhere" title={`Suggested by ${name}’s Claude`}
-            description={`${when(at)} · Goes away ${weekday(until)}`}
+            description={`${when(at)} · Goes away ${day(until)}`}
             actions={meals && remaining.length > 1 && (
               <Button disabled={busy} onClick={() => { void actions.send(id, remaining); }}>Add all</Button>
             )}

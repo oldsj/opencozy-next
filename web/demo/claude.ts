@@ -2,7 +2,8 @@
 // the same made-up family. No suggestion writes to its plan on arrival.
 import type { components } from '../src/api/schema.gen';
 import { addDays } from '../src/routes/calendar';
-import { TERMS, type Claude, type Entry, type Proposal } from '../src/routes/claude/state';
+import type { Claude, Entry, Proposal } from '../src/routes/claude/state';
+import { TERMS } from '../src/routes/claude/terms';
 import { gone, must, ok, on, refuse } from './api';
 import { nextDinners, saturdayChores, type Family } from './help';
 
