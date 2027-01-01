@@ -5,7 +5,7 @@ use crate::{
     directory::{self, Leads},
     door::{self, Shown},
     fault::{Fault, not_found, refuse, refused},
-    household::{self, Asked, NOT_READY, not_ready, sign_in_first},
+    household::{self, Asked, NOT_READY, not_ready, not_started, sign_in_first},
     limit, objects, pairing,
     runtime::{hash, now_ms, read},
     signin::session_cookie,
@@ -59,7 +59,7 @@ thread_local! {
 pub struct Done {
     pub operation: Option<Operation>,
     pub cookies: Vec<String>,
-    /// Live updates, in place of an answer.
+    /// Live updates or the line of the house, in place of an answer.
     pub socket: Option<Response>,
     /// What is in the backup that the answer names.
     pub file: Option<ResponseBody>,
@@ -95,9 +95,18 @@ pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<An
         return asked.answer(request, env, done).await;
     }
 
-    let listens = operation == Operation::OpenLive && opens_socket(request)?;
-    if listens && !from_our_page(request, &url)? {
-        return refuse(403, "cross_origin", "Cross-origin request refused.");
+    let listens = match operation {
+        Operation::OpenLive | Operation::OpenHouseLine => opens_socket(request)?,
+        _ => false,
+    };
+    if listens {
+        let fits = match operation {
+            Operation::OpenHouseLine => from_no_page(request)?,
+            _ => from_our_page(request, &url)?,
+        };
+        if !fits {
+            return refuse(403, "cross_origin", "Cross-origin request refused.");
+        }
     }
     let mut asked = Asked {
         method,
@@ -124,7 +133,7 @@ pub async fn api(request: &mut Request, env: &Env, done: &mut Done) -> Result<An
         return ok(&GetStartedAnswer { started });
     }
     if !leads.started && !BEFORE_THE_START.contains(&operation) {
-        return refuse(409, "not_started", "Your family hasn't moved here yet.");
+        return Err(not_started());
     }
     if operation == Operation::CreateDisplay {
         asked.wall = pairing::wall(request, env, &asked.body).await?;
@@ -222,6 +231,12 @@ fn from_our_page(request: &Request, here: &Url) -> Result<bool, Fault> {
         Some(origin) => origin == here.origin().ascii_serialization(),
         None => headers.get("Authorization")?.is_some(),
     })
+}
+
+/// The house is a program. Whatever only a browser sends along is a page that has no business here.
+fn from_no_page(request: &Request) -> Result<bool, Fault> {
+    let headers = request.headers();
+    Ok(headers.get("Origin")?.is_none() && headers.get("Cookie")?.is_none())
 }
 
 /// Ends the parent's session in this browser, or the wall it was, if there is one.

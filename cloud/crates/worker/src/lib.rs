@@ -109,14 +109,14 @@ async fn answer(request: &mut Request, env: &Env) -> Result<Response, Fault> {
             refuse(404, "not_found", "Not found.")
         };
         let answer = answer.unwrap_or_else(Answer::from);
-        if let Some(socket) = done.socket {
-            log("openLive", answer.status, started, None, None);
-            return Ok(socket); // its headers can't be changed
-        }
-        let code = answer.code.clone();
         let name = done
             .operation
             .map_or("none", |operation| operation.rule().id);
+        if let Some(socket) = done.socket {
+            log(name, answer.status, started, None, None);
+            return Ok(socket); // its headers can't be changed
+        }
+        let code = answer.code.clone();
         (name, respond(answer, done.cookies, done.file)?, code)
     };
     safe(&mut response)?;

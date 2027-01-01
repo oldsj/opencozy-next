@@ -1,7 +1,7 @@
 //! Live updates: what the open screens hear when something changed. A message names what to fetch
 //! again and never says what it is now. The runtime keeps the sockets while the household sleeps, and
 //! answers their `ping` by itself.
-use super::credentials::Caller;
+use super::{credentials::Caller, line};
 use crate::fault::Fault;
 use rules::Moment;
 use serde::{Deserialize, Serialize};
@@ -125,12 +125,15 @@ pub fn tell(state: &State, told: &[Told], at: Moment) {
         return;
     }
     for socket in state.get_websockets() {
+        let whose = state.get_tags(&socket);
+        if line::is_one(&whose) {
+            continue; // the house hears something else
+        }
         let now = |listener: &Listener| listener.until.is_none_or(|until| until > at.0);
         let Some(Listener { scopes, .. }) = listener(&socket).filter(now) else {
             hang_up(&socket);
             continue;
         };
-        let whose = state.get_tags(&socket);
         for (topic, message, only) in &messages {
             let may_know = only
                 .as_ref()
