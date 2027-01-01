@@ -150,8 +150,8 @@ function ChooseView({ display, views, onClose, onUnpair }: { onUnpair: () => voi
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     save.mutate(
-      { params: { ...attempts.params(viewId), path: { displayId: display.id } }, body: { viewId: viewId || null } },
-      { onSettled: attempts.settleIfAnswered(viewId), onSuccess: onClose },
+      { params: { ...attempts.setting('view', viewId), path: { displayId: display.id } }, body: { viewId: viewId || null } },
+      { onSettled: attempts.settleIfAnswered('view'), onSuccess: onClose },
     );
   };
   return (

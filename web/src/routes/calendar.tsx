@@ -189,10 +189,9 @@ export function CalendarEventPage({ eventId }: { eventId: string }) {
 
   const save = (s: 'series' | 'occurrence') => {
     const body = { children: chosen, scope: s };
-    const attempt = JSON.stringify([eventId, body]);
     assign.mutate(
-      { params: { ...attempts.params(attempt), path: { eventId } }, body },
-      { onSettled: attempts.settleIfAnswered(attempt), onSuccess: () => { setPicked(null); setAsking(false); } },
+      { params: { ...attempts.setting(eventId, body), path: { eventId } }, body },
+      { onSettled: attempts.settleIfAnswered(eventId), onSuccess: () => { setPicked(null); setAsking(false); } },
     );
   };
 
