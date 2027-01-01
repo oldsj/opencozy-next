@@ -6,7 +6,7 @@ program. It has met only a pretend iCloud so far.
 
 - **It can't change anything at Apple.** It has two kinds of request, `PROPFIND` and `REPORT`, and both only read. The
   password goes only to hosts under `icloud.com`, with TLS, also when an answer leads elsewhere.
-- **Only titles and times leave the house.** Places, notes and guests are never read. An event that isn't public goes out
+- **Only titles and times leave the house.** Places, notes and guests stay in this program. An event that isn't public goes out
   without its title, and the wall says "busy". An event's own ID goes out as a hash.
 - **A failure is never "nothing on".** When something goes wrong with a calendar, nothing is sent for it. The server keeps
   what it had and says after three hours that it is old. The other calendars go on.
