@@ -8,7 +8,7 @@ const TITLE: &str = "A private errand";
 
 async fn pretend(replies: Vec<(u16, Value)>) -> (Todoist, JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-    let mut api = Todoist::new(HeaderValue::from_static("Bearer pretend-wrong-key"));
+    let mut api = Todoist::new(HeaderValue::from_static("Bearer pretend-wrong-key")).unwrap();
     api.pretend = Some(listener.local_addr().unwrap());
     let task = tokio::spawn(async move {
         let mut requests = Vec::new();

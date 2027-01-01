@@ -176,7 +176,7 @@ async fn run() -> Result<(), &'static str> {
         .map_err(|_| "Can't open the port.")?;
     let cache = Arc::new(Mutex::new(Cache::default()));
     let slots = Arc::new(Semaphore::new(8));
-    let mut worker = tokio::spawn(poll(settings, Todoist::new(token), cache.clone()));
+    let mut worker = tokio::spawn(poll(settings, Todoist::new(token)?, cache.clone()));
     loop {
         let permit = slots
             .clone()

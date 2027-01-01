@@ -17,7 +17,7 @@ use tokio::net::TcpStream;
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 use tokio_rustls::TlsConnector;
-use tokio_rustls::rustls::{ClientConfig, RootCertStore, pki_types::ServerName};
+use tokio_rustls::rustls::{ClientConfig, RootCertStore, crypto::aws_lc_rs, pki_types::ServerName};
 
 const HOSTNAME: &str = "api.todoist.com";
 const MAX_PAGE: usize = 2 * 1024 * 1024;
@@ -36,17 +36,19 @@ pub struct Todoist {
 }
 
 impl Todoist {
-    pub fn new(token: HeaderValue) -> Self {
+    pub fn new(token: HeaderValue) -> std::result::Result<Self, &'static str> {
         let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let tls = ClientConfig::builder()
+        let tls = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+            .with_safe_default_protocol_versions()
+            .map_err(|_| "Can't start TLS.")?
             .with_root_certificates(roots)
             .with_no_client_auth();
-        Self {
+        Ok(Self {
             token,
             tls: TlsConnector::from(Arc::new(tls)),
             #[cfg(test)]
             pretend: None,
-        }
+        })
     }
 
     pub fn round(&self) -> Round<'_> {
