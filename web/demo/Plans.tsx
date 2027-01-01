@@ -1,33 +1,43 @@
-import { CalendarCheck, Clock, Footprints } from 'lucide-react';
-import { ProgressBar, Widget, profileClass } from '@app/design';
+import { Footprints } from 'lucide-react';
+import { Widget } from '@app/design';
 
-const tasks = [['4:45 PM', 'Send the garden plan'], ['5:30 PM', 'Pick up the library books'], ['7:00 PM', 'Order seeds'], ['8:15 PM', 'Pack for tomorrow']];
-const projects = [['Trail map', 8, 12], ['Field guide', 5, 10], ['Signs', 3, 4]] as const;
+import type { Plans } from '../src/house/client';
 
-export const plans = {
-  tasks: (
-    <Widget title="Today" icon={CalendarCheck}>
-      <div className="grid gap-3">
-        <p className="text-danger-ink"><strong>Overdue</strong> · Return the paint samples</p>
-        {tasks.map(([at, task]) => <p className="flex flex-wrap items-baseline gap-x-3" key={at}><small className="min-w-20 text-muted-foreground">{at}</small>{task}</p>)}
-      </div>
-    </Widget>
-  ),
-  hours: (
-    <Widget title="Work this week" icon={Clock}>
-      <div className="grid gap-3">
-        {projects.map(([name, value, max]) => <div key={name}>
-          <p className="flex flex-wrap justify-between gap-1">{name}<small>{value} of {max} hr</small></p>
-          <ProgressBar className={profileClass('teal')} value={value} max={max} label={name} />
-        </div>)}
-      </div>
-    </Widget>
-  ),
-  training: (
-    <Widget title="Today’s training" icon={Footprints}>
-      <div className="flex flex-wrap justify-between gap-2">
-        <strong>Easy run</strong><span>3.2 mi · 32 min</span><span>Next at 6:30 PM · Stretch for 10 min</span>
-      </div>
-    </Widget>
-  ),
-};
+export type Example = 'usual' | 'many' | 'done' | 'over' | 'stale' | 'unknown';
+
+export function plans(example: Example): Plans {
+  const age = example === 'unknown' ? 3900 : example === 'stale' ? 840 : 0;
+  const last = { last_ok: new Date(Date.now() - age * 1000).toISOString(), age_seconds: age };
+  if (example === 'unknown') return { ...last, status: 'unknown' };
+  const today = [
+    { minute: 16 * 60 + 45, title: 'Send the garden plan' },
+    { minute: 17 * 60 + 30, title: 'Pick up the library books' },
+    { minute: 19 * 60, title: 'Order seeds' },
+    { minute: 20 * 60 + 15, title: 'Pack for tomorrow' },
+  ];
+  if (example === 'many') {
+    for (const title of ['Check the trail', 'Clean the brushes', 'Fold the maps', 'Print labels', 'Water the seedlings', 'Find a frame']) {
+      today.push({ minute: 21 * 60, title });
+    }
+  }
+  return {
+    ...last, status: 'ready', stale: example === 'stale',
+    data: {
+      overdue: example === 'done' ? [] : [{ minute: null, title: 'Return the paint samples' }],
+      today: example === 'done' ? [] : today, more: 0, start: 'week',
+      projects: [
+        { name: 'Trail map', minutes: example === 'over' ? 810 : 480, goal_hours: 12 },
+        { name: 'Field guide', minutes: 300, goal_hours: 10 },
+        { name: 'Signs', minutes: 180, goal_hours: 4 },
+      ],
+    },
+  };
+}
+
+export const training = (
+  <Widget title="Today’s training" icon={Footprints}>
+    <div className="flex flex-wrap justify-between gap-2">
+      <strong>Easy run</strong><span>3.2 mi · 32 min</span><span>Next at 6:30 PM · Stretch for 10 min</span>
+    </div>
+  </Widget>
+);

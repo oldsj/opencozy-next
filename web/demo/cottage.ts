@@ -13,6 +13,7 @@ const is = (is: 'device' | 'room' | 'camera', list: Record<string, string>) =>
   Object.entries(list).map(([name, id]): Entry => ({ id, is, name }));
 
 const cottage: Snapshot = {
+  plans_owner: 'adult-1',
   house: 'connected', since: null, rooms: ['Deck', 'Den', 'Kitchen', 'Hall', 'Outside'],
   devices: [
     fan('gull-fan', 'Deck', true),

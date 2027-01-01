@@ -13,6 +13,6 @@ export function pagesFor(display: Display, views: View[], parentId: string) {
       const scope = cardLabels[kind].scope;
       return scope ? display.scopes.includes(scope) : view.mine && mine;
     });
-    return [{ id, name: view.name, cards }];
+    return [{ id, name: view.name, cards, ...(view.mine && mine && { mine: true }) }];
   });
 }
