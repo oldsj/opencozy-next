@@ -2,6 +2,7 @@
 // another, that a proposal changes nothing before a parent's tap, and the limits.
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { audience, claudeAudience } from "../local/outside/access.mjs";
@@ -142,6 +143,12 @@ test("nothing is told or proposed before every parent's yes, nor after one no", 
   await home.rows("UPDATE claude_yes SET terms = 0 RETURNING 'true' AS json");
   await off("the words changed");
   assert.equal((await state()).yours, "old");
+});
+
+test("a yes counts for the words on the page", async () => {
+  const words = readFileSync(new URL("../../web/src/routes/claude/terms.ts", import.meta.url), "utf8");
+  const { terms } = await (await family({ on: false })).state();
+  assert.equal(Number(/^export const TERMS = (\d+);$/m.exec(words)?.[1]), terms, "raise both when the words change");
 });
 
 test("no family sees a word of another over any tool, and nothing that the page doesn't name", async () => {
