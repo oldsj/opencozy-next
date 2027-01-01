@@ -357,7 +357,7 @@ const calendarsRoute = createRoute({
   },
 });
 
-// Manage: services, assistants and learning apps, each with its own key.
+// Manage: services and learning apps, each with its own key.
 const connectionsRoute = createRoute({
   getParentRoute: () => pageRoute,
   path: '/connections',

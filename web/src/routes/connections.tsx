@@ -12,7 +12,6 @@ import { useReauth } from './reauth';
 import { ruleMeta } from './learning';
 
 type Credential = components['schemas']['Credential'];
-type Kind = Credential['kind'];
 type NewCredential = paths['/credentials']['post']['requestBody']['content']['application/json'];
 
 const LEARNING = 'learning:award';
@@ -29,33 +28,10 @@ const scopeLabels: Record<string, string> = {
   'screentime:read': 'See the children’s iPad time',
   'games:gate': 'Open game websites only while a child’s iPad time runs (a router)',
   'backup:copy': 'Fetch the locked backup, and each child’s points and screen time without names, for a copy at home',
-  'today:read': 'See today’s chores and routines',
-  'today:complete': 'Tick off chores and routine steps as you (points land at once)',
-  'inbox:read': 'See what waits for your decision',
-  'inbox:decide': 'Approve, send back and answer requests for you',
-  'points:read': 'See each child’s points history',
-  'rewards:read': 'See rewards and what the children redeemed',
-  'calendar:read': 'See the family calendar',
-  'meals:read': 'See the meal plan',
-  'screentime:grant': 'Give and end iPad time as you',
-  'tv:read': 'See the TVs, who is watching and TV history',
-  'tv:manage': 'Add, edit and remove TVs',
-  'tv:control': 'Let TVs online, turn them off, open and close them, as you',
 };
 
-// Which scopes each kind is offered. An assistant acts as its adult, for every child.
-const kindScopes: Record<Kind, string[]> = {
-  service: ['household:read', 'children:read', 'screentime:read', LEARNING, 'games:gate', 'tv:gate', 'tv:report', 'home:report', 'calendar:report', 'backup:copy'],
-  assistant: [
-    'household:read', 'children:read', 'today:read', 'today:complete', 'inbox:read', 'inbox:decide',
-    'points:read', 'rewards:read', 'calendar:read', 'meals:read', 'screentime:read', 'screentime:grant', 'tv:read', 'tv:manage', 'tv:control',
-  ],
-};
-
-const kindLabels: Record<Kind, { label: string; detail: string }> = {
-  service: { label: 'Service', detail: 'A home server or automation, such as a router or a smart-home hub.' },
-  assistant: { label: 'Assistant', detail: 'An AI assistant (over MCP) that helps with the family’s day, as you.' },
-};
+// The scopes on offer. A key has one of them.
+const scopes = ['household:read', 'children:read', 'screentime:read', LEARNING, 'games:gate', 'tv:gate', 'tv:report', 'home:report', 'calendar:report', 'backup:copy'];
 
 const dateLabel = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
@@ -63,7 +39,7 @@ function toggle(list: string[], id: string): string[] {
   return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
 }
 
-// Manage: service and assistant credentials. Each sees only what it was given; revoking stops it at once.
+// Manage: service credentials. Each sees only what it was given; revoking stops it at once.
 export function ConnectionsPage() {
   const choose = useOpenEditor();
   const queryClient = useQueryClient();
@@ -78,10 +54,8 @@ export function ConnectionsPage() {
   const reauth = useReauth();
 
   const [adding, setAdding] = useState(false);
-  // Not offered: an assistant. No program that would use its key exists yet, and a parent's own Claude doesn't need one.
-  const kind = 'service' as Kind;
   const [name, setName] = useState('');
-  const [scopes, setScopes] = useState<string[]>([]);
+  const [scope, setScope] = useState<string | null>(null);
   // Which children a key may act for is always picked on purpose: none until chosen.
   const [all, setAll] = useState(false);
   const [childIds, setChildIds] = useState<string[]>([]);
@@ -93,14 +67,14 @@ export function ConnectionsPage() {
   const kids = children.data?.items ?? [];
   const live: Child[] = kids.filter((c) => !c.archived);
   const liveRules = rules.data?.rules ?? [];
-  const learning = scopes.includes(LEARNING);
+  const learning = scope === LEARNING;
   const childName = (id: string) => kids.find((k) => k.id === id)?.name ?? 'A child';
   const ruleKey = (id: string) => liveRules.find((r) => r.id === id)?.activityKey ?? 'an archived rule';
 
   const close = () => {
     setAdding(false);
     setName('');
-    setScopes([]);
+    setScope(null);
     setAll(false);
     setChildIds([]);
     setRuleIds([]);
@@ -129,15 +103,13 @@ export function ConnectionsPage() {
 
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
-    const usable = scopes.filter((s) => kindScopes[kind].includes(s));
-    const everyone = all || kind === 'assistant';
     issue({
-      kind,
+      kind: 'service',
       name: name.trim(),
-      scopes: usable,
-      allChildren: everyone,
-      childIds: everyone ? [] : childIds,
-      ...(usable.includes(LEARNING) ? { awardRuleIds: ruleIds } : {}),
+      scopes: scope === null ? [] : [scope],
+      allChildren: all,
+      childIds: all ? [] : childIds,
+      ...(learning ? { awardRuleIds: ruleIds } : {}),
     });
   };
 
@@ -158,7 +130,7 @@ export function ConnectionsPage() {
                 stackOnNarrow
                 title={c.name}
                 meta={[
-                  kindLabels[c.kind].label,
+                  'Service',
                   c.scopes.map((s) => scopeLabels[s] ?? s).join('; '),
                   c.allChildren ? 'All children' : c.childIds.map(childName).join(', '),
                   c.awardRuleIds.length > 0 ? `awards ${c.awardRuleIds.map(ruleKey).join(', ')}` : null,
@@ -181,7 +153,7 @@ export function ConnectionsPage() {
       )}
 
       <EditSheet
-        draft={{ name, scopes, all, childIds, ruleIds }}
+        draft={{ name, scope, all, childIds, ruleIds }}
         open={adding}
         onClose={close}
         title="Add a connection"
@@ -195,16 +167,16 @@ export function ConnectionsPage() {
         }
       >
         <form id="add-connection" onSubmit={submit} className="grid gap-5" aria-label="Add a connection">
-          <p className="m-0 text-muted-foreground">{kindLabels[kind].detail}</p>
+          <p className="m-0 text-muted-foreground">A home server or automation, such as a router or a smart-home hub.</p>
           <Input label="Name" hint="So you recognize it later, such as Router." maxLength={80} value={name} onChange={(e) => { setName(e.target.value); }} required />
-          <Section title="It can" description={kind === 'service' ? 'One thing for each key. Add another connection for the rest.' : undefined}>
+          <Section title="It can" description="One thing for each key. Add another connection for the rest.">
             <List>
-              {kindScopes[kind].map((scope) => (
+              {scopes.map((one) => (
                 <ListRow
-                  key={scope}
-                  title={scopeLabels[scope] ?? scope}
-                  meta={scope}
-                  trailing={<CheckCircle checked={scopes.includes(scope)} label={scopeLabels[scope] ?? scope} onClick={() => { setScopes((s) => (kind === 'service' ? [scope] : toggle(s, scope))); }} />}
+                  key={one}
+                  title={scopeLabels[one] ?? one}
+                  meta={one}
+                  trailing={<CheckCircle checked={scope === one} label={scopeLabels[one] ?? one} onClick={() => { setScope(one); }} />}
                 />
               ))}
             </List>
@@ -227,9 +199,6 @@ export function ConnectionsPage() {
               )}
             </Section>
           )}
-          {kind === 'assistant' ? (
-            <p className="m-0 text-muted-foreground">It acts as you, for every child. What it does shows as yours, through this assistant.</p>
-          ) : (
           <SegmentedControl
             label="For"
             value={all ? 'all' : 'some'}
@@ -239,8 +208,7 @@ export function ConnectionsPage() {
               { value: 'some', label: 'Choose children' },
             ]}
           />
-          )}
-          {!all && kind !== 'assistant' && (
+          {!all && (
             <List aria-label="Children">
               {live.map((c) => (
                 <ListRow

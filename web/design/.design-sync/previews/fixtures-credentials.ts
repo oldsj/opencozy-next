@@ -1,7 +1,7 @@
 import type { ProfileColor } from '../../src';
 
 /** Slice 6, typed to api/src/credentials.yaml and children.yaml (fictional data). */
-export type CredentialKind = 'service' | 'assistant';
+export type CredentialKind = 'service';
 
 /** GET /api/credentials: live credentials only; a revoked one stops working at once and leaves the list. */
 export interface Credential {
@@ -33,35 +33,14 @@ export const scopeLabels: Record<string, string> = {
   'screentime:read': 'See the children’s iPad time',
   'games:gate': 'Open game websites only while a child’s iPad time runs (a router)',
   'backup:copy': 'Fetch the locked backup, and each child’s points and screen time without names, for a copy at home',
-  'today:read': 'See today’s chores and routines',
-  'today:complete': 'Tick off chores and routine steps as you (points land at once)',
-  'inbox:read': 'See what waits for your decision',
-  'inbox:decide': 'Approve, send back and answer requests for you',
-  'points:read': 'See each child’s points history',
-  'rewards:read': 'See rewards and what the children redeemed',
-  'calendar:read': 'See the family calendar',
-  'meals:read': 'See the meal plan',
-  'screentime:grant': 'Give and end iPad time as you',
-  'tv:read': 'See the TVs, who is watching and TV history',
-  'tv:manage': 'Add, edit and remove TVs',
-  'tv:control': 'Let TVs online, turn them off, open and close them, as you',
   'tv:gate': 'Let gated TVs online (your router)',
   'tv:report': 'Report TVs turning on and off (Home Assistant)',
 };
 
-/** Which scopes each kind is offered. An assistant acts as you, for every child. */
-export const kindScopes: Record<CredentialKind, string[]> = {
-  service: ['household:read', 'children:read', 'screentime:read', 'learning:award', 'games:gate', 'tv:gate', 'tv:report', 'backup:copy'],
-  assistant: [
-    'household:read', 'children:read', 'today:read', 'today:complete', 'inbox:read', 'inbox:decide',
-    'points:read', 'rewards:read', 'calendar:read', 'meals:read', 'screentime:read', 'screentime:grant', 'tv:read', 'tv:manage', 'tv:control',
-  ],
-};
+/** The scopes on offer. A key has one of them. */
+export const serviceScopes: string[] = ['household:read', 'children:read', 'screentime:read', 'learning:award', 'games:gate', 'tv:gate', 'tv:report', 'backup:copy'];
 
-export const kindLabels: Record<CredentialKind, { label: string; detail: string }> = {
-  service: { label: 'Service', detail: 'A home server or automation, such as a router or a smart-home hub.' },
-  assistant: { label: 'Assistant', detail: 'An AI assistant that answers questions about the family’s day.' },
-};
+export const serviceKind = { label: 'Service', detail: 'A home server or automation, such as a router or a smart-home hub.' };
 
 export interface ChildRow {
   id: string;
@@ -80,7 +59,7 @@ export const children: ChildRow[] = [
 
 export const credentials: Credential[] = [
   { id: 'k1', kind: 'service', name: 'Home server', scopes: ['household:read', 'children:read'], allChildren: true, childIds: [], createdAt: 'Sep 2', awardRuleIds: [] },
-  { id: 'k2', kind: 'assistant', name: 'Kitchen assistant', scopes: ['children:read'], allChildren: false, childIds: ['c1', 'c2'], createdAt: 'Sep 9', expiresAt: 'Dec 9', awardRuleIds: [] },
+  { id: 'k2', kind: 'service', name: 'Kitchen screen', scopes: ['children:read'], allChildren: false, childIds: ['c1', 'c2'], createdAt: 'Sep 9', expiresAt: 'Dec 9', awardRuleIds: [] },
   { id: 'k4', kind: 'service', name: 'Minecraft server', scopes: ['learning:award'], allChildren: false, childIds: ['c1', 'c2'], createdAt: 'Sep 12', awardRuleIds: ['r1', 'r2'] },
 ];
 
