@@ -119,7 +119,7 @@ function Consent({ answer, decline }: { answer: ReturnType<typeof useAnswer>; de
       <PageHeader className="wrap-anywhere" title={`Use ${APP_NAME} in your Claude app?`} />
       <Panel className="grid gap-4 wrap-anywhere">
         <p><strong>What it does.</strong> In the Claude app you can ask about what is in {APP_NAME}, and have Claude suggest meals and chores. A suggestion waits in your Inbox until a parent adds it. Claude can be wrong.</p>
-        <p><strong>What it reads.</strong> What a question needs: your children’s first names, their chores and routines and what is done, points and rewards, their iPad and TV time, the meals with their notes, and the family calendar’s titles, times and who an event is for, all as you typed them. Never a calendar that you keep off the wall display, never a place, a guest or a note of an event, never your email address, and nothing about your house.</p>
+        <p><strong>What it reads.</strong> What a question needs: your children’s first names, their chores and routines and what is done, points and rewards, their iPad and TV time with the allowed hours, the meals with their notes, and the family calendar’s titles, times and who an event is for, all as you typed them. Never a calendar that you keep off the wall display, never a place, a guest or a note of an event, never your email address, and nothing about your house.</p>
       </Panel>
     </TwoColumns>
   );
