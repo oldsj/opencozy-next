@@ -452,34 +452,32 @@ async fn run() {
                           "house":HOUSE,"go2rtc":CAMERAS,"cameras":example.get("cameras"),
                           "groups":[{"label":"Deck","devices":["jellyfish-lamp","gull-fan"]}]});
 
-    fs::set_permissions(&key, Permissions::from_mode(0o644)).unwrap();
-    refused_at_startup(&dir, &settings).await;
     fs::set_permissions(&key, Permissions::from_mode(0o600)).unwrap();
-    let mut outside = settings.clone();
-    *outside.get_mut("listen").unwrap() = json!("192.0.2.1:7221");
-    refused_at_startup(&dir, &outside).await;
-    let assets = dir.join("pages/assets");
-    fs::create_dir(&assets).unwrap();
-    fs::write(assets.join("new.format"), "example").unwrap();
-    refused_at_startup(&dir, &settings).await;
-    assert!(
-        fs::read_to_string(dir.join("log"))
-            .unwrap()
-            .contains("new.format")
-    );
-    fs::rename(assets.join("new.format"), assets.join("license.txt")).unwrap();
     let catalog = dir.join("catalog.json");
-    assert!(
-        refused_at_startup(&dir, &settings)
-            .await
-            .contains("no catalog")
-    );
-    assert!(!catalog.exists());
+    let why = refused_at_startup(&dir, &settings).await;
+    assert!(why.contains("no catalog") && !catalog.exists());
     assert!(finished(command(&dir, &settings, &["new-catalog", "settings.json"])).await);
     assert_eq!(
         fs::metadata(&catalog).unwrap().permissions().mode() & 0o777,
         0o600
     );
+    // Only with a catalog can a start fail for these reasons. So ask for the reason.
+    fs::set_permissions(&key, Permissions::from_mode(0o644)).unwrap();
+    let why = refused_at_startup(&dir, &settings).await;
+    assert!(why.contains("key file only you can read"));
+    fs::set_permissions(&key, Permissions::from_mode(0o600)).unwrap();
+    for field in ["listen", "house", "go2rtc"] {
+        let mut outside = settings.clone();
+        *outside.get_mut(field).unwrap() = json!("192.0.2.1:7221");
+        let why = refused_at_startup(&dir, &outside).await;
+        assert!(why.contains("ports on 127.0.0.1"));
+    }
+    let assets = dir.join("pages/assets");
+    fs::create_dir(&assets).unwrap();
+    fs::write(assets.join("new.format"), "example").unwrap();
+    let why = refused_at_startup(&dir, &settings).await;
+    assert!(why.contains("new.format"));
+    fs::rename(assets.join("new.format"), assets.join("license.txt")).unwrap();
     let house = TcpListener::bind(HOUSE).await.unwrap();
     let cameras = TcpListener::bind(CAMERAS).await.unwrap();
     check_groups(&dir, &settings, &house).await;
@@ -575,6 +573,29 @@ async fn run() {
         assert!(card(&latest, json!({"is":"room","name":"Loft"})).is_some());
         assert_eq!(latest.pointer("/devices/6/state/on").unwrap(), false);
     }
+    // Something else under a name, or a lock without its sensor, is a new list
+    // as well. Then all is as before, with the IDs from before.
+    let plug = json!({"name":"jellyfish-lamp","kind":"plug","room":"Loft","state":{"on":false}});
+    let bolt = json!({"name":"barnacle-bolt","kind":"lock","state":"locked"});
+    let whole =
+        json!({"name":"barnacle-bolt","kind":"lock","door":"driftwood-door","state":"locked"});
+    let fan_only = json!({"is":"group","label":"Deck","devices":["gull-fan"]});
+    for (device, group, door) in [
+        (plug, &fan_only, true),
+        (lamp, &deck, true),
+        (bolt, &deck, false),
+        (whole, &deck, true),
+    ] {
+        changes
+            .write_all(format!("event: device\ndata: {device}\n\n").as_bytes())
+            .await
+            .unwrap();
+        for s in [&mut one, &mut two] {
+            let all = event(s, "all").await;
+            assert_eq!(card(&all, group.clone()), card(&latest, deck.clone()));
+            assert_eq!(card(&all, json!({"name":"barnacle-bolt"})).is_some(), door);
+        }
+    }
     // Every ID that a screen has heard is on the disk, and nobody else writes there now.
     let kept: Value = serde_json::from_slice(&fs::read(&catalog).unwrap()).unwrap();
     for entry in latest.get("catalog").unwrap().as_array().unwrap() {
@@ -620,7 +641,30 @@ async fn run() {
     answer("GET /../key", "", "", 404).await;
     check_day().await;
     drop(agent);
-    assert!(fs::read(dir.join("log")).unwrap().is_empty());
+    let left_out = "Left out of the groups, because they aren't fans or lamps: 1. \
+                    Check the groups in the settings.\n";
+    assert_eq!(fs::read_to_string(dir.join("log")).unwrap(), left_out);
+
+    // A group that has worked doesn't stop a later start, and the doors stay.
+    drop((one, two));
+    let again = start(&dir, &settings);
+    let mut changes = accept(&house, "GET /changes", true).await;
+    let mut screen = request("GET /house/changes", "", "").await;
+    event(&mut screen, "all").await;
+    let all = all.to_string().replace("\"light\"", "\"plug\"");
+    let reply = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\nevent: all\ndata: {all}\n\n"
+    );
+    changes.write_all(reply.as_bytes()).await.unwrap();
+    assert_eq!(
+        event(&mut screen, "house").await.get("house").unwrap(),
+        "connected"
+    );
+    let all = event(&mut screen, "all").await;
+    assert_eq!(card(&all, fan_only), card(&latest, deck));
+    assert!(card(&all, json!({"name":"barnacle-bolt"})).is_some());
+    drop(again);
+    assert_eq!(fs::read_to_string(dir.join("log")).unwrap(), left_out);
     fs::remove_dir_all(dir).unwrap();
 }
 

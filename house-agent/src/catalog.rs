@@ -180,6 +180,13 @@ impl Catalog {
         (list, complete)
     }
 
+    /// Whether a group ever had its place in the list, so that it has worked.
+    pub fn knows_group(&self, label: &str) -> bool {
+        self.things
+            .iter()
+            .any(|t| t.what.called() == ("group", label))
+    }
+
     fn has(&self, what: &What) -> bool {
         self.things.iter().any(|t| t.what == *what)
     }

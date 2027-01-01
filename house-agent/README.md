@@ -91,6 +91,11 @@ and what goes away and comes back has its old one.
   doesn't start, and never makes a new one by itself: every card would lose
   its meaning. Only this account may read it (mode `0600`), and it holds the
   names of things at home. Things that came after an old copy get new IDs.
+- **After restoring a copy, repeat every `rename` made since then, in the same
+  order and before the first start.** The old copy still has the old names. If
+  `front-bolt` became `side-bolt` and there is a new `front-bolt` now, the card
+  of the side door would show the front door. The agent can't notice this. So
+  make a new copy after each `rename`.
 - **A new name for the same thing:** stop the agent, change the name at the
   house or in the settings (also in a group), and run
   `house-agent rename device OLD NEW example.json` before the next start.
@@ -105,9 +110,12 @@ and what goes away and comes back has its old one.
 - **What the agent can't know:** a sensor that no lock names looks the same
   when there is no lock and when this key may not see it. It gets a card that
   says only open or closed. So give the agent both halves of a door, or none.
-- **Groups:** the house says what each device is, so a group with anything but
-  fans and lamps ends the start with its first list, not before. A group has
-  no order of its own. The page sends one for each device.
+- **Groups:** the house says what each device is, so a new group with anything
+  but fans and lamps ends the start with the house's first list, not before.
+  Once a group has its ID, the agent only leaves such a device out and says
+  so in its log: a lamp that became a plug must not take the doors off the
+  wall. A group has no order of its own. The page sends one for each device,
+  two at a time.
 - It holds 4,096 things, gone ones included. After that, or when it can't be
   saved, something new has no card, and the agent says so.
 

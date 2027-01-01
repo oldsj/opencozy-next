@@ -15,7 +15,7 @@ use tokio::time::{Instant, sleep, timeout_at};
 
 use crate::catalog::{Catalog, rooms};
 use crate::http::{self, Answer, BUSY, Problem};
-use crate::settings::{Settings, name_ok};
+use crate::settings::{Group, Settings, name_ok};
 use crate::{Agent, upstream};
 
 const SILENCE: Duration = Duration::from_secs(40);
@@ -123,6 +123,12 @@ fn event(kind: &str, value: Value) -> Bytes {
     Bytes::from(format!("event: {kind}\ndata: {value}\n\n"))
 }
 
+/// How many devices in this group may not be in one.
+fn misplaced(group: &Group, devices: &[Device]) -> usize {
+    let wrong = |d: &&Device| !d.can_be_grouped() && group.devices.contains(&d.name);
+    devices.iter().filter(wrong).count()
+}
+
 pub struct Feed {
     // Some from startup until a complete list arrives, and during each gap.
     silent_since: Option<String>,
@@ -132,6 +138,8 @@ pub struct Feed {
     /// What the screens have of it. It stays when the house goes silent.
     listed: Vec<Value>,
     groups: Groups,
+    /// How many devices in the groups may not be there.
+    left_out: usize,
 }
 
 #[derive(PartialEq)]
@@ -151,6 +159,7 @@ impl Feed {
             catalog,
             listed: Vec::new(),
             groups: Groups::Unchecked,
+            left_out: 0,
         };
         // The cameras have their place even before the house says a word.
         let (listed, complete) = feed.catalog.list(&[], &settings.cameras, &settings.groups);
@@ -167,6 +176,15 @@ impl Feed {
         if !complete {
             eprintln!("Can't save the catalog, so something new has no card for now.");
         }
+        let wrong = |g| misplaced(g, &self.devices);
+        let left_out = settings.groups.iter().map(wrong).sum();
+        if left_out > 0 && left_out != self.left_out {
+            eprintln!(
+                "Left out of the groups, because they aren't fans or lamps: {left_out}. \
+                 Check the groups in the settings."
+            );
+        }
+        self.left_out = left_out;
         let changed = self.listed != listed;
         self.listed = listed;
         changed
@@ -321,11 +339,12 @@ impl Agent {
                     }
                 }
                 if feed.groups == Groups::Unchecked {
-                    let grouped = |d: &Device| {
-                        let groups = &self.settings.groups;
-                        groups.iter().any(|g| g.devices.contains(&d.name))
+                    // Only for a group that never worked. Later, a device that
+                    // became something else must not take the doors off the wall.
+                    let bad = |g: &Group| {
+                        !feed.catalog.knows_group(&g.label) && misplaced(g, &devices) > 0
                     };
-                    if devices.iter().any(|d| grouped(d) && !d.can_be_grouped()) {
+                    if self.settings.groups.iter().any(bad) {
                         feed.groups = Groups::Bad;
                         return None;
                     }
