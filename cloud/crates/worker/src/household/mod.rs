@@ -27,6 +27,7 @@ mod live;
 mod local;
 mod locks;
 mod meals;
+mod notices;
 mod operator;
 mod people;
 mod points;

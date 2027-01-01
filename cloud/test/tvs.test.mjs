@@ -219,7 +219,7 @@ test("a TV that keeps trying asks the parents, and leaves them alone after a no"
   const asked = await question(den);
   assert.equal((await answer(asked, { answer: "not_now" })).body.prompt.state, "dismissed");
   const told = (await apple.to(phone, 2)).map(({ payload }) => payload.opencozy);
-  assert.deepEqual(told, [{ type: "approval.pending", itemId: asked.id, pendingCount: 1 }, { type: "approval.resolved", itemId: asked.id, pendingCount: 0 }]);
+  assert.deepEqual(told, [{ type: "approval.pending", itemId: asked.id, kind: "tv", version: 1, pendingCount: 1 }, { type: "approval.resolved", itemId: asked.id, pendingCount: 0 }]);
   assert.equal(await at.tries("tv-1"), "suppressed");
   await home.pass(5);
   assert.equal((await at.power("tv-1", "playing")).asking, true, "somebody has just turned it on");

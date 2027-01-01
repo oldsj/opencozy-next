@@ -10,7 +10,7 @@ use super::{
     inbox::Decision,
     live::Topic,
     people,
-    push::{self, What},
+    push::{self, ForChild, What},
     tvs, wakes, web_filter,
     work::{Change, Look, timestamp},
 };
@@ -396,15 +396,23 @@ fn end(
         EndScreenTimeBodyScope::Now => (End::Now, EndResultScope::Now),
         EndScreenTimeBodyScope::Queued => (End::Queued, EndResultScope::Queued),
     };
-    let (windows, cut, back, kept) = changed(change, caller, child, |ipad| {
+    let (windows, cut, back, kept, ran) = changed(change, caller, child, |ipad| {
+        // Also when another parent has ended it and the iPad hasn't locked yet.
+        let runs = |w: &Unlock| w.starts <= now.at && w.ends > now.at;
+        let ran = ipad.windows.iter().any(runs);
         let back = ipad.end_early(what, wanted.refund, now)?.put_back;
         let ending = ipad.windows.iter().filter(|w| w.ending.is_some());
         let unused: Vec<_> = ending.map(|w| w.ends - w.starts.max(now.at)).collect();
         settle(change, child, ipad)?;
         let kept = ipad.unlocked_until(now);
-        Ok((unused.len(), unused.iter().sum::<i64>(), back, kept))
+        Ok((unused.len(), unused.iter().sum::<i64>(), back, kept, ran))
     })?;
     wakes::begin(change, child)?;
+    let news = match what {
+        End::Now if ran => ForChild::TimeOver,
+        End::Now | End::Queued => ForChild::LaterTimeOver,
+    };
+    push::child(change, child, news)?;
     ok(&EndResult {
         cut_seconds: cut,
         ended_at: (what == End::Now).then(|| change.time()).transpose()?,
@@ -639,6 +647,12 @@ pub fn decide(
             "until": request.answer.and_then(|answer| answer.until).map(|until| until.0),
         }),
     )?;
+    let news = if yes {
+        ForChild::TimeGiven
+    } else {
+        ForChild::TimeRefused
+    };
+    push::child(change, child, news)?;
     let answer = if let Decision::Time(_) = decision {
         ok(&AnswerInboxItemAnswer {
             id: item,
@@ -654,6 +668,11 @@ pub fn decide(
         ok(&types::Decision { id: item, state })
     };
     answer.map(Some)
+}
+
+/// Until when this child's iPad time runs, if it still does.
+pub fn runs_until(look: &Look, child: Uuid) -> Result<Option<Moment>, Fault> {
+    Ok(load(look, child, None)?.unlocked_until(look.now))
 }
 
 fn events(
