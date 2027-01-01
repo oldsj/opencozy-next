@@ -17,12 +17,20 @@ pub struct Settings {
     pub listen: SocketAddrV4,
     pub house: SocketAddrV4,
     pub go2rtc: SocketAddrV4,
+    pub plans: Option<PlansSource>,
     pub cameras: Vec<Camera>,
     #[serde(default)]
     pub groups: Vec<Group>,
     pub pages: PathBuf,
     pub key_file: PathBuf,
     pub catalog_file: PathBuf,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlansSource {
+    pub port: u16,
+    pub owner: String,
 }
 
 #[derive(Deserialize)]
@@ -62,6 +70,13 @@ impl Settings {
         let mut settings: Self =
             serde_json::from_slice(&bytes).map_err(|_| "Check the settings.")?;
         let addresses = [settings.listen, settings.house, settings.go2rtc];
+        if let Some(plans) = &settings.plans
+            && (plans.port == 0
+                || addresses.iter().any(|a| a.port() == plans.port)
+                || !name_ok(&plans.owner))
+        {
+            return Err("Choose a separate plans port and a parent ID.");
+        }
         if addresses
             .iter()
             .any(|a| a.ip() != &Ipv4Addr::LOCALHOST || a.port() == 0)

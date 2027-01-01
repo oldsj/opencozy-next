@@ -69,14 +69,55 @@ Stop with Control-C. Restart to change settings, the key or the build.
 | `pages` | Read the build once. Serve `index.html` at `/` and `/display`, and known web files including `.ttf` and `.txt`. An unsupported file in `assets/` stops startup with its name. No links, directory listing or path lookup on requests. |
 | `house` | Pretend house on port 7210. The only requests with the bearer key are `GET /changes` and `PATCH /devices/NAME`. |
 | `go2rtc` | Guarded camera service on port 7240. Use `GET /api/frame.jpeg?src=NAME` and `GET /api/stream.mjpeg?src=NAME` only. |
+| `plans` | Optional. `{"port":7242,"owner":"60000000-0000-4000-8000-000000000001"}` connects one local plans reader to the ID of one parent. Leave it out to disable the path and both cards. |
 | `catalog_file` | What the ID of each card stands for. See below. |
 | `groups` | Optional. Up to 32 groups such as `{"label":"Porch and den lamps","devices":["jellyfish-lamp","lantern-fish"]}`, only of fans and lamps. |
 | `cameras` | Up to 32 named sources. Both `/house/cameras/NAME/still.jpg` and `/house/cameras/NAME/live` refuse cameras marked `needs_pin`. Only stills accept an optional `?t=` followed by 1–16 digits for a fresh picture. No screen query or headers reach the camera service. |
 
-All three sockets must use `127.0.0.1` and distinct ports. Names use 1 to 40
+All sockets must use `127.0.0.1` and distinct ports. Names use 1 to 40
 lowercase letters, digits or dashes. No redirects or system proxies. There is
 no screen sign-in. Anyone able to use that loopback port can act with the
 agent's rights. Keep it off the network and use made-up data only.
+
+## One parent's plans
+
+**Only on this computer.** Before any screen on the network gets plans, it
+must prove to the agent whose screen it is. That part isn't built. A browser
+check can't protect this port from other programs on the computer.
+The built-in family wall stays a shared display even with `plans` set.
+Use Office in the click-through to see a made-up personal display.
+
+The reader has its own package and lock file. From `house-agent/plans`,
+copy `example.json` to `local/settings.json` and run
+`cargo run --locked -- local/settings.json`. Set `token_file` relative to
+the settings file, for example `todoist.key` beside it. Only the reader
+needs this file. It must be a regular file owned by the running account
+with mode `0600`. Keep both files outside the pages and version control.
+Restart to change them. Match the reader's `port` in the agent's `plans`.
+
+The reader asks Todoist for projects, completed tasks and open tasks every
+two minutes. Only GET over TLS to `api.todoist.com`, with no redirects.
+One poll gets 90 seconds and 100 requests, each at most 15 seconds and
+2 MiB. It follows cursors in each 84-day window of completions. It counts
+minutes, hours and eight-hour days in direct children of the uniquely
+named `parent_project` that have a positive goal in hours in `goals`.
+`start` is a date like `2026-01-05` or `week` for Monday at midnight in
+`time_zone`. That clock also decides which tasks are due today.
+Timed tasks come first within each date, then tasks without a time.
+
+Only a complete poll replaces the answer in memory. A failure doubles
+the wait up to 32 minutes, or longer if Todoist asks. `GET /plans` says
+`loading` before the first answer. A `ready` answer has `last_ok`,
+`age_seconds`, `stale` and `data` with projects and up to 64 tasks,
+overdue first, then today's, and a count of the rest. At one hour, or
+after a failed first poll, it says `unknown` with no tasks or totals.
+
+The agent serves `GET /house/plans` only when configured. It accepts up to
+256 KiB, rebuilds the known fields and sends no caller headers upstream.
+The house stream advertises only the source's parent ID. The app checks
+that ID against the display session and requires the parent's own view.
+The editor offers Tasks and Hours to that parent. Training is an example
+in the click-through only. Plans never go to the cloud or into the saved day.
 
 ## What the ID of a card stands for
 

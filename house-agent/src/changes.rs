@@ -210,7 +210,8 @@ impl Feed {
             json!({
                 "house": self.status(), "since": self.silent_since,
                 "rooms": rooms(&self.devices, cameras), "devices": self.devices,
-                "cameras": cameras, "catalog": self.listed
+                "cameras": cameras, "catalog": self.listed,
+                "plans_owner": settings.plans.as_ref().map(|p| &p.owner)
             }),
         )
     }
