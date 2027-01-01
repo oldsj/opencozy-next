@@ -6,6 +6,8 @@ import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
+import { appName } from './scripts/app-name.ts';
+
 // /sw.js: src/offline/worker.js with the list of this build's files, so the wall and a child's page
 // open without a network.
 const offlineWorker = (): Plugin => ({
@@ -26,6 +28,7 @@ const offlineWorker = (): Plugin => ({
 // page to the server, so the browser sees one origin, as in production.
 export default defineConfig({
   plugins: [react(), tailwindcss(), offlineWorker()],
+  define: appName,
   server: {
     port: 5173,
     strictPort: true,

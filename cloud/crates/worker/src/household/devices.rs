@@ -45,7 +45,11 @@ const SILENT_S: i64 = 3 * DAY_S;
 const APP_ENDS_SOON_S: i64 = 30 * DAY_S;
 const DAY_S: i64 = 24 * 60 * 60;
 /// What a locked device shows until a parent writes something else.
-const LOCKED: &str = "Earn time on the chore board, then spend your points in OpenCozy.";
+const LOCKED: &str = concat!(
+    "Earn time on the chore board, then spend your points in ",
+    env!("APP_NAME"),
+    "."
+);
 
 pub const STEPS: &[&str] = &["
     -- What a credential doesn't say about a child's device.

@@ -100,7 +100,7 @@ gen-check-go: ## Regenerate Go from its own frozen contract and SQL; fail if tha
 ## ---- Checks ----------------------------------------------------------------------------
 
 .PHONY: lint
-lint: lint-web lint-api ## Web and contract linters
+lint: lint-web lint-api lint-name ## Web and contract linters, and that the app's name is written once
 
 .PHONY: fmt
 fmt: ## Fix what the web linter can
@@ -117,6 +117,10 @@ lint-web:
 .PHONY: lint-api
 lint-api:
 	cd web && pnpm exec redocly lint ../api/openapi.yaml --config ../redocly.yaml
+
+.PHONY: lint-name
+lint-name: ## No text in the web app, the server or the native apps has the name typed in (name.xcconfig)
+	node web/scripts/name-check.mjs
 
 .PHONY: design
 design: ## Design system (web/design): build the previews, then check tokens, @dsCard markers, axe

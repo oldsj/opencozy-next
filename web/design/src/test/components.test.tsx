@@ -414,10 +414,10 @@ describe('slice one: Today and pairing', () => {
   });
 
   it('a connection banner says when data was last updated, and nothing when live', () => {
-    const { rerender, container } = render(<ConnectionBanner status="stale" lastUpdated="4:12 pm" />);
+    const { rerender, container } = render(<ConnectionBanner app="The app" status="stale" lastUpdated="4:12 pm" />);
     expect(screen.getByRole('status')).toHaveTextContent('This may be out of date');
     expect(screen.getByRole('status')).toHaveTextContent('Last updated 4:12 pm.');
-    rerender(<ConnectionBanner status="live" lastUpdated="4:12 pm" />);
+    rerender(<ConnectionBanner app="The app" status="live" lastUpdated="4:12 pm" />);
     expect(container).toBeEmptyDOMElement();
   });
 

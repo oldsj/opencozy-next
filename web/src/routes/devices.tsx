@@ -23,6 +23,7 @@ import {
   ListDetail,
 } from '@app/design';
 
+import { APP_NAME } from '../app-name';
 import { $api, errorMessage, useAttempts, type Child, type Device, type DevicePairingOffer } from '../api/client';
 import { EditSheet, useOpenEditor, useChanged } from '../edits';
 import { useFamilyTime } from '../offline/clock';
@@ -172,7 +173,7 @@ export function DevicesPage() {
         open={pairing !== null}
         onClose={() => { setPairing(null); }}
         title={pairing?.child ? `Pair a device for ${pairing.child.name}` : 'Pair a device'}
-        description={pairing?.child ? `On ${pairing.child.name}’s iPad, open the OpenCozy app and scan this code, or type it in.` : 'Whose device is it?'}
+        description={pairing?.child ? `On ${pairing.child.name}’s iPad, open the ${APP_NAME} app and scan this code, or type it in.` : 'Whose device is it?'}
       >
         {pairing && !pairing.child && (
           <ChoiceGroup

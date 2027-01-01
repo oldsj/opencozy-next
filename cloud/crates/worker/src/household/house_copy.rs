@@ -9,6 +9,7 @@ use super::{
     work::Look,
 };
 use crate::{
+    APP_NAME,
     answer::{Answer, file, words},
     fault::{Fault, refuse, refused},
 };
@@ -42,7 +43,7 @@ pub fn totals(look: &Look, caller: &Caller) -> Result<Answer, Fault> {
     whole_family(caller)?;
     let at = look.time()?.to_zoned_datetime(look.now.zone.clone());
     let mut text = format!(
-        "OpenCozy: points and screen time\n{}\n",
+        "{APP_NAME}: points and screen time\n{}\n",
         at.strftime("%A, %B %-d, %Y, %-I:%M %p %Z")
     );
     let moved = since_switch::moved(look)?;
@@ -90,7 +91,8 @@ pub fn totals(look: &Look, caller: &Caller) -> Result<Answer, Fault> {
             archived.len()
         );
     }
-    text += "\nFor a parent, if OpenCozy is gone and the family goes on in another app:\n";
+    text +=
+        &format!("\nFor a parent, if {APP_NAME} is gone and the family goes on in another app:\n");
     if moved {
         text += "- If that app still has the numbers from the day of the move, add or take off only what stands under \"Since then\". A child who is new gets \"Now\".\n";
     }

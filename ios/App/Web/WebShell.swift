@@ -342,7 +342,7 @@ struct UnreachableView: View {
         ContentUnavailableView {
             Label(side.unreachableMessage, systemImage: "wifi.exclamationmark")
         } description: {
-            if side == .old { Text("OpenCozy only answers on the home network. Connect to Wi-Fi at home or turn on the VPN.") }
+            if side == .old { Text("\(AppName.text) only answers on the home network. Connect to Wi-Fi at home or turn on the VPN.") }
         } actions: {
             Button("Try again", action: retry).buttonStyle(.borderedProminent)
         }

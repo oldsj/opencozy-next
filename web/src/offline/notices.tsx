@@ -1,5 +1,6 @@
 import { AppFrame, Button, ConnectionBanner, EmptyState, Notice } from '@app/design';
 
+import { APP_NAME } from '../app-name';
 import { timeOrDay, weekday } from './clock';
 import { useDevice } from './on-device';
 
@@ -14,8 +15,8 @@ export function DeviceNotices({ now, skew, timeZone }: { now: number; skew: numb
   return (
     <>
       {status === 'offline' && (
-        <ConnectionBanner status="offline" lastUpdated={since === undefined ? undefined : timeOrDay(since + skew, now, timeZone)}>
-          {waiting > 0 ? `${waiting === 1 ? '1 tick is' : `${String(waiting)} ticks are`} saved and will be sent. Everything else waits until OpenCozy is back.` : undefined}
+        <ConnectionBanner app={APP_NAME} status="offline" lastUpdated={since === undefined ? undefined : timeOrDay(since + skew, now, timeZone)}>
+          {waiting > 0 ? `${waiting === 1 ? '1 tick is' : `${String(waiting)} ticks are`} saved and will be sent. Everything else waits until ${APP_NAME} is back.` : undefined}
         </ConnectionBanner>
       )}
       {refused.length > 0 && (
@@ -35,14 +36,14 @@ export function DeviceNotices({ now, skew, timeZone }: { now: number; skew: numb
 
 /** In place of a list that is over: midnight passed, and today's hasn't arrived. */
 export function NoListYet() {
-  return <EmptyState title="Today’s list isn’t here yet" description="A new day has started. Its list shows as soon as OpenCozy is back." />;
+  return <EmptyState title="Today’s list isn’t here yet" description={`A new day has started. Its list shows as soon as ${APP_NAME} is back.`} />;
 }
 
 /** Nothing saved to show, and no answer. */
 export function CantReach() {
   return (
     <AppFrame contentClassName="grid place-content-center">
-      <EmptyState title="Can’t reach OpenCozy" description="It keeps trying by itself." />
+      <EmptyState title={`Can’t reach ${APP_NAME}`} description="It keeps trying by itself." />
     </AppFrame>
   );
 }

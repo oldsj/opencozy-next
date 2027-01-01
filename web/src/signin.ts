@@ -1,9 +1,10 @@
 // Signing in happens at /signin, outside the app: Google asks who it is, then the server sets the
 // session and comes back to `next` (api/src/openapi.yaml, "Signing in").
+import { APP_NAME } from './app-name';
 
 /** The codes a failed sign-in comes back to /login with. */
 const errorTexts = {
-  no_adult: 'No adult here uses that Google account. Try another one, or ask whoever set up OpenCozy.',
+  no_adult: `No adult here uses that Google account. Try another one, or ask whoever set up ${APP_NAME}.`,
   sign_in_failed: 'Signing in didn’t finish. Try again.',
   kid_device: 'This is a child’s device. Sign in on your own phone or computer.',
 } as const;

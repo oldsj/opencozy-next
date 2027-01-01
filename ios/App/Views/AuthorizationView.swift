@@ -12,7 +12,7 @@ struct AuthorizationView: View {
             Label("Screen Time permission", systemImage: "hourglass")
         } description: {
             VStack(spacing: 12) {
-                Text("OpenCozy locks chosen apps until points are spent on screen time. A parent in this device's Family Sharing group needs to approve.")
+                Text("\(AppName.text) locks chosen apps until points are spent on screen time. A parent in this device's Family Sharing group needs to approve.")
                 if model.authorizationStatus == .denied {
                     Text("Permission was declined. Ask a parent to try again.")
                         .foregroundStyle(.orange)

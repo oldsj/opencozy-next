@@ -1,0 +1,4 @@
+// The name people see, for the web app, the server and both native apps. They all read this one line when they are built.
+// What devices, saved data or the other side know by its exact text isn't part of it and stays as it is when the name
+// changes: AGENTS.md, "The name".
+APP_NAME = OpenCozy
