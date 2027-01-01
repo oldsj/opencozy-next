@@ -189,6 +189,8 @@ paths:
     $ref: phones.yaml#/webSession
   /phone/session/push:
     $ref: phones.yaml#/phonePush
+  /phone/notifications/{itemId}:
+    $ref: phones.yaml#/notification
   /phones:
     $ref: phones.yaml#/phones
   /push/mute:

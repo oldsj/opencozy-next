@@ -134,7 +134,7 @@ function ViewForm({ view, kids, children, onSave }: { view: View | undefined; ki
     ...knownKinds.map((kind): ViewCard => ({ kind, size: 'full' })),
     ...kids.map(({ id }): ViewCard => ({ kind: 'today', childId: id, size: 'full' })),
     ...(mine ? local?.personalKinds ?? [] : []).map((kind): ViewCard => ({ kind, size: 'full' })),
-    ...Array.from(local?.catalog.keys() ?? [], (houseCardId): ViewCard => ({ kind: 'house', houseCardId, size: 'half' })),
+    ...(local?.choices ?? []).map((houseCardId): ViewCard => ({ kind: 'house', houseCardId, size: 'half' })),
   ];
   const left = cards.length < MOST_CARDS ? some.filter((s) => !cards.some((c) => cardKey(c) === cardKey(s))) : [];
   const move = (i: number, by: -1 | 1) => { setCards((old) => moved(old, i, by)); };

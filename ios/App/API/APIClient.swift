@@ -450,22 +450,6 @@ enum BaseURL {
     static let loopbackHosts: Set<String> = ["localhost", "127.0.0.1", "::1", "[::1]"]
 }
 
-extension URLSession {
-    /// The answer of the server that was asked. A redirect counts as the answer: following it would
-    /// take the request, and a bearer token with it, wherever it points. Cookies are neither sent nor
-    /// kept; only the web view has any.
-    func answer(to request: URLRequest) async throws -> (Data, URLResponse) {
-        var request = request
-        request.httpShouldHandleCookies = false
-        return try await data(for: request, delegate: NoRedirects())
-    }
-
-    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
-        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest) async -> URLRequest? { nil }
-    }
-}
-
 private extension HTTPURLResponse {
     var cookies: [HTTPCookie] {
         guard let url, let headers = allHeaderFields as? [String: String] else { return [] }

@@ -14,5 +14,10 @@
 	<array>
 		<string>$(OPENCOZY_APP_GROUP)</string>
 	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(OPENCOZY_BUNDLE_ID)</string>
+		<string>$(AppIdentifierPrefix)$(OPENCOZY_BUNDLE_ID).phone</string>
+	</array>
 </dict>
 </plist>

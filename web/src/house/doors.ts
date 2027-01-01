@@ -8,17 +8,16 @@ export interface Entrance {
   sensor: Device | undefined;
 }
 
-// Pair before applying the wall's display preferences. Hiding a second lock
-// must never make an ambiguous sensor safe to use for the first one.
+// Only the house says which sensor is on a lock's door, never the room: two
+// doors can be in one. A lock without a sensor of its own isn't known.
 export function entrances(devices: Device[]): Entrance[] {
   const locks = devices.filter(d => d.kind === 'lock');
   const sensors = devices.filter(d => d.kind === 'door');
   const paired = new Set<Device>();
   const cards: Entrance[] = [];
   for (const lock of locks) {
-    const sameRoom = (d: Device) => d.room === lock.room;
-    const matches = sensors.filter(sameRoom);
-    const sensor = lock.room && matches.length === 1 && locks.filter(sameRoom).length === 1 ? matches[0] : undefined;
+    const shared = locks.some(other => other !== lock && other.door === lock.door);
+    const sensor = lock.door && !shared ? sensors.find(d => d.name === lock.door) : undefined;
     if (sensor) paired.add(sensor);
     cards.push({ id: 'door-' + lock.name, title: label(sensor ?? lock), lock, sensor });
   }

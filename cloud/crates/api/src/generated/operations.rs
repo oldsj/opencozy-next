@@ -120,6 +120,7 @@ pub enum Operation {
     GetMealWeek,
     SetMeal,
     ClearMeal,
+    GetPhoneNotification,
     GetPhoneSession,
     PhoneSignOut,
     RegisterPhonePush,
@@ -285,6 +286,7 @@ impl Operation {
         Self::GetMealWeek,
         Self::SetMeal,
         Self::ClearMeal,
+        Self::GetPhoneNotification,
         Self::GetPhoneSession,
         Self::PhoneSignOut,
         Self::RegisterPhonePush,
@@ -1796,6 +1798,19 @@ impl Operation {
                 recorded: true,
                 body_limit: 65536,
             },
+            Self::GetPhoneNotification => &Rule {
+                id: "getPhoneNotification",
+                method: "GET",
+                path: "/phone/notifications/{itemId}",
+                actors: &[Kind::Phone],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: false,
+                recorded: false,
+                body_limit: 65536,
+            },
             Self::GetPhoneSession => &Rule {
                 id: "getPhoneSession",
                 method: "GET",
@@ -2880,6 +2895,7 @@ pub enum MealsChange {
 /// `phones`, GET.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PhonesRead {
+    GetPhoneNotification { item_id: Uuid },
     GetPhoneSession,
     ListPhoneSessions,
     GetPushMute,
@@ -3461,6 +3477,9 @@ pub fn read(
             date: parameters.read("date")?,
             slot: parameters.read("slot")?,
             query: from_query(query, &[("expectedVersion", Written::Whole)])?,
+        }),
+        Operation::GetPhoneNotification => Request::PhonesRead(PhonesRead::GetPhoneNotification {
+            item_id: parameters.read("itemId")?,
         }),
         Operation::GetPhoneSession => Request::PhonesRead(PhonesRead::GetPhoneSession),
         Operation::PhoneSignOut => Request::PhonesChange(PhonesChange::PhoneSignOut),
