@@ -93,9 +93,9 @@ const front = createServer((asked, answer) => {
   }
   if (pathname === "/mcp") {
     // Access takes a token that it gave to Claude. Here a parent's address is that token.
-    const email = /^Bearer (\S+@\S+)$/.exec(asked.headers.authorization ?? "")?.[1];
-    if (!people.some((one) => email && one.email === email)) return answer.writeHead(401, { "WWW-Authenticate": "Bearer" }).end();
-    return pass(asked, answer, { "cf-access-jwt-assertion": claudeToken(email) });
+    const parent = people.find(({ email }) => email && asked.headers.authorization === `Bearer ${email}`);
+    if (!parent) return answer.writeHead(401, { "WWW-Authenticate": "Bearer" }).end();
+    return pass(asked, answer, { "cf-access-jwt-assertion": claudeToken(parent.email) });
   }
   if (pathname !== "/signin") return pass(asked, answer);
   const one = people[searchParams.get("as")];

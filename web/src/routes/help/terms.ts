@@ -31,7 +31,9 @@ export function addressProblem(address: string) {
   const url = URL.parse(address);
   if (!url || url.protocol !== 'https:' || url.username || url.password) return 'Enter an https address without a username or password.';
   const host = url.hostname.replace(/\.+$/, '');
-  if (host === 'openai.com' || host.endsWith('.openai.com')) return 'For OpenAI, choose OpenAI above.';
-  if (host === 'generativelanguage.googleapis.com' || host.endsWith('aiplatform.googleapis.com') || host === 'gemini.google.com') return googleWarning;
+  // As the server does (NOT_COMPATIBLE in ai.rs): the name itself and everything below it.
+  const under = (name: string) => host === name || host.endsWith(`.${name}`);
+  if (under('openai.com') || under('openai.azure.com')) return 'For OpenAI, choose OpenAI above.';
+  if (under('googleapis.com') || under('gemini.google.com')) return googleWarning;
   return undefined;
 }
