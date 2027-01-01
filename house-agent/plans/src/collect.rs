@@ -8,7 +8,7 @@ use jiff::tz::TimeZone;
 use serde::Deserialize;
 
 use crate::settings::Settings;
-use crate::todoist::{Failed, Result, Round};
+use crate::todoist::{Failed, FailureKind, Result, Round};
 use crate::wire::{Data, Project, Task};
 
 #[derive(Deserialize)]
@@ -78,10 +78,12 @@ async fn projects(round: &mut Round<'_>, settings: &Settings) -> Result<HashMap<
         })
         .await?;
     let mut parents = folders.iter().filter(|p| p.name == settings.parent_project);
-    let parent = parents.next().ok_or_else(Failed::default)?;
-    if parents.next().is_some() {
-        return Err(Failed::default());
-    }
+    let (Some(parent), None) = (parents.next(), parents.next()) else {
+        return Err(Failed {
+            kind: FailureKind::Parent,
+            ..Failed::default()
+        });
+    };
     let mut work = HashMap::new();
     for folder in folders
         .iter()

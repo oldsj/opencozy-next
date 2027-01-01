@@ -105,8 +105,18 @@ named `parent_project` that have a positive goal in hours in `goals`.
 `time_zone`. That clock also decides which tasks are due today.
 Timed tasks come first within each date, then tasks without a time.
 
-Only a complete poll replaces the answer in memory. A failure doubles
-the wait up to 32 minutes, or longer if Todoist asks. `GET /plans` says
+The reader logs the first failure and any change in the kind of failure.
+After a successful poll, it resumes the two-minute schedule and logs
+the next failure even if it's the same kind. It always honors a longer
+wait requested by Todoist.
+
+| Log line | What to check |
+| --- | --- |
+| `Todoist refused the token.` | Todoist returned 401 or 403. Check the token file and its account's access. The reader waits 32 minutes. |
+| `The parent project is missing or has a duplicate name.` | Exactly one project visible to the account must match `parent_project`. Check the spelling and duplicate names. The reader waits 32 minutes. |
+| `No usable answer from Todoist. The service may be busy.` | The request failed, timed out or returned unusable data. Check the connection if it persists. The reader tries again after 4 minutes, then 8, 16 and 32 minutes. |
+
+Only a complete poll replaces the answer in memory. `GET /plans` says
 `loading` before the first answer. A `ready` answer has `last_ok`,
 `age_seconds`, `stale` and `data` with projects and up to 64 tasks,
 overdue first, then today's, and a count of the rest. At one hour, or

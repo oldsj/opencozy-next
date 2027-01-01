@@ -28,17 +28,18 @@ use tokio::time::{sleep, timeout};
 
 use collect::collect;
 use settings::Settings;
-use todoist::{Failed, Todoist};
+use todoist::{Failed, FailureKind, Todoist};
 use wire::{Data, MAX_BYTES, Plans};
 
 const INTERVAL: Duration = Duration::from_secs(120);
+const MAX_PAUSE: Duration = Duration::from_secs(32 * 60);
 const HOUR: u64 = 3600;
 
 #[derive(Default)]
 struct Cache {
     last: Option<Timestamp>,
     data: Option<Data>,
-    misses: u32,
+    failure: Option<(FailureKind, Duration)>,
 }
 
 impl Cache {
@@ -52,22 +53,38 @@ impl Cache {
             Ok(data) => {
                 self.last = Some(now);
                 self.data = Some(data);
-                self.misses = 0;
+                self.failure = None;
                 INTERVAL
             }
-            Err(Failed(wait)) => {
-                if self.misses == 0 {
-                    let _ = writeln!(log, "Couldn't refresh plans. Will try again later.");
+            Err(Failed { kind, retry_after }) => {
+                let previous = self.failure.filter(|(last, _)| *last == kind);
+                if previous.is_none() {
+                    let message = match kind {
+                        FailureKind::Token => "Todoist refused the token.",
+                        FailureKind::Parent => {
+                            "The parent project is missing or has a duplicate name."
+                        }
+                        FailureKind::Service => {
+                            "No usable answer from Todoist. The service may be busy."
+                        }
+                    };
+                    let _ = writeln!(log, "{message}");
                 }
-                self.misses = (self.misses + 1).min(4);
-                wait.max(INTERVAL * (1 << self.misses))
+                let pause = match kind {
+                    FailureKind::Token | FailureKind::Parent => MAX_PAUSE,
+                    FailureKind::Service => {
+                        (previous.map_or(INTERVAL, |(_, delay)| delay) * 2).min(MAX_PAUSE)
+                    }
+                };
+                self.failure = Some((kind, pause));
+                retry_after.max(pause)
             }
         }
     }
 
     fn answer(&mut self, now: Timestamp) -> Plans {
         let Some(last) = self.last else {
-            return if self.misses == 0 {
+            return if self.failure.is_none() {
                 Plans::Loading
             } else {
                 Plans::Unknown {
@@ -83,7 +100,7 @@ impl Cache {
             return Plans::Ready {
                 last_ok: last.to_string(),
                 age_seconds: age,
-                stale: self.misses > 0,
+                stale: self.failure.is_some(),
                 data: data.clone(),
             };
         }

@@ -95,11 +95,50 @@ async fn refused(now: Timestamp) -> todoist::Result<Data> {
 #[tokio::test]
 async fn a_refused_token_and_error_body_never_reach_the_log() {
     let mut log = Vec::new();
-    let now = Timestamp::now();
-    let wait = Cache::default().update(now, refused(now).await, &mut log);
-    assert_eq!(wait, Duration::from_secs(720));
-    let line = String::from_utf8(log).unwrap();
-    assert!(!line.is_empty() && !line.contains(WRONG) && !line.contains(TITLE));
+    let (now, data) = week().await;
+    let mut cache = Cache::default();
+    let wait = cache.update(now, refused(now).await, &mut log);
+    assert_eq!(wait, Duration::from_secs(32 * 60));
+
+    let (api, requests) = pretend(vec![
+        (403, json!({"error_extra":{"retry_after":3600}})),
+        (200, json!({"results":[]})),
+        (
+            200,
+            json!({"results":[
+                {"id":"one","name":"Park exhibits"}, {"id":"two","name":"Park exhibits"}
+            ]}),
+        ),
+        (503, json!({"error":TITLE})),
+        (503, json!({"error":WRONG})),
+        (429, json!({"error_extra":{"retry_after":1200}})),
+    ])
+    .await;
+    for seconds in [3600, 1920, 1920, 240, 480, 1200] {
+        let result = collect(api.round(), &settings(), now).await;
+        assert_eq!(
+            cache.update(now, result, &mut log),
+            Duration::from_secs(seconds)
+        );
+    }
+    requests.await.unwrap();
+    assert_eq!(cache.update(now, Ok(data), &mut log), INTERVAL);
+    assert_eq!(
+        cache.update(now, Err(Failed::default()), &mut log),
+        INTERVAL * 2
+    );
+
+    let lines = String::from_utf8(log).unwrap();
+    assert!(!lines.contains(WRONG) && !lines.contains(TITLE) && !lines.contains("Park exhibits"));
+    assert_eq!(
+        lines.lines().collect::<Vec<_>>(),
+        [
+            "Todoist refused the token.",
+            "The parent project is missing or has a duplicate name.",
+            "No usable answer from Todoist. The service may be busy.",
+            "No usable answer from Todoist. The service may be busy.",
+        ]
+    );
 }
 
 #[tokio::test]

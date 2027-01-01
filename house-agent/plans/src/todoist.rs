@@ -23,8 +23,19 @@ const HOSTNAME: &str = "api.todoist.com";
 const MAX_PAGE: usize = 2 * 1024 * 1024;
 const MAX_REQUESTS: usize = 100;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FailureKind {
+    Token,
+    Parent,
+    #[default]
+    Service,
+}
+
 #[derive(Debug, Default)]
-pub struct Failed(pub Duration);
+pub struct Failed {
+    pub kind: FailureKind,
+    pub retry_after: Duration,
+}
 
 pub type Result<T> = std::result::Result<T, Failed>;
 
@@ -92,6 +103,10 @@ impl Todoist {
         driver.spawn(connection);
         let reply = sender.send_request(request).await.map_err(failed)?;
         if reply.status() != StatusCode::OK {
+            let kind = match reply.status() {
+                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => FailureKind::Token,
+                _ => FailureKind::Service,
+            };
             let wait = reply
                 .headers()
                 .get(RETRY_AFTER)
@@ -111,7 +126,10 @@ impl Todoist {
                 .and_then(|e| e.pointer("/error_extra/retry_after")?.as_u64())
                 .map(Duration::from_secs)
                 .unwrap_or_default();
-            return Err(Failed(wait.max(extra)));
+            return Err(Failed {
+                kind,
+                retry_after: wait.max(extra),
+            });
         }
         Ok(Limited::new(reply.into_body(), MAX_PAGE)
             .collect()
