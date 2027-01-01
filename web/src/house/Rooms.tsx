@@ -1,9 +1,10 @@
 import { ChevronRight, Droplets, Fan, Lamp, Plug, Thermometer, type LucideIcon } from 'lucide-react';
 import { Button, Widget, cx } from '@app/design';
-import { label, type Device, type Setting } from './client';
+import type { HouseItem } from './catalog';
+import { label, placed, type Device, type Setting } from './client';
 import { useHouse } from './house';
 
-const icons: Record<string, LucideIcon> = { light: Lamp, fan: Fan, plug: Plug, switch: Plug };
+export const icons: Record<string, LucideIcon> = { light: Lamp, fan: Fan, plug: Plug, switch: Plug };
 // Anything but a clear yes or no is not known, never "Off".
 const settingOf = ({ state }: Device) => state !== null && typeof state === 'object' && 'on' in state && typeof state.on === 'boolean' ? state : undefined;
 
@@ -17,13 +18,14 @@ function read(device: Device) {
   return 'On';
 }
 
-function Switch({ device, detail, compact }: { device: Device; detail: boolean; compact: boolean }) {
+function Switch({ device, detail = false, compact = false, title = label(device) }: {
+  device: Device; detail?: boolean; compact?: boolean; title?: string;
+}) {
   const { house, view } = useHouse();
   const { name, kind } = device;
   const setting = settingOf(device);
   const order = view.orders[name];
   const Icon = icons[kind] ?? Plug;
-  const title = label(device);
   const nameOnCard = compact && kind === 'fan' ? 'Fan' : compact && kind === 'light' ? 'Light' : title;
   const caption = order?.pending ? 'On its way…' : order?.problem ?? read(device);
   const send = (value: Setting) => { void house.order(name, value); };
@@ -63,15 +65,44 @@ function Leak({ device }: { device: Device }) {
   );
 }
 
-export function RoomCard({ room, devices, open, fullLabels = false }: {
-  room: string; devices: Device[]; open?: () => void; fullLabels?: boolean;
+// One switch for all of them, and each with its own answer below. On when one
+// is on. One that isn't known is said, and never counts as off.
+export function GroupCard({ item: { id, title, devices } }: { item: Extract<HouseItem, { kind: 'group' }> }) {
+  const { house, view } = useHouse();
+  const known = devices.flatMap(d => settingOf(d) ?? []);
+  const missing = devices.length - known.length;
+  const on = known.some(setting => setting.on);
+  const busy = view.switching.has(id) || devices.some(d => view.orders[d.name]?.pending);
+  const reading = on ? 'On' : missing ? '' : 'Off';
+  const unknown = !missing ? '' : known.length ? String(missing) + ' not known' : 'Not known';
+  const caption = busy ? 'On its way…' : [reading, unknown].filter(Boolean).join(' · ');
+  const Icon = devices.every(d => d.kind === 'fan') ? Fan : Lamp;
+  return (
+    <Widget title={title} icon={Icon} className="house-room">
+      <div className="house-stack">
+        <button type="button" className={cx('house-switch', on && 'is-on')} disabled={!known.length || busy}
+          aria-pressed={on || (missing ? 'mixed' : false)} aria-label={title + ' · ' + caption}
+          onClick={() => { void house.orderGroup(id, !on); }}>
+          <Icon size={21} aria-hidden />
+          <span>All<strong aria-live="polite">{caption}</strong></span>
+        </button>
+        <div className="house-controls">
+          {devices.map(d => <Switch key={d.name} device={d} title={placed(d)} />)}
+        </div>
+      </div>
+    </Widget>
+  );
+}
+
+export function RoomCard({ room, devices, open, fullLabels = false, icon }: {
+  room: string; devices: Device[]; open?: () => void; fullLabels?: boolean; icon?: LucideIcon | undefined;
 }) {
   const { view } = useHouse();
   const temperature = devices.find(d => d.kind === 'temperature')?.state;
   const degrees = temperature !== null && typeof temperature === 'object' && 'fahrenheit' in temperature && Number.isFinite(temperature.fahrenheit) ? String(temperature.fahrenheit) + '°F'
     : temperature ? 'Not known' : '';
   return (
-    <Widget title={room} icon={devices.some(d => d.kind === 'leak') ? Droplets : temperature ? Thermometer : Lamp} className="house-room"
+    <Widget title={room} icon={icon ?? (devices.some(d => d.kind === 'leak') ? Droplets : temperature ? Thermometer : Lamp)} className="house-room"
       action={open ? (
         <button className="house-more" type="button" aria-label={'Open ' + room} disabled={view.house === 'silent'} onClick={open}>
           {degrees || 'More'}<ChevronRight size={19} aria-hidden />

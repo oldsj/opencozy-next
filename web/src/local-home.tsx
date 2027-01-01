@@ -7,12 +7,10 @@ import type { LoadPicture } from './house/frames';
 
 export type Personal = 'tasks' | 'hours' | 'training';
 
-// Today only the click-through has the house's private card list, the
-// installed controls or a source for an individual parent's cards.
+// Today only the click-through has the installed controls or a source for an
+// individual parent's cards. What a card stands for comes from the house.
 export interface Source {
   send?: Send;
-  /** Opaque card ID to local inventory key, for this screen only. */
-  catalog?: ReadonlyMap<string, string>;
   loadPicture?: LoadPicture;
   pad?: DoorPad;
   padFor?: string | undefined;

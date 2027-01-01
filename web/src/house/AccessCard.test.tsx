@@ -1,14 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { inventory } from './catalog';
 import { browserPad, type DoorPad, type Send } from './client';
 import { HouseCard } from './Home';
 import { HomeSource, LocalHome, useLocalHome } from '../local-home';
 
 function Cards() {
   const local = useLocalHome();
-  return local && inventory(local.view).map(item => <HouseCard key={item.key} item={item} />);
+  return local?.items.map(item => <HouseCard key={item.key} item={item} />);
 }
 
 function mount(pad: DoorPad) {
@@ -30,7 +29,7 @@ function mount(pad: DoorPad) {
         house: 'connected', since: null, rooms: [], cameras: [],
         devices: [
           { name: 'door', kind: 'door', room: 'Hall', state: 'closed' },
-          { name: 'bolt', kind: 'lock', room: 'Hall', state: lock },
+          { name: 'bolt', kind: 'lock', room: 'Hall', state: lock, door: 'door' },
           { name: 'garage', kind: 'garage', state: 'closed' },
           { name: 'alarm', kind: 'alarm', state: alarm },
         ],

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Button, Checkbox, Sheet } from '@app/design';
 
 import { HomeSource } from '../src/local-home';
-import { agent, houseIds } from './cottage';
+import { agent } from './cottage';
 import { useDemoPad } from './Pad';
 import { loadDrawing } from './Picture';
 import { plans } from './Plans';
@@ -19,7 +19,7 @@ export default function DemoHome({ children, more, close }: { children: ReactNod
   const act = (run: () => void) => () => { run(); close(); };
   return (
     <HomeSource value={{
-      send: agent.send, catalog: houseIds, loadPicture: loadDrawing, personalKinds: ['tasks', 'hours', 'training'],
+      send: agent.send, loadPicture: loadDrawing, personalKinds: ['tasks', 'hours', 'training'],
       ...(!browser && { pad, padFor }), ...(ownDisplay() && { office: plans }),
     }}>
       {children}
