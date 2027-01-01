@@ -101,10 +101,15 @@ test("no kind of news tells Apple or the log who or what it is about", async () 
   const { items, tvs } = (await adult.get("/inbox")).body;
   assert.equal(items.length, 3);
   const question = tvs.tvs[0].prompt.id;
+  // A parent ended Wren's time, and the iPad hasn't heard of it.
+  assert.equal((await adult.post(`/children/${wren}/screen-time/grant`, { minutes: 30, startNow: true })).status, 200);
+  assert.ok((await wrens.get(`/children/${wren}/screen-time`)).body.unlockedUntil);
+  assert.equal((await adult.post(`/children/${wren}/screen-time/end`, { scope: "now", refund: true })).status, 200);
+  await home.quiet();
   const tokens = new Map([[phone, address()], [robins, address()], [wrens, address()]]);
   for (const [caller, token] of tokens) await register(caller, token);
   for (const sql of [
-    "UPDATE house SET told = 1", "UPDATE backup SET told = 1",
+    "UPDATE house SET told = 1", "UPDATE backup SET told = 1", "DELETE FROM job WHERE kind = 'wake_ipads'",
     `INSERT INTO device_lock (device, state, since, by_parent) VALUES ('${robins.id}', 'no_permission', 1, 0)`,
     ...["phones_app", "sign_in"].map((thing) => `REPLACE INTO ending (credential, thing, at) VALUES ('${phone.id}', '${thing}', unixepoch() + 86400)`),
     `REPLACE INTO ending (credential, thing, at) VALUES ('${robins.id}', 'childs_app', unixepoch() + 86400)`,
@@ -115,7 +120,7 @@ test("no kind of news tells Apple or the log who or what it is about", async () 
     house_silent: [], house_back: [], backup_failed: [], parent_added: [home.adults[1]], google_refused: [question],
     ends: [["phones_app", phone.id], ["sign_in", phone.id], ["childs_app", robins.id]],
   };
-  const forChild = { tv_ending: [robin, session], tv_asks: [wren, question], time_given: [robin], time_refused: [robin], time_over: [wren], later_time_over: [wren] };
+  const forChild = { tv_ending: [robin, session], tv_asks: [wren, question], time_given: [robin], time_refused: [robin], time_over: [wren], later_time_over: [wren], still_over: [wren, 1], time_up: [wren] };
   // A new kind has to come here first.
   assert.deepEqual(Object.keys(about).sort(), kinds("What").filter((kind) => kind !== "child").sort());
   assert.deepEqual(Object.keys(forChild).sort(), kinds("ForChild").sort());
@@ -133,9 +138,11 @@ test("no kind of news tells Apple or the log who or what it is about", async () 
   const sent = JSON.stringify(apple.sent);
   assert.doesNotMatch(sent, names);
   assert.doesNotMatch(world.log().join("\n"), names);
-  // Only what a phone asks about is for it to change.
+  // Only what a phone asks about is for it to change, and what locks a child's iPad.
   const changed = apple.sent.filter(({ payload }) => payload.aps["mutable-content"]);
-  assert.ok(changed.length > 0 && changed.every(({ payload }) => payload.opencozy.itemId));
+  const locks = changed.filter(({ payload }) => payload.opencozy.over);
+  assert.deepEqual(locks.map(({ to }) => to), Array(3).fill(tokens.get(wrens)));
+  assert.ok(changed.length > locks.length && changed.every((one) => locks.includes(one) || one.payload.opencozy.itemId));
 });
 
 test("a parent's phone hears what it is about, of its own family and until it is answered", async () => {
@@ -317,6 +324,8 @@ test("an iPad is woken until it has locked, and nobody wakes one that did", asyn
   const silent = (token) => apple.sent.filter(({ to, type }) => to === token && type === "background").length;
   const [read] = apple.sent.filter(({ to, type }) => to === slow && type === "alert");
   assert.deepEqual([read.payload.aps.alert.title, read.payload.aps["content-available"]], ["iPad time is over", 1]);
+  const { over } = read.payload.opencozy;
+  assert.ok(read.payload.aps["mutable-content"] === 1 && Math.abs(Date.now() / 1000 - over) < 60);
   await lock(locks);
   // After 15 seconds, after a minute, and then every five.
   let woken = 1;
@@ -331,7 +340,12 @@ test("an iPad is woken until it has locked, and nobody wakes one that did", asyn
   await home.pass(300);
   await until(async () => (await home.rows("SELECT json_quote(key) AS json FROM job WHERE kind IN ('wake_ipads', 'send_push')")).length === 0);
   assert.equal(silent(slow), woken);
-  assert.equal((await apple.to(slow)).length, woken + 1);
+  // After the second and the third it was shown again, without a sound and in place of the first: the app may have been
+  // swiped away. Not after the last one, because by then it had locked.
+  const again = (await apple.to(slow)).filter((one) => one.type === "alert" && one !== read);
+  assert.equal((await apple.to(slow)).length, woken + 1 + again.length);
+  assert.deepEqual(again.map(({ replaces, payload: { aps, opencozy } }) => [replaces, aps.alert, aps.sound, aps["interruption-level"], aps["mutable-content"], opencozy]),
+    Array(2).fill([read.replaces, read.payload.aps.alert, undefined, "passive", 1, { type: "sync", over }]));
 
   // Two parents end it before an iPad has locked: both times the child reads the same.
   assert.equal((await home.adult.post(`${time}/grant`, { minutes: 30, startNow: true })).status, 200);
@@ -341,8 +355,55 @@ test("an iPad is woken until it has locked, and nobody wakes one that did", asyn
     await home.pass(1);
     await home.quiet();
   }
-  const titles = apple.sent.filter(({ to, type }) => to === slow && type === "alert").map(({ payload }) => payload.aps.alert.title);
+  const titles = apple.sent.filter(({ to, type, payload }) => to === slow && type === "alert" && payload.aps.sound).map(({ payload }) => payload.aps.alert.title);
   assert.deepEqual(titles, Array(3).fill("iPad time is over"));
+});
+
+test("when iPad time runs out the child's own devices hear it once, without a sound, and not if there is time again", async () => {
+  const home = await family(["Olive"], ["Robin", "Wren"]);
+  const [robin, wren] = home.children;
+  const [ipad, moved] = [await home.as("device", { children: [robin] }), await home.as("device", { children: [robin] })];
+  const [own, others] = [address(), address()];
+  await register(ipad, own);
+  await register(moved, others);
+  const shown = (token) => apple.sent.filter(({ to, type }) => to === token && type === "alert");
+  const pass = async (seconds) => {
+    await home.quiet();
+    await home.pass(seconds);
+    await home.quiet();
+  };
+  const give = async () => assert.equal((await home.adult.post(`/children/${robin}/screen-time/grant`, { minutes: 10, startNow: true })).status, 200);
+  await give();
+  const ends = Date.parse((await ipad.get(`/children/${robin}/screen-time`)).body.unlockedUntil) / 1000;
+  // More time before the end moves it.
+  await pass(300);
+  await give();
+  await pass(320);
+  assert.deepEqual(shown(own), []);
+  assert.equal((await home.adult.send("PATCH", `/devices/${moved.id}`, { childId: wren })).status, 200);
+  await pass(600);
+  const [{ until: _, ...one }, ...more] = shown(own);
+  assert.deepEqual(one, {
+    to: own, sandbox: false, type: "alert", replaces: "time",
+    payload: {
+      aps: { "content-available": 1, "mutable-content": 1, "interruption-level": "passive", alert: { title: "iPad time is over", body: `Open ${APP_NAME} to see how to get more.` } },
+      opencozy: { type: "sync", over: ends + 600 },
+    },
+  });
+  assert.deepEqual([more, shown(others)], [[], []], "once, and not on an iPad that is another child's now");
+
+  // Time that is given just after the end: what was on its way is dropped.
+  await give();
+  await pass(590);
+  apple.instead.set(own, [503, "ServiceUnavailable"]);
+  const tried = apple.asked.filter((to) => to === own).length;
+  await home.pass(20);
+  await until(() => apple.asked.filter((to) => to === own).length > tried);
+  await give();
+  apple.instead.delete(own);
+  await home.pass(60);
+  await home.quiet();
+  assert.equal(shown(own).length, 1);
 });
 
 test("a warning that is sent once waits for the end of a mute and for a parent's first phone, while it is true", async () => {

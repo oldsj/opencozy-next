@@ -12,7 +12,7 @@ use super::{
     inbox,
     jobs::Kind,
     live::Topic,
-    screen_time, tvs,
+    screen_time, tvs, wakes,
     work::{Change, Look},
 };
 use crate::{
@@ -110,7 +110,8 @@ pub enum What {
 }
 
 /// What a child reads on their own device. None of it opens an iPad: the silent ones go out as well, and
-/// the app then asks what is true.
+/// the app then asks what is true. Those that say that iPad time is over also lock it: they carry when it was
+/// over, and iOS starts the app's extension for them even if somebody swiped the app away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ForChild {
@@ -124,6 +125,10 @@ pub enum ForChild {
     /// A parent ended the iPad time that ran, or only what was to come after it.
     TimeOver,
     LaterTimeOver,
+    /// `TimeOver` once more and without a sound, because the first one may be lost. With when the parent did it.
+    StillOver(i64),
+    /// The iPad time ran out. Without a sound.
+    TimeUp,
 }
 
 impl What {
@@ -138,6 +143,14 @@ impl What {
                 | Self::ParentAdded(_)
                 | Self::NotLocked(_)
                 | Self::Ends(Thing::ChildsApp, _)
+        )
+    }
+
+    /// It only goes to the list of notifications: no sound, and the screen stays dark.
+    const fn is_quiet(self) -> bool {
+        matches!(
+            self,
+            Self::AskedQuietly(_) | Self::Child(_, ForChild::StillOver(_) | ForChild::TimeUp)
         )
     }
 
@@ -236,9 +249,14 @@ fn hold(change: &Change, what: What) -> Result<(), Fault> {
 
 /// Tells a child on each of their devices. Says whether any of them gets notifications.
 pub fn child(change: &Change, child: Uuid, what: ForChild) -> Result<bool, Fault> {
+    child_at(change, child, what, change.now.at)
+}
+
+/// The same, as news of that time.
+pub fn child_at(change: &Change, child: Uuid, what: ForChild, at: Moment) -> Result<bool, Fault> {
     let mut told = false;
     for device in devices::of_child(change, child)? {
-        told |= phone(change, device, What::Child(child, what), change.now.at)?;
+        told |= phone(change, device, What::Child(child, what), at)?;
     }
     Ok(told)
 }
@@ -432,6 +450,11 @@ fn childs(
     // The app asks at once what is true now, as after a silent one.
     let time =
         |title: &str, text: &str| Words::new(title, text, "time".into(), json!({"type": "sync"}));
+    // The same, and the device locks before it shows this, if what it knows is from before then.
+    let over = |text: &str, over: Moment| {
+        let app = json!({"type": "sync", "over": over.0});
+        Words::new("iPad time is over", text, "time".into(), app)
+    };
     let (runs, said) = (screen_time::runs_until(look, child)?, Moment(message.at));
     Ok(match what {
         ForChild::TvEnding(session) => tvs::ends_soon(look, session, child)?.map(|until| {
@@ -449,7 +472,14 @@ fn childs(
         }
         ForChild::TimeOver => runs
             .is_none()
-            .then(|| time("iPad time is over", "A parent ended it.").until(said + WAKE_S)),
+            .then(|| over("A parent ended it.", said).until(said + WAKE_S)),
+        ForChild::StillOver(since) => (runs.is_none()
+            && wakes::open(look, child)?.contains(&message.to))
+        .then(|| over("A parent ended it.", Moment(since)).until(said + WAKE_S)),
+        ForChild::TimeUp => runs.is_none().then(|| {
+            let text = format!("Open {APP_NAME} to see how to get more.");
+            over(&text, said).until(said + WAKE_S)
+        }),
         ForChild::LaterTimeOver => {
             let text = "A parent canceled the time saved up after this.";
             Some(time("iPad time changed", text).until(said + WAKE_S))
@@ -586,10 +616,11 @@ impl Message {
         if of_inbox {
             must(app.as_object_mut())?.insert("pendingCount".into(), waiting.len().into());
         }
+        let locks = app.get("over").is_some();
         let is_shown = shown.is_some();
         if let Some([title, body]) = shown {
             aps.insert("alert".into(), json!({"title": title, "body": body}));
-            if matches!(about, Some(What::AskedQuietly(_))) {
+            if about.is_some_and(What::is_quiet) {
                 aps.insert("interruption-level".into(), "passive".into());
             } else {
                 aps.insert("sound".into(), "default".into());
@@ -598,8 +629,8 @@ impl Message {
                 aps.insert("badge".into(), waiting.len().into());
                 aps.insert("thread-id".into(), "opencozy-approvals".into());
             }
-            // The phone puts in the real words.
-            if of_inbox || matches!(about, Some(What::WatchesOwn(_))) {
+            // The phone puts in the real words, or a child's device locks first.
+            if of_inbox || locks || matches!(about, Some(What::WatchesOwn(_))) {
                 aps.insert("mutable-content".into(), 1.into());
             }
         }
