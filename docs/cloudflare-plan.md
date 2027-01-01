@@ -53,7 +53,7 @@ rewrite, and the rewrite with [#98](https://github.com/oldsj/opencozy-next/pull/
 
 | In the house | How it talks to the server |
 |---|---|
-| Whatever enforces TV time (a router, for example) | Asks every few seconds: which TVs may be online, and for how many seconds, at most 300 |
+| Whatever enforces TV time (a router, for example) | Asks every few seconds: which TVs may be online, and for how many seconds, at most 300. Or it keeps one connection open and hears it at once ([the line of the house](../cloud/README.md#the-line-of-the-house)) |
 | Whatever enforces game sites | Asks the same way: which children may play now |
 | A smart-home system | Reports "this TV is on" or "off", with a key that can do only that, so paid time stops when a TV is turned off. With a second key, it sends the values of the few home tiles a parent picked, such as a temperature |
 | Something that can read iCloud calendars | Sends titles and times of the days shown, with a key of its own |
@@ -370,17 +370,19 @@ program is not part of this repository. The 14 days are a rule that is set once 
 ## Cost
 
 The free plan, for one family. Its limits are for the whole account and [start again at midnight UTC](https://developers.cloudflare.com/durable-objects/platform/pricing/).
-"Asking" is how it starts: the house asks about TVs and games every 5 seconds. The connection comes after the switch.
+"Asking" is how it starts: the house asks about TVs and games every 5 seconds. The connection comes after the switch: [one line](../cloud/README.md#the-line-of-the-house)
+for TVs and one for games, each renewed every 25 seconds.
 
 | A day | Free | Asking | With the connection |
 |---|---|---|---|
 | Requests to the Worker | 100,000 | about 39,000 | about 4,500 |
-| Requests to objects. 20 messages from the house count as one, messages to it and `ping` frames as none | 100,000 | about 39,000 | about 5,000 |
-| Rows read | 5 million | about 1.5 million | about 0.4 million |
-| Rows written | 100,000 | about 13,000 | about 4,000 |
+| Requests to objects. 20 messages from the house count as one, messages to it and `ping` frames as none | 100,000 | about 39,000 | about 8,500 |
+| Rows read | 5 million | about 1.5 million | about 1.3 to 2.3 million |
+| Rows written | 100,000 | about 13,000 | about 9,000 |
 | Time awake | 13,000 GB-s | about 100 | about 20 |
 
-- **Where the numbers are from:** rows per question were counted on a local Worker. Requests of phones and alarms are estimates. An object that could sleep
+- **Where the numbers are from:** rows per question were counted on a local Worker. Requests of phones and alarms are estimates. A household that sleeps reads about 260 rows only to wake up,
+  and 25 seconds are enough to fall asleep. So it costs the least when the house renews both lines in the same moment. An object that could sleep
   [isn't billed](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/) while it waits, also in the seconds before it does.
 - **Computing, 10 ms for each call:** a question from the house takes about 1 ms. The nightly backup takes about 2 ms for a small family and 21 ms with 10,000 more rows.
   Cloudflare allows going over [now and then](https://developers.cloudflare.com/workers/platform/limits/#cpu-time). Whether an object's alarm has that limit at all, its pages don't say clearly.

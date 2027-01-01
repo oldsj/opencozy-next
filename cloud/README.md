@@ -61,7 +61,8 @@ example. The shared files get one line each, in alphabetical order.
 4. **Points** only through `points::moved`. **The inbox:** a line in `inbox.rs` with your `waiting` and `decide`.
 5. **Live messages.** `change.tell(Topic::Today, Some(child))`, for each topic whose data changed. The sockets sleep
    with the household; `live.rs` knows which wall may hear what. What is one parent's own goes
-   through `change.tell_only`, to that parent's credentials.
+   through `change.tell_only`, to that parent's credentials. It isn't only for the screens: by the same topics the house
+   hears that time was taken away ([the line of the house](#the-line-of-the-house)).
 6. **Jobs.** `change.later(Kind::…, key, when)` has something done at that time; a line for the kind and one in `run`,
    in `jobs.rs`. A handler never waits: whatever asks the outside world is a job. It can run twice, so store what
    it has done. The exceptions are where somebody waits for the answer, `google.rs` and `help.rs`: they come from
@@ -229,7 +230,7 @@ account yet.
 | `families`, `backups` | What there is, and in which object. No names |
 | `new {"Make": …}` | A new family, not started. It has a `name`, a `zone` (`America/New_York`), `parents` (each a `name` and an `email`) and `children` (each a `name`, and if they had one in the app from before, that `id`; also a `color`) |
 | `<object> try-import @…`, `<object> import @…` | [The import](#the-import) |
-| `<object> {"Started": true}` | Its apps use this server from now on. With `false` they go back to the one from before; the Worker takes up to a minute to notice, so start that one after it |
+| `<object> {"Started": true}` | Its apps use this server from now on. With `false` they go back to the one from before; the Worker takes up to a minute to notice, so start that one after it. The house's line closes at once |
 | `<object> {"AddParent": …}` | One more parent, with a `name` and an `email` |
 | `<object> "Who"` | Which family is in it, and from which backup |
 | `<object> "BackUp"`, `new {"Restore": …}`, `<object> {"TakeOver": …}`, `<object> "OpenDoors"` | [Backups](#backups) |
@@ -454,6 +455,25 @@ Nobody finds their family without it, and it isn't in the backups. All it knows 
   need it. If it is ever done: the doors opened since are missing, and a family that moved since is sent to the object it
   left. So ask for `"OpenDoors"` at each object, and then for `TakeOver` at those that had moved, with `lost` if the one
   they left was erased.
+
+## The line of the house
+
+The house has to know which TVs may be online and whose games may pass. It can ask every few seconds, or keep one
+WebSocket open and hear it the moment it changes: `GET /api/house/line`, `household/line.rs`. What both sides say, and how
+long the house may go by the last thing it heard, is in the contract under `openHouseLine`.
+
+- **It gives what asking would give at that moment.** It is the same code (`house.rs`), worked out anew for every state, for
+  a key that is looked up again. Only `renew` is noted as the house asking.
+- **Whatever can take time away tells its topic:** `Tv`, `Children` or `Household` for TVs, `Today` or `Children` for
+  games. That goes for a parent's tap and for a job. `Household::settle` tells the line before anything waits.
+- **In doubt it closes without a word.** The house then has at most a minute left of what it heard, and asks.
+- **It sleeps with the household.** What has to outlast that is kept with the socket: the door of its key, and two times.
+- **Whether the family is still here** only the Directory knows, for example after an object was given up as lost. The
+  household asks it when a line opens, and again with every second `renew`. A family that rests, moves or goes back to
+  the server from before closes its lines at once.
+- **One for each key, and 8 for a household.**
+
+In `make dev` the made-up houses stay on one (`local/house.mjs`), and the terminal says which TVs are online.
 
 ## Google calendars
 
