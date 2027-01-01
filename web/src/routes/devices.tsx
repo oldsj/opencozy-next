@@ -105,16 +105,16 @@ export function DevicesPage() {
     e.preventDefault();
     if (!renaming) return;
     const body = { name: newName };
-    const attempt = `rename:${renaming.id}:${newName}`;
+    const attempt = `rename:${renaming.id}`;
     update.mutate(
-      { params: { ...attempts.params(attempt), path: { deviceId: renaming.id } }, body },
+      { params: { ...attempts.setting(attempt, body), path: { deviceId: renaming.id } }, body },
       { onSettled: attempts.settleIfAnswered(attempt), onSuccess: () => { setRenaming(null); } },
     );
   };
   const reassign = (device: Device, childId: string) => {
-    const attempt = `child:${device.id}:${childId}`;
+    const attempt = `child:${device.id}`;
     update.mutate(
-      { params: { ...attempts.params(attempt), path: { deviceId: device.id } }, body: { childId } },
+      { params: { ...attempts.setting(attempt, childId), path: { deviceId: device.id } }, body: { childId } },
       { onSettled: attempts.settleIfAnswered(attempt), onSuccess: () => { setReassigning(null); } },
     );
   };
@@ -265,8 +265,8 @@ function LockMessage({ current, fallback }: { current: string | null; fallback: 
   });
   const send = (lockMessage: string | null) => {
     setSaved(false);
-    const attempt = `lock:${lockMessage ?? ''}`;
-    save.mutate({ params: attempts.params(attempt), body: { lockMessage } }, { onSettled: attempts.settleIfAnswered(attempt) });
+    const attempt = 'lock';
+    save.mutate({ params: attempts.setting(attempt, lockMessage), body: { lockMessage } }, { onSettled: attempts.settleIfAnswered(attempt) });
   };
   return (
     <Section title="On a locked device" description="What a child sees when their device is locked.">
