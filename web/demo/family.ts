@@ -4,7 +4,8 @@ import type { components } from '../src/api/schema.gen';
 import { pagesFor } from './pages';
 import { creditsNow } from '../src/routes/tv';
 import { created, gone, must, ok, on, refuse } from './api';
-import { registerHelp } from './help';
+import { registerClaude } from './claude';
+import { registerHelp, type Family } from './help';
 
 type S = components['schemas'];
 type Credit = { id: string; source: 'redemption' | 'grant' | 'time_request'; redemptionId?: string; rewardTitle?: string; grantedBy?: string; minutes: number; seconds: number; usedSeconds: number; createdAt: string };
@@ -348,10 +349,12 @@ const event = (title: string, days: number, hour: number, children: string[]): S
 });
 const events = [event('Swimming', 0, 16, ['abby']), event('Dentist', 1, 9, ['ezra']), event('Dinner with friends', 2, 18, []), event('Library', 3, 15, ['noor'])];
 
-registerHelp({
+const family: Family = {
   parents: () => parents, children: live, balance, events, mealWeek, mealsFor,
   addChore: (item) => { chores.push(item); },
-});
+};
+registerHelp(family);
+export const claude = registerClaude({ ...family, chores: () => chores });
 
 on('get', '/auth/me', () => ok(me()));
 on('post', '/auth/logout', gone);
