@@ -89,6 +89,7 @@ fn a_client_of_the_newest_version() {
 fn an_older_client() {
     for (wanted, given) in [
         ("2025-06-18", "2025-06-18"),
+        ("2025-03-26", "2025-11-25"),
         ("2024-11-05", "2025-11-25"),
         ("2099-01-01", "2025-11-25"),
     ] {
@@ -103,7 +104,7 @@ fn an_older_client() {
     let told = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }).to_string();
     let (status, nothing) = done(read(Headers::default(), told.as_bytes(), &about()));
     assert_eq!((status, nothing), (202, Value::Null));
-    for version in [None, Some("2025-03-26"), Some("2025-11-25")] {
+    for version in [None, Some("2025-06-18"), Some("2025-11-25")] {
         let (_, listed) = done(older(version, "tools/list", json!({})));
         let tools = json!([{ "name": "week", "inputSchema": { "type": "object" } }]);
         assert_eq!(listed["result"], json!({ "tools": tools }));
@@ -228,6 +229,19 @@ fn as_the_protocol_says_and_the_first_copy_did_not() {
     assert_eq!(sent, json!({}));
     for wrong in ["=?base64?bW9udGg=?=", "=?base64?week?=", "=?base64?"] {
         assert_eq!(done(named(wrong)).1["error"]["code"], -32020);
+    }
+    // The schema wants a text in `requested`, whatever came.
+    let long = "9".repeat(99);
+    for (sent, back) in [
+        ("2025-03-26", "2025-03-26"),
+        ("new\u{7}est \u{e9}", "newest \u{e9}"),
+        ("", ""),
+        (long.as_str(), &long[..40]),
+    ] {
+        let (status, refused) = done(older(Some(sent), "ping", json!({})));
+        let data =
+            json!({ "supported": ["2026-07-28", "2025-11-25", "2025-06-18"], "requested": back });
+        assert_eq!((status, &refused["error"]["data"]), (400, &data));
     }
     let list = json!({ "name": "week", "arguments": ["a"] });
     let (status, refused) = done(older(None, "tools/call", list));

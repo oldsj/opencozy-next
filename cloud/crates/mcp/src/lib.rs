@@ -5,11 +5,13 @@
 //! Worker. It speaks two generations, because Claude's own apps do:
 //!
 //! - [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28), in which every message says everything.
-//! - The three before it, which begin with `initialize`. That leaves nothing behind here, so it is only an answer.
+//! - The two before it, which begin with `initialize`. That leaves nothing behind here, so it is only an answer. Not
+//!   2025-03-26: a server that names it has to take several messages at once.
 //!
 //! It is a copy of the crate that two other apps of the same owner have, as of 74d1d0dc there, until the app template has
-//! it. Three faults are fixed here and not there yet: an answer to what couldn't be read has no `id` (it was null, which
-//! MCP doesn't allow), `Mcp-Name` may come in Base64, and a tool gets an object as `arguments` or isn't used.
+//! it. Five faults are fixed here and not there yet: an answer to what couldn't be read has no `id` (it was null, which
+//! MCP doesn't allow), `Mcp-Name` may come in Base64, a tool gets an object as `arguments` or isn't used, 2025-03-26 isn't
+//! named any more, and `requested` in the answer to an unknown version is always a text.
 #[cfg(test)]
 mod tests;
 
@@ -18,7 +20,9 @@ use serde_json::{Map, Value, json};
 
 const NEWEST: &str = "2026-07-28";
 /// The latest one first.
-const OLDER: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
+const OLDER: [&str; 2] = ["2025-11-25", "2025-06-18"];
+/// An unknown version goes back to who sent it, up to here.
+const MOST_OF_A_VERSION: usize = 40;
 
 const NOT_JSON: i64 = -32700;
 const NOT_A_REQUEST: i64 = -32600;
@@ -180,14 +184,15 @@ pub fn read(headers: Headers<'_>, body: &[u8], about: &About) -> Message {
     if headers.version.is_some() && said.is_some() && headers.version != said {
         return mismatch(id);
     }
-    // An older client that says no version means the first one that came over HTTP.
+    // A message that says no version is served as one of the older ones. The specification of 2026-07-28 wants it refused by
+    // a server that doesn't speak 2025-03-26. That waits until Claude on the web and on the phone has connected once.
     let version = headers.version.or(said);
     let is_newest = version == Some(NEWEST);
     if let Some(asked_for) = version.filter(|version| !is_newest && !OLDER.contains(version)) {
         let supported: Vec<_> = [NEWEST].into_iter().chain(OLDER).collect();
-        // Only what looks like a version goes back.
-        let is_version = asked_for.len() == 10 && asked_for.is_ascii();
-        let data = json!({ "supported": supported, "requested": is_version.then_some(asked_for) });
+        let plain = asked_for.chars().filter(|letter| !letter.is_control());
+        let requested: String = plain.take(MOST_OF_A_VERSION).collect();
+        let data = json!({ "supported": supported, "requested": requested });
         let why = "This server doesn't speak that version.";
         return refuse(400, id, UNSUPPORTED_VERSION, why, Some(data));
     }
