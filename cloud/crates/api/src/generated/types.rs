@@ -1423,6 +1423,14 @@ pub enum DisplayScope {
 #[serde(remote = "Self")]
 pub struct DisplaySession {
     pub household: Household,
+    /// Only for a personal display. Identifies its parent without giving the display any adult rights.
+    #[serde(
+        rename = "ownerId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub owner_id: Option<Uuid>,
     /// Its views, in the order of its tabs. Missing for the standard wall.
     #[serde(
         default,
@@ -3324,6 +3332,52 @@ pub enum PairingWaitStatus {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PhoneNotification {
+    /// In this order. None when there is nothing to answer, or only in the app
+    pub buttons: Vec<PhoneNotificationButton>,
+    pub text: String,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PhoneNotificationButton {
+    /// Who watches, with `watch_child` only
+    #[serde(
+        rename = "childId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub child_id: Option<Uuid>,
+    /// `approve` and `send_back` answer with approveInboxItem and rejectInboxItem, `time_…` with answerInboxItem, and `watch_…` with answerTvPrompt. An app leaves out one that it doesn't know.
+    pub does: PhoneNotificationButtonDoes,
+    pub title: String,
+}
+
+/// `approve` and `send_back` answer with approveInboxItem and rejectInboxItem, `time_…` with answerInboxItem, and `watch_…` with answerTvPrompt. An app leaves out one that it doesn't know.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PhoneNotificationButtonDoes {
+    #[serde(rename = "approve")]
+    Approve,
+    #[serde(rename = "send_back")]
+    SendBack,
+    #[serde(rename = "time_30min")]
+    Time30min,
+    #[serde(rename = "time_1h")]
+    Time1h,
+    #[serde(rename = "time_all_day")]
+    TimeAllDay,
+    #[serde(rename = "time_no")]
+    TimeNo,
+    #[serde(rename = "watch_parents")]
+    WatchParents,
+    #[serde(rename = "watch_child")]
+    WatchChild,
+    #[serde(rename = "watch_not_now")]
+    WatchNotNow,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PhoneSelf {
     pub me: Me,
     /// While in the future, this adult's phones get no alerts (silent updates still arrive)
@@ -5061,6 +5115,13 @@ pub struct WaitingTv {
 pub struct WallPage {
     pub cards: Vec<ViewCard>,
     pub id: Uuid,
+    /// True only for the display owner's own view. Absent for family views.
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub mine: Option<bool>,
     pub name: String,
 }
 

@@ -78,7 +78,7 @@ impl Now {
     }
 
     /// "8:00 AM", "8:00 AM tomorrow" or "8:00 AM on Friday", for messages.
-    pub(crate) fn when(&self, at: Moment) -> String {
+    pub fn when(&self, at: Moment) -> String {
         let time = at.clock_time(&self.zone);
         let date = date_of(at, &self.zone);
         if date <= self.today() {

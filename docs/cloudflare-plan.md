@@ -182,8 +182,9 @@ token would look like an outage.
 **Live updates** are small "today changed" messages over sockets that let the object sleep. Clients refetch, and
 refresh every five minutes as a backup.
 
-**Notifications** carry no names, because Apple can read them: "Something needs your OK". They have no
-buttons yet: a tap opens the app. Later, the iPhone app can fetch the real text before showing it.
+**Notifications** carry no names, because Apple can read them: "A chore waits for your OK". A parent's iPhone
+asks the server for the real words and the buttons before it shows one. Without an answer the plain words
+stay, and a tap opens the app. Children get only plain words.
 
 **Photos:** neither app has any. None in the first version.
 
@@ -275,7 +276,7 @@ local Worker. Three things for whoever builds it:
 | | |
 |---|---|
 | **Needed to switch** | Children, adults, sign-in through Access. Chores, one-off chores, routines, approvals, undo. Points, rewards, points from learning apps. Banked iPad time, allowed hours, asking for more. TV time, game sites, blocked websites. Parents' notifications. The wall, with the calendar (Google, iCloud and calendar links), meals and recipes. Dashboard views. Home tiles. Pairing. Alerts when the house stops asking, or an iPad hasn't been heard from for three days. A way for a parent to correct points and time |
-| **Soon after** | "5 minutes left" for children, real text in notifications |
+| **Soon after** | Done: "5 minutes left" for children, real text and buttons in notifications, a parent's own Claude (MCP) |
 | **Before a second family** | One-time code to join, deleting a family |
 | **Later** | E-ink displays, weather. Neither works in the earlier app |
 | **Goes** | Passwords, our own passkeys and single sign-on code, Postgres, the chart |
@@ -286,8 +287,8 @@ something that reads iCloud calendars, and something that reports the TVs and se
 
 **iCloud calendars change how they work.** [Apple's app-specific password](https://support.apple.com/en-us/102654) signs an
 app in to the Apple Account, not only to its calendars, so it stays in the house. Something there reads the calendars and
-sends titles and times. If the house is offline, the wall shows the last ones with their age. What reads them at
-home isn't chosen yet, and nothing has been tried.
+sends titles and times. If the house is offline, the wall shows the last ones with their age. What reads them is a
+small program of its own (`house-agent/calendars/README.md`). It works with made-up calendars and our own server, and hasn't met Apple's yet.
 
 ## 7. Moving over
 

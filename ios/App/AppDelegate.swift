@@ -16,10 +16,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUser
         // Drop any Phase-1 bearer key left by an upgrade, whatever the role.
         AppConfig().purgeLegacyCredential()
         UNUserNotificationCenter.current().delegate = self
-        ApprovalNotifications.register()
+        Task { await ApprovalNotifications.register() }
         if roles.role == .parent, parent.isSignedIn {
             Self.registerForPush()
         }
+        // The Keychain outlives a deleted app. A parent's sign-in from back then has no place on a child's device.
+        if roles.role == .kid { PhoneAccess.forget(in: PhoneAccess.place()) }
         // A child's paired device: pushes when a TV waits, TV time is almost up,
         // or a parent answers "Ask for more time".
         if roles.role == .kid, kid.isPaired {
@@ -68,11 +70,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUser
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         if roles.role == .kid {
             await kid.refresh()
-            return [.banner, .sound, .list]
+            return notification.request.content.interruptionLevel == .passive ? [.list] : [.banner, .sound, .list]
         }
         guard roles.role == .parent else { return [] }
         let info = notification.request.content.userInfo
-        // News that isn't about the inbox, such as that this phone's sign-in ends soon.
+        // News that nobody has to answer, such as that this phone's sign-in ends soon.
         if (info["opencozy"] as? [String: Any])?["type"] as? String == "notice" { return [.banner, .sound, .list] }
         guard let push = ApprovalPush(userInfo: info) else { return [] }
         await parent.handleResolvedPush(push)
@@ -86,12 +88,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUser
             return
         }
         guard roles.role == .parent, let push = ApprovalPush(userInfo: response.notification.request.content.userInfo) else { return }
-        if let choice = TimeChoice(rawValue: response.actionIdentifier) {
-            await parent.handleTimeAction(choice, push: push)
-        } else if let decision = ApprovalDecision(rawValue: response.actionIdentifier) {
-            await parent.handleAction(decision, push: push)
-        } else {
-            await parent.refresh()
+        let shown = response.notification.date
+        switch NoticeAnswer(action: response.actionIdentifier) {
+        case .decide(let decision): await parent.handleAction(decision, push: push, shown: shown)
+        case .time(let choice): await parent.handleTimeAction(choice, push: push, shown: shown)
+        case .watch(let answer): await parent.handleTVAction(answer, push: push, shown: shown)
+        case nil: await parent.refresh()
         }
     }
 }
@@ -102,8 +104,11 @@ final class RoleStore {
     var role: DeviceRole? = DeviceRole.load() {
         didSet {
             DeviceRole.save(role)
-            // A signed-in web session must never carry over into another role.
-            if role != oldValue { WebDataGate.shared.reset() }
+            // A signed-in web session, or a parent's notifications, must never carry over into another role.
+            if role != oldValue {
+                WebDataGate.shared.reset()
+                ApprovalNotifications.clear()
+            }
         }
     }
 }

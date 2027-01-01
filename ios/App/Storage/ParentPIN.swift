@@ -2,47 +2,6 @@ import CryptoKit
 import Foundation
 import Security
 
-/// Minimal generic-password Keychain wrapper for the app's own secrets.
-/// Items are device-only and readable after first unlock, so they never sync to
-/// iCloud or move to another device in a backup.
-struct Keychain: Sendable {
-    var service = "org.opencozy.ios"
-
-    func data(for account: String) -> Data? {
-        var query = base(account)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
-        return result as? Data
-    }
-
-    func string(for account: String) -> String? {
-        data(for: account).flatMap { String(data: $0, encoding: .utf8) }
-    }
-
-    @discardableResult
-    func set(_ data: Data?, for account: String) -> Bool {
-        SecItemDelete(base(account) as CFDictionary)
-        guard let data else { return true }
-        var item = base(account)
-        item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
-    }
-
-    @discardableResult
-    func set(_ string: String?, for account: String) -> Bool {
-        set(string.map { Data($0.utf8) }, for: account)
-    }
-
-    private func base(_ account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: account]
-    }
-}
-
 /// A parent PIN that gates the setup screen. Stored as a salted SHA-256 hash in the
 /// Keychain. It keeps a child out of the settings; it isn't meant to resist someone
 /// with the device's passcode and debugging tools.

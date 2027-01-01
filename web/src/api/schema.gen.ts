@@ -983,6 +983,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/phone/notifications/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `itemId` that the notification carries */
+                itemId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What a notification to this phone really says, and the buttons that answer it
+         * @description Apple can read what a notification carries, so it says only what kind of thing it is about, and an
+         *     `itemId`: an inbox item, a TV's question or a child's TV time. Before the phone shows it, the app
+         *     asks here, puts these words in place of those, and adds these buttons.
+         *
+         *     404 once there is nothing to say any more: it was answered or withdrawn, or is over. Then, and
+         *     after every other error, the notification keeps its own words and gets no buttons.
+         */
+        get: operations["getPhoneNotification"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/phones": {
         parameters: {
             query?: never;
@@ -2870,10 +2898,14 @@ export interface components {
         WallPage: {
             id: components["schemas"]["Id"];
             name: string;
+            /** @description True only for the display owner's own view. Absent for family views. */
+            mine?: boolean;
             cards: components["schemas"]["ViewCard"][];
         };
         DisplaySession: {
             household: components["schemas"]["Household"];
+            /** @description Only for a personal display. Identifies its parent without giving the display any adult rights. */
+            ownerId?: components["schemas"]["Id"];
             scopes: components["schemas"]["DisplayScope"][];
             /** @description Its views, in the order of its tabs. Missing for the standard wall. */
             pages?: components["schemas"]["WallPage"][];
@@ -3287,6 +3319,22 @@ export interface components {
              * @description While in the future, this adult's phones get no alerts (silent updates still arrive)
              */
             pushMutedUntil: string | null;
+        };
+        PhoneNotificationButton: {
+            /**
+             * @description `approve` and `send_back` answer with approveInboxItem and rejectInboxItem, `time_…` with answerInboxItem, and `watch_…` with answerTvPrompt. An app leaves out one that it doesn't know.
+             * @enum {string}
+             */
+            does: "approve" | "send_back" | "time_30min" | "time_1h" | "time_all_day" | "time_no" | "watch_parents" | "watch_child" | "watch_not_now";
+            /** @description Who watches, with `watch_child` only */
+            childId?: components["schemas"]["Id"];
+            title: string;
+        };
+        PhoneNotification: {
+            title: string;
+            text: string;
+            /** @description In this order. None when there is nothing to answer, or only in the app */
+            buttons: components["schemas"]["PhoneNotificationButton"][];
         };
         PushMute: {
             /**
@@ -6619,6 +6667,33 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getPhoneNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `itemId` that the notification carries */
+                itemId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The words and the buttons */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhoneNotification"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             default: components["responses"]["Error"];
         };
     };

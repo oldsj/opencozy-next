@@ -1,6 +1,7 @@
+import { House } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-import { EmptyState, Notice } from '@app/design';
+import { EmptyState, Notice, Widget } from '@app/design';
 
 import type { Child } from '../api/client';
 import type { components } from '../api/schema.gen';
@@ -36,15 +37,21 @@ export function WallView({ session, page, atHome, at, kids = [], day }: {
   const cards = atHome ? [] : page?.cards ?? standard();
   const slots: Slot[] = [];
   const here = new Set<KnownKind>();
+  // Without a house, or while it is silent, nobody can tell whether a card is gone.
+  // With one the text is the same for a card that is gone and one that isn't for this screen.
+  const missing = !local && checking ? 'Checking the house…'
+    : local?.view.house === 'connected' ? 'This card isn’t available here. A parent can take it off this page.'
+    : 'Can’t reach the house.';
   let hasLocal = false;
   for (const card of cards) {
     const { kind, size, childId } = card;
     const id = cardKey(card);
     if (kind === 'house') {
-      const item = localCard(card, session?.scopes ?? [], local?.catalog);
-      if (!local || !item) continue;
+      if (!session?.scopes.includes('home')) continue;
+      const item = localCard(card, session.scopes, local?.catalog);
       hasLocal = true;
-      slots.push({ id, size, content: <local.HouseCard item={item} wall /> });
+      slots.push({ id, size, content: local && item ? <local.HouseCard item={item} wall />
+        : <Widget title={cardLabels.house.title} icon={House}><p>{missing}</p></Widget> });
     } else if (isKnown(kind) && allowed(kind)) {
       here.add(kind);
       slots.push({
@@ -60,11 +67,14 @@ export function WallView({ session, page, atHome, at, kids = [], day }: {
   const elsewhere = new Set(others.map(c => c.kind)
     .filter(isKnown).filter(kind => kind !== 'home' && allowed(kind) && !here.has(kind)));
   const family = <Layout cards={slots} fill={!page || slots.length < cards.length} />;
+  // The session identifies the display and its own pages. The house says
+  // whose account it reads. None of these come from the saved day.
+  const owner = page?.mine === true && session?.scopes.includes('home') ? session.ownerId : undefined;
   return (
     <>
       {hasLocal && local?.warning && <Notice tone="attention">{local.warning}</Notice>}
       {atHome && local ? <local.Home wall />
-        : local?.office && page ? <local.Office cards={cards} slots={slots} />
+        : local && owner && owner === local.view.plans_owner ? <local.Office key={owner} owner={owner} cards={cards} slots={slots} />
         : slots.length ? family
         : <EmptyState variant="surface" title="Nothing to show here" description="This display can’t show the cards of this page. A parent can choose another under Displays." />}
       <div hidden>{[...elsewhere].map(kind => kind !== 'today' && <div key={kind}>{show[kind]}</div>)}</div>

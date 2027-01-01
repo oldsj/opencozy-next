@@ -1,0 +1,8 @@
+{
+  "port": 7242,
+  "token_file": "local/todoist.key",
+  "time_zone": "America/New_York",
+  "parent_project": "Park exhibits",
+  "goals": { "Trail map": 12, "Field guide": 10, "Signs": 4 },
+  "start": "week"
+}

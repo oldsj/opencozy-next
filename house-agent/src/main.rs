@@ -1,7 +1,9 @@
 mod camera;
+mod catalog;
 mod changes;
 mod http;
 mod orders;
+mod plans;
 mod settings;
 mod upstream;
 mod wall;
@@ -19,6 +21,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{Mutex, Semaphore};
 use tokio::time::Instant;
 
+use catalog::Catalog;
 use changes::{Feed, Screens};
 use http::{Answer, BAD, BUSY, DENIED, MISSING, Problem, single};
 use settings::{Key, Pages, Settings, name_ok};
@@ -61,17 +64,19 @@ impl Agent {
         let settings = Settings::load(file)?;
         let key = Key::load(&settings.key_file).ok_or("Use a key file only you can read.")?;
         let pages = settings::pages(&settings.pages, &key)?;
-        Self::new(settings, key, pages)
+        let catalog = Catalog::load(&settings.catalog_file)?;
+        Self::new(settings, key, pages, catalog)
     }
 
-    fn new(settings: Settings, key: Key, pages: Pages) -> Result<Self, String> {
+    fn new(settings: Settings, key: Key, pages: Pages, catalog: Catalog) -> Result<Self, String> {
         let wall = Wall::example().ok_or("Can't read the example day.")?;
+        let feed = Feed::new(catalog, &settings)?;
         Ok(Self {
             settings,
             key,
             pages,
             wall: Mutex::new(wall),
-            feed: Feed::new(),
+            feed,
             locks: Allowance::default(),
             controls: Allowance::default(),
             ticks: Allowance::default(),
@@ -153,6 +158,7 @@ impl Agent {
                 self.camera(name, file, query, connection).await
             }
             _ if query.is_some() => Err(MISSING),
+            (&Method::GET, ["", "house", "plans"]) => self.plans().await,
             (&Method::GET, ["", "house", "changes"]) => self.subscribe(connection).await,
             (&Method::GET, ["", "api", "display", "session"]) => {
                 self.wall.lock().await.answer(Call::Session)
@@ -184,16 +190,47 @@ impl Agent {
     }
 }
 
+const USAGE: &str = "Usage:
+  house-agent SETTINGS
+  house-agent new-catalog SETTINGS
+  house-agent rename device|room|camera|group OLD NEW SETTINGS";
+
 async fn run() -> Result<(), String> {
-    let file = std::env::args_os()
-        .nth(1)
-        .ok_or("Give the settings file.")?;
-    let agent = Arc::new(Agent::load(Path::new(&file))?);
+    let args: Result<Vec<_>, _> = std::env::args_os()
+        .skip(1)
+        .map(std::ffi::OsString::into_string)
+        .collect();
+    let args = args.map_err(|_| USAGE)?;
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
+        ["new-catalog", file] => {
+            let settings = Settings::load(Path::new(file))?;
+            Catalog::first(&settings.catalog_file)?;
+            Ok(())
+        }
+        [
+            "rename",
+            is @ ("device" | "room" | "camera" | "group"),
+            old,
+            new,
+            file,
+        ] => {
+            let settings = Settings::load(Path::new(file))?;
+            Catalog::load(&settings.catalog_file)?.rename(is, old, new)?;
+            Ok(())
+        }
+        [file] => work(Path::new(file)).await,
+        _ => Err(USAGE.into()),
+    }
+}
+
+async fn work(file: &Path) -> Result<(), String> {
+    let agent = Arc::new(Agent::load(file)?);
     let listener = TcpListener::bind(agent.settings.listen)
         .await
         .map_err(|_| "Can't open the port.")?;
     tokio::select! {
-        _ = agent.follow() => Err("The house connection stopped.".into()),
+        why = agent.follow() => Err(why.into()),
         _ = http::serve(listener, agent.clone()) => Err("The screen connection stopped.".into()),
     }
 }

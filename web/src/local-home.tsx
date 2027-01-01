@@ -7,19 +7,13 @@ import type { LoadPicture } from './house/frames';
 
 export type Personal = 'tasks' | 'hours' | 'training';
 
-// Today only the click-through has the house's private card list, the
-// installed controls or a source for an individual parent's cards.
+// Only the click-through has the installed controls and a training example.
 export interface Source {
   send?: Send;
-  /** Opaque card ID to local inventory key, for this screen only. */
-  catalog?: ReadonlyMap<string, string>;
   loadPicture?: LoadPicture;
   pad?: DoorPad;
   padFor?: string | undefined;
-  /** A parent can add these kinds in a personal view. No personal data. */
-  personalKinds?: readonly Personal[];
-  /** Only provide content on the verified owner's display. */
-  office?: Partial<Record<Personal, ReactNode>>;
+  training?: ReactNode;
 }
 export const HomeSource = createContext<Source>({});
 

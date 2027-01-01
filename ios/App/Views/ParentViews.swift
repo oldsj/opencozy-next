@@ -1,5 +1,6 @@
 import FamilyControls
 import SwiftUI
+import UserNotifications
 
 /// Whether the parent area is open and unlocked. Lives above the sheet (in
 /// `RootView`), not in the sheet's own `@State`, so a sheet that gets rebuilt or
@@ -189,6 +190,79 @@ private struct ServerSection: View {
     }
 }
 
+/// How the ways to lock again are doing on this device: what iOS still holds of them, and what each did last.
+private struct LockNotesRows: View {
+    @Environment(AppModel.self) private var model
+    @State private var held = (rounds: 0, window: 0)
+    @State private var mayNotify = true
+    @State private var notes: [LockNote] = []
+
+    var body: some View {
+        LabeledContent("Lock schedules at iOS", value: "\(held.rounds) hourly, \(held.window) for iPad time")
+            .task(id: model.lastSync) {
+                held = model.lock.held
+                notes = model.lock.store.lockNotes
+                mayNotify = await UNUserNotificationCenter.current().notificationSettings().showsNotices
+            }
+        if !mayNotify { Text("Without notifications, one of the ways to lock is missing.").font(.footnote) }
+        DisclosureGroup("What the lock did") {
+            if notes.isEmpty { Text("Nothing yet") }
+            ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
+                LabeledContent(note.at.formatted(.dateTime.weekday().hour().minute().second()), value: note.words)
+            }
+        }
+        .font(.footnote)
+    }
+}
+
+private extension LockNote {
+    var words: String { [by.words, call?.words].compactMap(\.self).joined(separator: " ") + ": " + did.words }
+}
+
+private extension LockNote.Caller {
+    var words: String {
+        switch self {
+        case .app: AppName.text
+        case .window: "Schedule"
+        case .backstop: "Second schedule"
+        case .use: "App watch"
+        case .round: "Hourly round"
+        case .notice: "Notification"
+        case .shieldButton: "One more minute"
+        }
+    }
+}
+
+private extension ScreenTimeLock.Call {
+    var words: String {
+        switch self {
+        case .start: "started"
+        case .warning: "nearly over"
+        case .end: "ended"
+        case .use: "saw use"
+        }
+    }
+}
+
+private extension LockNote.Did {
+    var words: String {
+        switch self {
+        case .locked: "locked"
+        case .alreadyLocked: "was locked"
+        case .leftOpen: "left open"
+        case .opened: "opened"
+        case .tried: "tried to lock"
+        }
+    }
+}
+
+private extension UNNotificationSettings {
+    /// iOS runs the notification extension only for what it may show somewhere.
+    var showsNotices: Bool {
+        [.authorized, .provisional].contains(authorizationStatus) && [alertSetting, lockScreenSetting, notificationCenterSetting].contains(.enabled)
+    }
+}
+
 struct ParentSetupView: View {
     @Environment(AppModel.self) private var model
     @Environment(ParentGate.self) private var gate
@@ -349,6 +423,7 @@ struct ParentSetupView: View {
             }
             .disabled(selfTesting || model.authorizationStatus != .approved)
             if let selfTestResult { Text(selfTestResult).font(.footnote) }
+            LockNotesRows()
         }
     }
 

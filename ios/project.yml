@@ -25,6 +25,7 @@ targets:
     platform: iOS
     sources:
       - App
+      - Phone
       - Shared
     settings:
       base:
@@ -51,6 +52,8 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         OpenCozyAppGroup: $(OPENCOZY_APP_GROUP)
+        # Where a parent's sign-in is, for the app and its notification extension (`PhoneAccess`).
+        OpenCozyPhoneGroup: $(AppIdentifierPrefix)$(OPENCOZY_BUNDLE_ID).phone
         AppName: $(APP_NAME)
         NSCameraUsageDescription: $(APP_NAME) uses the camera to scan the pairing code shown in $(APP_NAME) on another screen.
         # Parent mode: silent pushes refresh the inbox and badge.
@@ -70,6 +73,11 @@ targets:
           - webcredentials:$(OPENCOZY_WEB_HOST)?mode=developer
         com.apple.security.application-groups:
           - $(OPENCOZY_APP_GROUP)
+        # The app's own group is first: new items without a group go there, and so nobody else can read the PIN,
+        # the device key or the old server's session.
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(OPENCOZY_BUNDLE_ID)
+          - $(AppIdentifierPrefix)$(OPENCOZY_BUNDLE_ID).phone
     # When the build was made, for `AppEnd`: a TestFlight build says nowhere when it ends.
     postBuildScripts:
       - name: Build date
@@ -81,6 +89,42 @@ targets:
       - target: OpenCozyMonitor
       - target: OpenCozyShieldConfiguration
       - target: OpenCozyShieldAction
+      - target: OpenCozyNotifications
+
+  # Runs before a notification is shown. On a parent's phone it puts in the real words, with the sign-in from the
+  # keychain group. On a child's device it is one of the ways to lock, so it has Family Controls, the App Group and
+  # Shared/. It puts nothing of a child's device into the keychain group.
+  OpenCozyNotifications:
+    type: app-extension
+    platform: iOS
+    sources:
+      - NotificationService
+      - Phone
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(OPENCOZY_BUNDLE_ID).notifications
+        PRODUCT_NAME: OpenCozyNotifications
+    info:
+      path: NotificationService/Info.plist
+      properties:
+        CFBundleDisplayName: $(APP_NAME) Notifications
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        OpenCozyAppGroup: $(OPENCOZY_APP_GROUP)
+        OpenCozyPhoneGroup: $(AppIdentifierPrefix)$(OPENCOZY_BUNDLE_ID).phone
+        AppName: $(APP_NAME)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    entitlements:
+      path: NotificationService/OpenCozyNotifications.entitlements
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.security.application-groups:
+          - $(OPENCOZY_APP_GROUP)
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(OPENCOZY_BUNDLE_ID).phone
 
   OpenCozyMonitor:
     type: app-extension

@@ -164,7 +164,8 @@ pub fn remove_all_of(change: &Change, adult: Uuid) -> Result<(), Fault> {
 /// a child who is archived. `None` is the standard wall.
 pub fn pages(look: &Look, wall: &Caller) -> Result<Option<Vec<WallPage>>, Fault> {
     let mut pages: Vec<WallPage> = look.rows(
-        "SELECT json_object('id', view.id, 'name', view.name, 'cards', json(view.cards)) AS json
+        "SELECT json_patch(json_object('id', view.id, 'name', view.name, 'cards', json(view.cards)),
+                           iif(view.owner IS NULL, '{}', '{\"mine\":true}')) AS json
          FROM wall_page JOIN view ON view.id = wall_page.view JOIN credential ON credential.id = wall_page.wall
          WHERE wall_page.wall = ?1->>'wall' AND (view.owner IS NULL OR view.owner = credential.owner)
          ORDER BY wall_page.place",

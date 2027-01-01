@@ -1,5 +1,7 @@
-import type { Camera, Device, DoorPad, Send, Setting, Snapshot } from '../src/house/client';
+import type { Camera, Device, DoorPad, Entry, Send, Setting, Snapshot } from '../src/house/client';
 import { houseMark } from '../src/house/stream';
+import { houseIds } from './house-ids';
+import { plans, type Example } from './Plans';
 
 type DoorState = 'Locked' | 'Unlocked' | 'Locking failed' | 'Not known';
 const fan = (name: string, room: string, on: boolean): Device =>
@@ -8,7 +10,11 @@ const camera = (name: string, label: string, room = 'Outside', needs_pin = false
   name, label, room, needs_pin, moved_at: name === 'garden-gate' ? new Date(Date.now() - 4 * 60_000).toISOString() : null,
 });
 
+const is = (is: 'device' | 'room' | 'camera', list: Record<string, string>) =>
+  Object.entries(list).map(([name, id]): Entry => ({ id, is, name }));
+
 const cottage: Snapshot = {
+  plans_owner: 'adult-1',
   house: 'connected', since: null, rooms: ['Deck', 'Den', 'Kitchen', 'Hall', 'Outside'],
   devices: [
     fan('gull-fan', 'Deck', true),
@@ -19,7 +25,7 @@ const cottage: Snapshot = {
     { name: 'whale-kettle', room: 'Kitchen', label: 'Kettle', kind: 'plug', state: { on: false } },
     { name: 'kelp-sink', room: 'Kitchen', label: 'Sink', kind: 'leak', state: 'dry' },
     { name: 'driftwood-door', room: 'Hall', label: 'Front door', kind: 'door', state: 'closed' },
-    { name: 'barnacle-bolt', room: 'Hall', label: 'Front door', kind: 'lock', state: 'locked' },
+    { name: 'barnacle-bolt', room: 'Hall', label: 'Front door', kind: 'lock', state: 'locked', door: 'driftwood-door' },
     { name: 'pelican-garage', room: 'Outside', label: 'Garage door', kind: 'garage', state: 'closed' },
     { name: 'foghorn-alarm', room: 'Hall', label: 'Alarm', kind: 'alarm', state: 'off' },
     { name: 'den-air', room: 'Den', label: 'Temperature', kind: 'temperature', state: { fahrenheit: 69 } },
@@ -27,6 +33,19 @@ const cottage: Snapshot = {
   ],
   cameras: [camera('garden-gate', 'Garden gate'), camera('front-step', 'Front step', 'Hall'),
     camera('pond', 'Pond'), camera('shed', 'Shed'), camera('den', 'Den', 'Den', true)],
+  catalog: [
+    ...is('device', {
+      'barnacle-bolt': houseIds.bolt, 'driftwood-door': houseIds.door, 'pelican-garage': houseIds.garage, 'foghorn-alarm': houseIds.alarm,
+      'gull-fan': 'a5r1q8x3ndt7', 'jellyfish-lamp': 'm9e2w6y0hv4c', 'porthole-fan': 'g1k7z3u5pb8s', 'lantern-fish': 'x8d4t0f2ljq6',
+      'mermaid-fan': 'r6c9n1a7ow3y', 'whale-kettle': 'h3v5s8m2ge0i', 'kelp-sink': 'z0j6p4b9yk1u', 'den-air': 'w2x7f5r3cn8d',
+      'kitchen-air': 'e4l1o9t6qs0a',
+    }),
+    ...is('room', { Deck: 'n5g8i2v7hm1z', Den: 'f9a3k6j0xr4w', Kitchen: 'u1p7e5c2yd9b', Hall: 's8o4q0w3tl6g', Outside: 'y6b2h1n9vz5k' }),
+    ...is('camera', { 'garden-gate': 'c7m0u4r8ie3x', 'front-step': 'j2t9d5f1ga6p', pond: 'l4y3s7o0wk8n', shed: 'i8q6v2z5bh9e', den: 'o1x5r9a4cj7t' }),
+    { id: houseIds.cameras, is: 'cameras' },
+    { id: houseIds.lamps, is: 'group', label: 'Porch and den lamps', devices: ['jellyfish-lamp', 'lantern-fish'] },
+    { id: houseIds.fans, is: 'group', label: 'Ceiling fans', devices: ['gull-fan', 'porthole-fan', 'mermaid-fan'] },
+  ],
 };
 
 function refuse(code: string, message: string) {
@@ -52,13 +71,15 @@ function setLock(lock: Device, value: DoorState) {
 // A single tab stands for the whole cottage. The page sees only the wire protocol.
 function makeCottage() {
   const state = structuredClone(cottage);
+  let example: Example = 'usual';
+  let chosenAt = Date.now();
   const streams = new Set<(event: string, value: unknown) => void>();
   let fail = false;
   function emit(event: string, value: unknown) {
     for (const send of streams) send(event, value);
   }
   function closed(lock: Device) {
-    return state.devices.some(d => d.kind === 'door' && d.room === lock.room && d.state === 'closed');
+    return state.devices.some(d => d.kind === 'door' && d.name === lock.door && d.state === 'closed');
   }
   function stream(signal: AbortSignal | null | undefined) {
     const encoder = new TextEncoder();
@@ -83,6 +104,7 @@ function makeCottage() {
   }
   const send: Send = async (path, init) => {
     if (path === '/house/changes') return stream(init.signal);
+    if (path === '/house/plans') return Response.json(plans(example, chosenAt), { headers: { [houseMark]: '1' } });
     if (init.method !== 'PATCH' || typeof init.body !== 'string') return refuse('not_allowed', 'Not available.');
     const { state: change } = JSON.parse(init.body) as { state: Setting | string };
     if (change === 'unlocked') return refuse('door_needs_app', 'Use the app to unlock.');
@@ -178,6 +200,12 @@ function makeCottage() {
   };
   return {
     send, ...controls,
+    get example() { return example; },
+    choose(next: Example) {
+      example = next;
+      chosenAt = Date.now();
+      emit('plans', {});
+    },
     unknownBolt() {
       const bolt = state.devices.find(d => d.kind === 'lock');
       if (!bolt) return;
@@ -217,13 +245,3 @@ function makeCottage() {
   } as const;
 }
 export const agent = makeCottage();
-
-// This lookup belongs to the local agent. An ID stays bound to one card,
-// including while that device is missing. Only IDs go into a saved view.
-export const houseIds = new Map<string, string>([
-  ['h1', 'door-barnacle-bolt'], ['h2', 'cameras'], ['h3', 'room-Deck'],
-  ['h5', 'room-Den'], ['h6', 'room-Kitchen'],
-  ['h7', 'camera-garden-gate'], ['h8', 'camera-front-step'], ['h9', 'camera-pond'],
-  ['h10', 'camera-shed'], ['h11', 'camera-den'],
-  ['h13', 'garage-pelican-garage'], ['h14', 'alarm-foghorn-alarm'],
-]);

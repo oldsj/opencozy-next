@@ -20,7 +20,8 @@ api/src/*.yaml          The wire contract, one file per domain; bundled into api
 web/                    React + Vite app; web/src/api/schema.gen.ts is generated
 web/src/offline/        The wall and a child's page without internet: the saved day, held ticks, /sw.js;
                         and the wall's live updates (/api/live)
-web/src/house/          Local Home cards, loaded only after the house answers. The made-up house lives in web/demo.
+web/src/house/          Local Home cards, loaded only after the house answers. Which thing a card's ID stands for, only the
+                        house says (house-agent/README.md). The made-up house lives in web/demo.
 web/design/             OpenCozy's design system (@app/design): tokens, components, previews (its README; why: DESIGN.md)
 ios/                    iOS app (XcodeGen, Swift): its own README; CI in .github/workflows/ios.yml
 .template/              Shared by every app made from the template. Never edit it here: its README
@@ -30,6 +31,7 @@ cloud/                  The server, in Rust for Cloudflare: its own README, whic
 house-agent/            A small program for the house, a Rust workspace of its own: it serves the pages to the screens there
                         and stands between them and the lights, locks and cameras. Made-up data only so far. Its README;
                         `make house-agent`; CI in .github/workflows/house-agent.yml
+house-agent/calendars/  A program of its own, which reads iCloud calendars at home and sends their titles and times here. Its README
 
 The Go server, frozen:
 cmd/app/                main: `app serve` (default), `migrate`, `bootstrap-owner`, `add-adult`, `rekey`, `import`

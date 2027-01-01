@@ -48,6 +48,25 @@ public struct MonitorPlan: Equatable, Sendable {
     /// hour, each day, whatever became of the schedule of a window. Apple allows 20 schedules at once.
     public static let roundHours = Array(stride(from: 0, to: 24, by: 2))
 
+    /// How long after the window the use of the apps is still watched.
+    public static let useWatch: TimeInterval = 24 * 60 * 60
+    /// Apple names no limit for the events of one schedule.
+    public static let mostUseSteps = 20
+
+    /// After how many minutes of use of the chosen apps iOS calls the monitor. Nobody knows how much of the window a
+    /// child will use, so they are evenly spread and reach one step past it. Whenever it ends, a child can then
+    /// play for one step at most until a call comes.
+    public static func useSteps(window: TimeInterval) -> [Int] {
+        let step = max(1, Int((window / 60 / Double(mostUseSteps - 1)).rounded(.up)))
+        return (1...mostUseSteps).map { $0 * step }
+    }
+
+    /// The schedule that carries those steps. Nil for a window that is too long for one.
+    public static func use(now: Date, lockAt: Date) -> MonitorPlan? {
+        let end = lockAt.addingTimeInterval(useWatch)
+        return end.timeIntervalSince(now) <= maximumInterval ? MonitorPlan(start: now, end: end, warningMinutes: nil) : nil
+    }
+
     static let components: Set<Calendar.Component> = [.era, .year, .month, .day, .hour, .minute, .second]
 
     /// Components carry `.timeZone`, so they name an absolute instant: a later

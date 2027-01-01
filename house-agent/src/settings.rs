@@ -17,9 +17,27 @@ pub struct Settings {
     pub listen: SocketAddrV4,
     pub house: SocketAddrV4,
     pub go2rtc: SocketAddrV4,
+    pub plans: Option<PlansSource>,
     pub cameras: Vec<Camera>,
+    #[serde(default)]
+    pub groups: Vec<Group>,
     pub pages: PathBuf,
     pub key_file: PathBuf,
+    pub catalog_file: PathBuf,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlansSource {
+    pub port: u16,
+    pub owner: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Group {
+    pub label: String,
+    pub devices: Vec<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -41,12 +59,24 @@ pub fn name_ok(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
 
+/// The name of a room or a group. People write them as they like.
+pub fn text_ok(text: &str) -> bool {
+    text.len() <= 200 && !text.trim().is_empty() && !text.chars().any(char::is_control)
+}
+
 impl Settings {
     pub fn load(file: &Path) -> Result<Self, &'static str> {
         let bytes = read(file, 64 * 1024, false).ok_or("Can't read the settings.")?;
         let mut settings: Self =
             serde_json::from_slice(&bytes).map_err(|_| "Check the settings.")?;
         let addresses = [settings.listen, settings.house, settings.go2rtc];
+        if let Some(plans) = &settings.plans
+            && (plans.port == 0
+                || addresses.iter().any(|a| a.port() == plans.port)
+                || !name_ok(&plans.owner))
+        {
+            return Err("Choose a separate plans port and a parent ID.");
+        }
         if addresses
             .iter()
             .any(|a| a.ip() != &Ipv4Addr::LOCALHOST || a.port() == 0)
@@ -65,14 +95,40 @@ impl Settings {
         {
             return Err("Check the camera list.");
         }
+        if !settings.groups_ok() {
+            return Err(
+                "Check the groups. Each one has a label of its own and the names of fans and lamps.",
+            );
+        }
         let base = file.parent().ok_or("Check the settings file.")?;
         settings.pages = base.join(settings.pages);
         settings.key_file = base.join(settings.key_file);
+        settings.catalog_file = base.join(settings.catalog_file);
         Ok(settings)
+    }
+
+    // The house hasn't said yet what each device is. Its first list does, and
+    // then `Agent::apply` checks the rest.
+    fn groups_ok(&self) -> bool {
+        let labels: HashSet<_> = self.groups.iter().map(|g| &g.label).collect();
+        labels.len() == self.groups.len()
+            && labels.len() <= 32
+            && self.groups.iter().all(|group| {
+                let mut names = HashSet::new();
+                text_ok(&group.label)
+                    && (1..=64).contains(&group.devices.len())
+                    && group.devices.iter().all(|name| {
+                        name_ok(name)
+                            && names.insert(name)
+                            && !labels.contains(name)
+                            && !self.cameras.iter().any(|c| c.name == *name)
+                    })
+            })
     }
 }
 
-fn read(path: &Path, max: u64, private: bool) -> Option<Vec<u8>> {
+/// A file as it is, never behind a link. A private one is only for this account.
+pub fn read(path: &Path, max: u64, private: bool) -> Option<Vec<u8>> {
     let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
     let file = File::from(open(path, flags, Mode::empty()).ok()?);
     let meta = file.metadata().ok()?;

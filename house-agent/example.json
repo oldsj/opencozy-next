@@ -3,6 +3,7 @@
   "house": "127.0.0.1:7210",
   "go2rtc": "127.0.0.1:7240",
   "key_file": "local/house.key",
+  "catalog_file": "local/catalog.json",
   "pages": "../web/dist",
   "cameras": [
     {"name":"den", "label":"Den", "room":"Den", "needs_pin":true},
@@ -10,5 +11,8 @@
     {"name":"garden-gate", "label":"Garden gate", "room":"Outside", "needs_pin":false},
     {"name":"pond", "label":"Pond", "room":"Outside", "needs_pin":false},
     {"name":"shed", "label":"Shed", "room":"Outside", "needs_pin":false}
+  ],
+  "groups": [
+    {"label":"Porch and den lamps", "devices":["jellyfish-lamp", "lantern-fish"]}
   ]
 }

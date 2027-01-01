@@ -8,19 +8,19 @@ import { Cameras, CameraView } from './Cameras';
 import { DoorCard } from './Door';
 import { doorStatus } from './doors';
 import { Layout } from '../routes/Layout';
-import { RoomCard } from './Rooms';
-import { inventory, type HouseItem } from './catalog';
+import { GroupCard, RoomCard, icons } from './Rooms';
+import type { HouseItem } from './catalog';
 import { label, needsPin } from './client';
 import { unreachable, useHouse } from './house';
 import './home.css';
 
 export function HomeLine({ open }: { open: () => void }) {
-  const { view } = useHouse();
+  const { view, items } = useHouse();
   const movement = view.cameras.find(c => c.moved_at && !needsPin(c));
   const ringing = view.devices.find(d => d.kind === 'alarm' && d.state === 'ringing');
   const garage = view.devices.find(d => d.kind === 'garage' && d.state !== 'closed');
   const alert = view.devices.find(d => d.kind !== 'door' && d.kind !== 'lock' && (d.alert || d.state === 'wet'));
-  const statuses = inventory(view).flatMap(item => item.kind === 'door' ? [{ title: item.title, ...doorStatus(item.entrance) }] : []);
+  const statuses = items.flatMap(item => item.kind === 'door' ? [{ title: item.title, ...doorStatus(item.entrance) }] : []);
   const warning = statuses.find(s => s.tone !== 'positive' && s.tone !== 'closed');
   const first = statuses[0];
   const line = view.house === 'silent' ? unreachable(view.since)
@@ -54,7 +54,11 @@ function Tile({ item, wall = false }: TileProps) {
     return () => { document.removeEventListener('visibilitychange', hide); };
   }, [detail]);
   if (item.kind === 'door') return <DoorCard entrance={item.entrance} />;
-  if ('device' in item) return <AccessCard device={item.device} />;
+  if ('device' in item) {
+    const { kind, device, title } = item;
+    return kind === 'device' ? <RoomCard room={title} devices={[device]} icon={icons[device.kind]} /> : <AccessCard device={device} />;
+  }
+  if (item.kind === 'group') return <GroupCard item={item} />;
   const room = item.kind === 'room';
   const cameras = room ? [] : item.kind === 'camera' ? [item.camera] : item.cameras;
   const camera = cameras.find(c => c.name === detail);
@@ -72,15 +76,14 @@ function Tile({ item, wall = false }: TileProps) {
   );
 }
 
-// The whole house has one group of cameras. Individual cameras can also
-// stand alone on a page a parent chose.
+// The whole house has one group of cameras. Individual cameras, single
+// devices and groups of lamps can stand alone on a page a parent chose.
 export function Home({ wall = false }: { wall?: boolean }) {
   const { items, warning } = useHouse();
-  const cards = items.filter(item => item.kind !== 'camera');
   return (
     <div className="house-home">
       {warning && <p className="house-warning" role="status">{warning}</p>}
-      <Layout cards={cards.map(item => ({
+      <Layout cards={items.map(item => ({
         id: item.key, size: 'half', content: <HouseCard item={item} wall={wall} />,
       }))} />
     </div>

@@ -288,6 +288,9 @@ schemas:
         $ref: common.yaml#/schemas/Id
       name:
         type: string
+      mine:
+        type: boolean
+        description: True only for the display owner's own view. Absent for family views.
       cards:
         type: array
         maxItems: 24

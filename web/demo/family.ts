@@ -3,6 +3,7 @@
 import type { components } from '../src/api/schema.gen';
 import { pagesFor } from './pages';
 import { creditsNow } from '../src/routes/tv';
+import { houseIds } from './house-ids';
 import { created, gone, must, ok, on, refuse } from './api';
 import { registerClaude } from './claude';
 import { registerHelp, type Family } from './help';
@@ -458,14 +459,14 @@ on('get', '/credentials', () => ok({ items: keys }));
 on('get', '/learning/rules', () => ok({ rules: [{ id: 'rule-1', activityKey: 'reading', points: 3, dailyLimit: 12, version: 1, archived: false }] }));
 on('get', '/learning/links', () => ok({ links: [] }));
 const kitchenView: S['View'] = { id: id(), name: 'Kitchen', mine: false, version: 1, cards: [{ kind: 'today', size: 'full' }, { kind: 'calendar', size: 'half' }, { kind: 'meals', size: 'half' }, { kind: 'home', size: 'full' }, { kind: 'tvs', size: 'full' }] };
-const houseCard = (houseCardId: string): S['ViewCard'] => ({ kind: 'house', houseCardId, size: 'half' });
+const houseCard = (card: keyof typeof houseIds): S['ViewCard'] => ({ kind: 'house', houseCardId: houseIds[card], size: 'half' });
 const deskView: S['View'] = {
   id: id(), name: 'Office', version: 1, mine: true, cards: [
-    houseCard('h2'), houseCard('h1'), houseCard('h13'), houseCard('h14'),
+    houseCard('cameras'), houseCard('bolt'), houseCard('garage'), houseCard('alarm'),
     { kind: 'tasks', size: 'half' }, { kind: 'hours', size: 'half' }, { kind: 'training', size: 'full' },
   ],
 };
-let views: S['View'][] = [kitchenView, deskView, { id: id(), name: 'Hallway', mine: false, version: 1, cards: [{ kind: 'calendar', size: 'full' }] }];
+let views: S['View'][] = [kitchenView, deskView, { id: id(), name: 'Hallway', mine: false, version: 1, cards: [{ kind: 'calendar', size: 'full' }, houseCard('lamps')] }];
 const wall: S['Display'] = { id: 'wall', name: 'Kitchen wall', scopes: ['today', 'tv', 'calendar', 'meals', 'home'], viewIds: [], madeBy: { id: 'adult-1', name: parent }, createdAt: iso(Date.now() - 30 * day), expiresAt: iso(Date.now() + 370 * day) };
 const desk: S['Display'] = {
   ...wall, id: 'desk', name: 'Office screen', owner: { id: me().adult.id, name: parent }, viewIds: [deskView.id],
@@ -640,7 +641,7 @@ on('get', '/device/session', () => {
 on('get', '/display/session', () => {
   const here = (card: S['ViewCard']) => !card.childId || live().some((k) => k.id === card.childId);
   const pages = pagesFor(display, views, me().adult.id).map(page => ({ ...page, cards: page.cards.filter(here) }));
-  return ok({ household, scopes: display.scopes, ...(pages.length && { pages }) });
+  return ok({ household, scopes: display.scopes, ...(display.owner && { ownerId: display.owner.id }), ...(pages.length && { pages }) });
 });
 on('get', '/today', () => ok({ householdDay: localDate(new Date()), serverTime: iso(), children: live().filter((k) => !deviceChild || k.id === deviceChild).map(todayOf) }));
 
