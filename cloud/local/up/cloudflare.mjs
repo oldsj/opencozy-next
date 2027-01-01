@@ -1,15 +1,15 @@
 // A made-up Cloudflare account for the test of first/up.mjs: as much of its API, Access, wrangler and cloudflared as the script
 // uses, and behind them the real Worker with exactly the settings and keys that the script sent.
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createServer as createHttp2 } from "node:http2";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTestHarness } from "wrangler";
 import { gather } from "../../first/prepare.mjs";
 import { loginPage, team, token } from "../outside/access.mjs";
 import * as apple from "../outside/apple.mjs";
+import { temporary } from "../temp.mjs";
 import "../world.mjs"; // whatever the Worker asks outside ends there
 
 const cloud = join(import.meta.dirname, "../..");
@@ -22,7 +22,7 @@ const OPERATOR = `opencozy-operator.${SUBDOMAIN}.workers.dev`;
 
 /** A new account and the prepared folder. `change` is what Cloudflare makes of a rule that it is sent. */
 export async function account({ change = (rule) => rule, rules = [] } = {}) {
-  const at = realpathSync(mkdtempSync(join(tmpdir(), "opencozy-first-")));
+  const at = temporary("first");
   const [folder, bin, temp] = ["home/opencozy-first", "bin", "temp"].map((name) => join(at, name));
   const pages = join(at, "pages");
   for (const one of [bin, temp, join(pages, "assets")]) mkdirSync(one, { recursive: true });

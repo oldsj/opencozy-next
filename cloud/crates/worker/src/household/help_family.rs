@@ -72,8 +72,11 @@ impl Wants {
         ];
         let named = list(said, "parts");
         let wanted = |part: &HelpPart| named.contains(&json!(part));
-        let from = date("from").unwrap_or(today);
-        let to = date("to").unwrap_or_else(|| add_days(from, 6));
+        let last = add_days(today, CALENDAR_AHEAD);
+        let from = date("from")
+            .unwrap_or(today)
+            .clamp(add_days(today, -CALENDAR_BACK), last);
+        let to = date("to").unwrap_or_else(|| add_days(from, 6)).min(last);
         let mut weeks: Vec<Date> = Vec::new();
         for day in list(said, "weeks").iter().filter_map(self::date) {
             let monday = monday_of(near(day));
@@ -558,11 +561,27 @@ fn title(said: &Value) -> Option<String> {
     Some(words.join(" ")).filter(|title| !title.is_empty())
 }
 
-/// Its words without anything that isn't one. Nothing invisible stays either, so no text looks empty, or reads
-/// backward. What joins letters or emoji stays, but only right behind something that can be seen.
+/// The flags of England, Scotland and Wales: a black one, and behind it letters that nobody sees.
+const FLAGS: [&str; 3] = [
+    "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}",
+    "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}",
+    "\u{1F3F4}\u{E0067}\u{E0062}\u{E0077}\u{E006C}\u{E0073}\u{E007F}",
+];
+
+/// Its words without anything that isn't one. Nothing invisible stays either, so no text looks empty, reads backward, or
+/// says something to an AI that a person can't see. What joins letters or emoji stays, but only right behind something
+/// that can be seen, and the letters behind a flag only when they are one of the three whole.
 pub fn plain(text: &str) -> String {
     let mut plain = String::new();
-    for c in text.replace("\r\n", "\n").chars() {
+    let text = text.replace("\r\n", "\n");
+    let mut rest = text.as_str();
+    while let Some(c) = rest.chars().next() {
+        if let Some(flag) = FLAGS.iter().find(|flag| rest.starts_with(**flag)) {
+            plain.push_str(flag);
+            rest = rest.strip_prefix(flag).unwrap_or_default();
+            continue;
+        }
+        rest = rest.strip_prefix(c).unwrap_or_default();
         let last = plain.chars().next_back();
         let stays = match c {
             '\n' | '\t' => true,
@@ -571,10 +590,6 @@ pub fn plain(text: &str) -> String {
                 last.is_some_and(|last| !last.is_whitespace() && (!invisible(last) || style(last)))
             }
             _ if style(c) => last.is_some_and(|last| !last.is_whitespace() && !invisible(last)),
-            // The letters behind a flag: England, Scotland and Wales.
-            '\u{E0020}'..='\u{E007F}' => {
-                last.is_some_and(|last| matches!(last, '\u{1F3F4}' | '\u{E0020}'..='\u{E007E}'))
-            }
             _ => !c.is_control() && !invisible(c),
         };
         if stays {

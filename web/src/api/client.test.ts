@@ -16,6 +16,16 @@ describe('useAttempts', () => {
     expect(key(a.params('reward-1'))).not.toBe(first); // a new change
   });
 
+  it('sends a setting anew when it is set back, also after an answer that was lost', () => {
+    const a = renderHook(() => useAttempts()).result.current;
+    const no = key(a.setting('allowed', { allowed: false }));
+    expect(key(a.setting('allowed', { allowed: false }))).toBe(no); // a retry
+    const yes = key(a.setting('allowed', { allowed: true }));
+    expect(yes).not.toBe(no);
+    a.settle('allowed');
+    expect(key(a.setting('allowed', { allowed: false }))).not.toBe(no);
+  });
+
   it('keeps the key when the request got no answer', () => {
     const { result } = renderHook(() => useAttempts());
     const a = result.current;
