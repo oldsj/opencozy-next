@@ -20,7 +20,7 @@ use api::{
 use jiff::civil::Date;
 use rules::{
     chores::{Occurrence, State, Tick},
-    day,
+    day::{self, Days},
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -31,26 +31,7 @@ pub fn read(look: &Look, caller: &Caller, wanted: TodayRead) -> Result<Answer, F
     let today = look.now.today();
     let since = day::start_of(today, &look.now.zone).0;
     let starts_on = (today < look.now.first_day).then_some(look.now.first_day);
-    let mut list = Vec::new();
-    for task in tasks(look, None)? {
-        // Today, or the date of a chore that was missed.
-        let days = task.rule().days;
-        let day = days.day_for(today, today);
-        let on_day = on(look, &task, day)?;
-        let shown = match on_day.state {
-            // Nothing from before the first day can be ticked, so it isn't offered.
-            State::Open => day >= look.now.first_day && days.has(day),
-            // A late one stays for the day on which a parent approved it.
-            State::Done(_) if day < today => task.approved >= Some(since),
-            // What was done today stays, also when its days were changed since.
-            State::Waiting(_) | State::Done(_) => true,
-        };
-        if shown {
-            list.push((task, on_day));
-        }
-    }
-    // Missed ones first, the oldest at the top. The others keep their order.
-    list.sort_by_key(|(_, on_day)| on_day.day);
+    let list = list(look, today)?;
     let mut children = Vec::new();
     for child in people::children(look, None)? {
         if child.archived || !caller.may_act_for(child.id) {
@@ -102,6 +83,41 @@ pub fn read(look: &Look, caller: &Caller, wanted: TodayRead) -> Result<Answer, F
         server_time: look.time()?,
         starts_on,
     })
+}
+
+/// The chores and routines on the list of a day. Every screen shows today's, and the AI service sees the same one
+/// (`help_family.rs`).
+pub fn list(look: &Look, date: Date) -> Result<Vec<(Task, Occurrence)>, Fault> {
+    let today = look.now.today();
+    let since = day::start_of(today, &look.now.zone).0;
+    let mut list = Vec::new();
+    for task in tasks(look, None)? {
+        let rule = task.rule();
+        // For today also the date of a chore that was missed.
+        let day = match date == today {
+            true => rule.days.day_for(today, today),
+            false => date,
+        };
+        let on_day = on(look, &task, day)?;
+        let shown = match on_day.state {
+            // Nothing from before the first day can be ticked, so it isn't offered. Neither is a day from before
+            // this child had it.
+            State::Open => {
+                let theirs = matches!(rule.days, Days::Once(_)) || day >= rule.since;
+                theirs && day >= look.now.first_day && rule.days.has(day)
+            }
+            // A late one stays for the day on which a parent approved it.
+            State::Done(_) if day < date => task.approved >= Some(since),
+            // What was done on that day stays, also when its days were changed since.
+            State::Waiting(_) | State::Done(_) => true,
+        };
+        if shown {
+            list.push((task, on_day));
+        }
+    }
+    // Missed ones first, the oldest at the top. The others keep their order.
+    list.sort_by_key(|(_, on_day)| on_day.day);
+    Ok(list)
 }
 
 fn count(items: impl Iterator) -> i64 {

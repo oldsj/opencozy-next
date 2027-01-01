@@ -7,6 +7,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createTestHarness, experimental_readRawConfig } from "wrangler";
 import * as access from "./outside/access.mjs";
+import * as ai from "./outside/ai.mjs";
 import * as apple from "./outside/apple.mjs";
 import * as google from "./outside/google.mjs";
 import { signed } from "../operator/signed.js";
@@ -53,7 +54,7 @@ export const here = {
   config: {
     ...shipped,
     main: "crates/worker/build-local/index.js",
-    vars: { HOST: new URL(SITE).host, ACCESS_TEAM: access.team, ACCESS_AUDIENCE: access.audience, ...apple.vars, ...google.vars },
+    vars: { HOST: new URL(SITE).host, ACCESS_TEAM: access.team, ACCESS_AUDIENCE: access.audience, ...ai.vars, ...apple.vars, ...google.vars },
   },
   secrets: { ADDRESS_KEY: randomBytes(32).toString("hex"), SEAL_KEY: randomBytes(32).toString("base64"), OBJECT_KEY: randomBytes(32).toString("base64"), APNS_KEY: apple.key, GOOGLE_CLIENT_SECRET: google.secret },
 };

@@ -74,11 +74,12 @@ test("the web app's files carry what the Worker's own answers carry", async () =
 
 test("the Worker that would ship is closed, and has nothing that is only for tests", async () => {
   // Anything new in the settings has to be thought about here first: it may open a way in or out.
-  const settings = ["$schema", "assets", "build", "compatibility_date", "durable_objects", "exports", "main", "name", "observability", "preview_urls", "r2_buckets", "ratelimits", "send_metrics", "vars", "workers_dev"];
+  const settings = ["$schema", "assets", "build", "compatibility_date", "compatibility_flags", "durable_objects", "exports", "main", "name", "observability", "preview_urls", "r2_buckets", "ratelimits", "send_metrics", "vars", "workers_dev"];
   assert.deepEqual(Object.keys(shipped).sort(), settings);
   assert.deepEqual([shipped.workers_dev, shipped.preview_urls], [false, false]);
+  assert.deepEqual(shipped.compatibility_flags, ["global_fetch_strictly_public"]);
   assert.deepEqual(shipped.observability, { enabled: true, logs: { invocation_logs: false }, traces: { enabled: false } });
-  assert.deepEqual(shipped.vars, { HOST: "", ACCESS_TEAM: "", ACCESS_AUDIENCE: "", APNS_KEY_ID: "", APNS_TEAM_ID: "", APNS_TOPIC: "", GOOGLE_CLIENT_ID: "" });
+  assert.deepEqual(shipped.vars, { HOST: "", ACCESS_TEAM: "", ACCESS_AUDIENCE: "", APNS_KEY_ID: "", APNS_TEAM_ID: "", APNS_TOPIC: "", GOOGLE_CLIENT_ID: "", AI_HELP: "", AI_SERVICE: "", AI_MODEL: "" });
   assert.deepEqual(shipped.ratelimits.map(({ name, simple }) => [name, simple.limit, simple.period]), [["TRIES", 90, 60], ["DOORS", 300, 60], ["COPIES", 6, 60]]);
   assert.deepEqual(shipped.r2_buckets, [{ binding: "BACKUPS", bucket_name: "opencozy-backups" }]);
   assert.deepEqual(shipped.assets.run_worker_first, ["/api/*", "/signin", "/.well-known/*"]);

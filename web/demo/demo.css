@@ -12,8 +12,8 @@
   :root[data-surface='kiosk'] .oc-app-frame { height: calc(100dvh - 3rem - env(safe-area-inset-top)); min-height: 0; }
 }
 @media (max-width: 27rem) {
-  .demo-strip > span:first-child { display: none; }
-  .demo-strip__actions { width: 100%; justify-content: space-around; gap: var(--space-xs); }
+  .demo-strip > span:first-child:not(.demo-strip__must) { display: none; }
+  .demo-strip > span:first-child:not(.demo-strip__must) ~ .demo-strip__actions { width: 100%; justify-content: space-around; gap: var(--space-xs); }
 }
 .demo-strip ~ .oc-manage-shell { height: calc(100dvh - 3rem - env(safe-area-inset-top)); }
 .demo-options .oc-sheet__surface { width: min(100%, 28rem); }

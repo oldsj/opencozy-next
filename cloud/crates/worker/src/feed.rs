@@ -43,7 +43,9 @@ pub fn address(text: &str) -> Option<Url> {
     out_in_the_world(&url).then_some(url)
 }
 
-fn out_in_the_world(url: &Url) -> bool {
+/// Whether we ask an address that somebody typed: only https, on its usual port, at a name that means something
+/// everywhere. `ai.rs` goes by it too.
+pub fn out_in_the_world(url: &Url) -> bool {
     // `domain` is `None` for every way to write an IP address.
     let name = url.domain().unwrap_or_default();
     let last = name.rsplit_once('.').map(|(_, last)| last);

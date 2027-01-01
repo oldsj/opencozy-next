@@ -410,6 +410,129 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/help": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether AI help is on, who said yes, and who answers
+         * @description `available` is false on a server that hasn't got AI help switched on. Then nothing is ever sent, and
+         *     every other operation here is 422 `not_available`.
+         */
+        get: operations["getHelp"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/help/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose who answers and who pays
+         * @description The service is asked first whether it takes the key and has the model, with its free list of models:
+         *     422 `bad_key`, `no_such_model` or `service_unreachable` if not, and nothing changes. The key is kept
+         *     encrypted and never shown again, only how it ends. Without `key` the one from before stays, but only for
+         *     the same service at the same address: otherwise 422 `key_needed`. `included` needs a server that pays:
+         *     422 `not_included`.
+         *     `openai` without `zeroRetention` is 422 `zero_retention_needed`, before anything is sent.
+         *
+         *     A yes counts for one service. After a change of the service, its address or who pays every parent is asked again.
+         *     What was said with the one before is forgotten.
+         */
+        put: operations["setUpHelp"];
+        post?: never;
+        /** Remove the key, every yes and every conversation */
+        delete: operations["removeHelp"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/help/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say yes or no to AI help, for oneself
+         * @description AI help is on while every parent's last answer is yes to these terms and this service, so one parent's no
+         *     turns it off for everybody. A no always counts, and also forgets that parent's questions. For a yes, `terms`,
+         *     `service` and `version` are what the page showed: 409 `other_terms` if they aren't what counts now.
+         */
+        put: operations["answerHelp"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/help/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's own questions of the last 24 hours
+         * @description Nobody else sees them, the other parent neither. After 24 hours they are deleted.
+         */
+        get: operations["listHelpQuestions"];
+        put?: never;
+        /**
+         * Ask a question
+         * @description Answers when the service has answered, which can take a minute. Whoever loses the connection finds the
+         *     question in listHelpQuestions. 422, and nothing is sent: `not_on` while a parent's yes is missing,
+         *     `not_set_up` without a key, `one_at_a_time` while the caller's last question is being answered,
+         *     `enough_today` and `enough_this_month` at a limit.
+         *
+         *     When the service gives no answer the question is `failed`, with a `problem`.
+         */
+        post: operations["askHelp"];
+        /** Delete the caller's questions and answers now */
+        delete: operations["forgetHelpQuestions"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/help/questions/{questionId}/suggestions/{suggestionId}/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add what was suggested, exactly as it was shown
+         * @description Plans the meal or makes the chore as the caller, with the rules of setMeal and createChore. A meal goes
+         *     only into an empty slot: 409 `slot_taken` otherwise. 409 `already_added` the second time.
+         */
+        post: operations["addHelpSuggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/views": {
         parameters: {
             query?: never;
@@ -2676,6 +2799,138 @@ export interface components {
         ViewChoice: {
             viewIds: components["schemas"]["Id"][];
         };
+        /**
+         * @description The family with a key of its own, or whoever runs this server. Nothing changes from one to the other by itself.
+         * @enum {string}
+         */
+        HelpPays: "own" | "included";
+        /**
+         * @description Who answers. `compatible` is any service on the internet that speaks like OpenAI's, at an address that a
+         *     parent types.
+         * @enum {string}
+         */
+        HelpService: "anthropic" | "openai" | "compatible";
+        HelpSetupShown: {
+            pays: components["schemas"]["HelpPays"];
+            service: components["schemas"]["HelpService"];
+            model: string;
+            /** @description For `compatible`, where the questions go */
+            host?: string;
+            /** @description The key's last four characters */
+            keyEnding?: string;
+            questionsAMonth: number;
+            version: components["schemas"]["Version"];
+        };
+        Help: {
+            available: boolean;
+            /** @description Whether this server can pay (`pays` included) */
+            included: boolean;
+            /** @description It is set up and every parent said yes */
+            on: boolean;
+            /** @description Which words on the page count now */
+            terms: number;
+            setup?: components["schemas"]["HelpSetupShown"];
+            /**
+             * @description The caller's own answer. `old` is a yes to other terms or another service, which doesn't count. Missing
+             *     when they never answered.
+             * @enum {string}
+             */
+            yours?: "yes" | "no" | "old";
+            /** @description The names of the parents whose yes is missing */
+            waitsFor: string[];
+            /** @description Questions sent this month, by the whole family */
+            usedThisMonth: number;
+            /**
+             * @description About how many US cents that came to at the service's list price, rounded up. Missing for a model whose price
+             *     this server doesn't know.
+             */
+            centsThisMonth?: number;
+        };
+        /** @description The model's name, as the service writes it */
+        HelpModel: string;
+        /** @description Only for `compatible`, and then required. It begins with https and names a place on the internet. */
+        HelpAddress: string;
+        /** @description Where it stops, for the whole family. With `pays` included at most 200: 400 `invalid_request`. */
+        QuestionsAMonth: number;
+        HelpSetup: {
+            pays: components["schemas"]["HelpPays"];
+            service: components["schemas"]["HelpService"];
+            model: components["schemas"]["HelpModel"];
+            address?: components["schemas"]["HelpAddress"];
+            /** @description From the service's own page for keys. Only with `pays` own. */
+            key?: string;
+            /**
+             * @description Only for `openai`, and there it has to be true: a parent says that OpenAI approved zero data retention for
+             *     this account. OpenAI asks for that before it gets data about children under 13.
+             */
+            zeroRetention?: boolean;
+            questionsAMonth: components["schemas"]["QuestionsAMonth"];
+            /** @description 0 the first time */
+            expectedVersion: number;
+        };
+        HelpAnswer: {
+            yes: boolean;
+            terms: number;
+            service: components["schemas"]["HelpService"];
+            /** @description The setup's version that the page showed. After any change since then, 409 `other_terms`. */
+            version: number;
+        };
+        /**
+         * @description `bad_key`: the service doesn't take the key any more. `no_credit`: its account is empty or at its own limit.
+         *     `busy`: too many questions at the service, or it is down. `wont_answer`: it declined. `our_mistake`: it didn't take
+         *     what was sent, or no longer has the model. `unfinished`: no answer that could be read.
+         * @enum {string}
+         */
+        HelpProblem: "bad_key" | "no_credit" | "busy" | "wont_answer" | "our_mistake" | "unfinished";
+        /**
+         * @description A part of the family's data that a question may need. `day`: the children's first names, their chores and
+         *     routines, and what is done. `calendar`: titles, times and who it is for, only of calendars that show on the wall
+         *     (`showOnDisplay`). `meals`: what is planned. `points`: each child's points, and the rewards.
+         * @enum {string}
+         */
+        HelpPart: "day" | "calendar" | "meals" | "points";
+        /** @enum {string} */
+        MealSlot: "breakfast" | "lunch" | "dinner";
+        /** @description Weekdays it is on, 0 (Sunday) to 6 (Saturday). Empty or missing means every day. */
+        Days: number[];
+        /**
+         * @description Something to add with one tap. This server checked it, and the page words it from these fields. `meal` has a
+         *     `date` and a `slot`; `chore` has a `childId`, `points`, and either `days` or a `date`.
+         */
+        HelpSuggestion: {
+            id: components["schemas"]["Id"];
+            /** @enum {string} */
+            kind: "meal" | "chore";
+            title: string;
+            /** Format: date */
+            date?: string;
+            slot?: components["schemas"]["MealSlot"];
+            childId?: components["schemas"]["Id"];
+            points?: number;
+            days?: components["schemas"]["Days"];
+            added: boolean;
+        };
+        HelpQuestion: {
+            id: components["schemas"]["Id"];
+            /** Format: date-time */
+            at: string;
+            text: string;
+            /** @enum {string} */
+            state: "asked" | "answered" | "failed";
+            /** @description The service's own words. Show them as plain text, never as links, pictures or HTML. */
+            answer?: string;
+            problem?: components["schemas"]["HelpProblem"];
+            service?: components["schemas"]["HelpService"];
+            /** @description Which parts were sent with this question */
+            lookedAt: components["schemas"]["HelpPart"][];
+            suggestions: components["schemas"]["HelpSuggestion"][];
+        };
+        HelpQuestionList: {
+            questions: components["schemas"]["HelpQuestion"][];
+        };
+        NewHelpQuestion: {
+            text: string;
+        };
         /** @description From top to bottom */
         ViewCards: components["schemas"]["ViewCard"][];
         View: {
@@ -3361,8 +3616,6 @@ export interface components {
             gamePortals: components["schemas"]["Domains"];
             games: components["schemas"]["Domains"];
         };
-        /** @description Weekdays it is on, 0 (Sunday) to 6 (Saturday). Empty or missing means every day. */
-        Days: number[];
         /**
          * Format: date
          * @description The one date it is on, instead of days of the week
@@ -3433,8 +3686,6 @@ export interface components {
             }[];
             expectedVersion: components["schemas"]["Version"];
         };
-        /** @enum {string} */
-        MealSlot: "breakfast" | "lunch" | "dinner";
         Meal: {
             id: components["schemas"]["Id"];
             slot: components["schemas"]["MealSlot"];
@@ -5000,6 +5251,284 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             413: components["responses"]["TooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getHelp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How it stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Help"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Error"];
+        };
+    };
+    setUpHelp: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "pays": "own",
+                 *       "service": "anthropic",
+                 *       "model": "claude-opus-5-6",
+                 *       "key": "made-up-key-for-an-example",
+                 *       "questionsAMonth": 300,
+                 *       "expectedVersion": 0
+                 *     }
+                 */
+                "application/json": components["schemas"]["HelpSetup"];
+            };
+        };
+        responses: {
+            /** @description Set up */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Help"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    removeHelp: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    answerHelp: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "yes": true,
+                 *       "terms": 1,
+                 *       "service": "anthropic",
+                 *       "version": 1
+                 *     }
+                 */
+                "application/json": components["schemas"]["HelpAnswer"];
+            };
+        };
+        responses: {
+            /** @description Noted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Help"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listHelpQuestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpQuestionList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    askHelp: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "text": "What’s on tomorrow?"
+                 *     }
+                 */
+                "application/json": components["schemas"]["NewHelpQuestion"];
+            };
+        };
+        responses: {
+            /** @description The question, answered or failed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpQuestion"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    forgetHelpQuestions: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    addHelpSuggestion: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                questionId: components["schemas"]["Id"];
+                suggestionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The question, with that suggestion added */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HelpQuestion"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableEntity"];
             default: components["responses"]["Error"];
         };

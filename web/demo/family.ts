@@ -4,6 +4,7 @@ import type { components } from '../src/api/schema.gen';
 import { pagesFor } from './pages';
 import { creditsNow } from '../src/routes/tv';
 import { created, gone, must, ok, on, refuse } from './api';
+import { registerHelp } from './help';
 
 type S = components['schemas'];
 type Credit = { id: string; source: 'redemption' | 'grant' | 'time_request'; redemptionId?: string; rewardTitle?: string; grantedBy?: string; minutes: number; seconds: number; usedSeconds: number; createdAt: string };
@@ -308,17 +309,33 @@ const recipes: S['Recipe'][] = [
   { id: id(), title: 'Pancakes', servings: 3, archived: false, version: 1, ingredients: ['2 cups flour', '2 eggs', '1½ cups milk'], steps: ['Whisk everything.', 'Fry in a little butter.'] },
 ];
 const dinners = ['Tomato soup', 'Tacos', 'Pasta with peas', 'Chicken and rice', 'Pizza', 'Leftovers', 'Pancakes'];
+const plans = new Map<string, S['Meal'][]>();
+function mealsFor(date: string) {
+  let meals = plans.get(date);
+  if (!meals) {
+    meals = [];
+    plans.set(date, meals);
+  }
+  return meals;
+}
 function mealWeek(week: string | undefined): S['MealWeek'] {
   const start = week ? new Date(`${week}T00:00`) : new Date();
   start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
   return {
     weekStart: localDate(start),
-    days: dinners.map((title, i) => {
-      const recipe = recipes.find((r) => r.title === title);
-      return { date: localDate(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)), meals: [{ id: `${title}-${String(i)}`, slot: 'dinner', title, version: 1, ...(recipe ? { recipeId: recipe.id } : {}) }] };
+    days: dinners.map((_, i) => {
+      const date = localDate(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+      return { date, meals: mealsFor(date) };
     }),
   };
 }
+// Tonight and next week are open for a parent's suggestions.
+mealWeek(undefined).days.forEach(({ date, meals }, i) => {
+  if (date === localDate(new Date())) return;
+  const title = must(dinners[i]);
+  const recipe = recipes.find((r) => r.title === title);
+  meals.push({ id: id(), slot: 'dinner', title, version: 1, ...(recipe ? { recipeId: recipe.id } : {}) });
+});
 const familyCalendar: S['CalendarRef'] = { id: id(), name: 'Family', color: 'teal' };
 const grandparents: S['CalendarRef'] = { id: id(), name: 'Grandparents', color: 'peach' };
 const at = (days: number, hour: number) => {
@@ -330,6 +347,11 @@ const event = (title: string, days: number, hour: number, children: string[]): S
   id: id(), seriesId: id(), title, allDay: false, start: at(days, hour), end: at(days, hour + 1), status: 'confirmed', calendar: familyCalendar, children, recurring: false,
 });
 const events = [event('Swimming', 0, 16, ['abby']), event('Dentist', 1, 9, ['ezra']), event('Dinner with friends', 2, 18, []), event('Library', 3, 15, ['noor'])];
+
+registerHelp({
+  parents: () => parents, children: live, balance, events, mealWeek, mealsFor,
+  addChore: (item) => { chores.push(item); },
+});
 
 on('get', '/auth/me', () => ok(me()));
 on('post', '/auth/logout', gone);
@@ -361,6 +383,24 @@ on('get', '/household/since-switch', () =>
 on('get', '/household/web-filter', () => ok(webFilter));
 on('put', '/household/web-filter', ({ body }) => ok((webFilter = body)));
 on('get', '/meals', ({ query }) => ok(mealWeek(query.week)));
+on('put', '/meals/{date}/{slot}', ({ path, body }) => {
+  const meals = mealsFor(path.date);
+  const old = meals.find((m) => m.slot === path.slot);
+  if ((old?.version ?? 0) !== body.expectedVersion) return stale('meal');
+  const { expectedVersion, ...fields } = body;
+  const title = fields.title ?? must(recipes.find((r) => r.id === fields.recipeId)).title;
+  const next = { ...fields, title, slot: path.slot, version: expectedVersion + 1, id: old?.id ?? id() };
+  if (old) meals.splice(meals.indexOf(old), 1, next);
+  else meals.push(next);
+  return ok(next);
+});
+on('delete', '/meals/{date}/{slot}', ({ path, query }) => {
+  const meals = mealsFor(path.date);
+  const meal = must(meals.find((m) => m.slot === path.slot));
+  if (meal.version !== Number(query.expectedVersion)) return stale('meal');
+  meals.splice(meals.indexOf(meal), 1);
+  return gone();
+});
 on('get', '/recipes', () => ok({ recipes: recipes.map(({ id: recipeId, title, servings, archived }) => ({ id: recipeId, title, servings, archived })) }));
 on('get', '/recipes/{recipeId}', ({ path }) => ok(must(recipes.find((r) => r.id === path.recipeId))));
 on('get', '/calendar', () => ok({ events, outdated: [{ calendar: grandparents, lastSyncAt: iso(Date.now() - 5 * 60 * minute) }] }));

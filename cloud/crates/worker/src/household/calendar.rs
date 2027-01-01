@@ -496,6 +496,18 @@ fn events(
     Ok(events)
 }
 
+/// What a parent sees from one day until before another, of the calendars that the wall shows too. For the AI
+/// service: a calendar that a family keeps off the wall isn't sent.
+pub fn between_on_wall(
+    look: &Look,
+    caller: &Caller,
+    days: (Date, Date),
+) -> Result<Vec<CalendarEvent>, Fault> {
+    let mut shown = calendars(look, None)?;
+    shown.retain(|one| one.show_on_display);
+    events(look, caller, &shown, days)
+}
+
 /// One event, and whether it repeats.
 fn event(look: &Look, caller: &Caller, id: Uuid) -> Result<(CalendarEvent, bool), Fault> {
     let all = rows(look, None)?;

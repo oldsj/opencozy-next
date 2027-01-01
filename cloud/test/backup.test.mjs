@@ -83,7 +83,8 @@ test("a family comes back as it was, in one place only, and without those who we
   assert.equal((await operator(store, { Restore: file })).status, 200);
   const there = await tables(store);
   assert.deepEqual(JSON.parse(there.backup[0]).slice(0, 5), [1, 1, 0, 1, file], "it rests");
-  assert.deepEqual({ ...there, backup: before.backup }, before);
+  assert.ok(before.help_question.length > 0);
+  assert.deepEqual({ ...there, backup: before.backup }, { ...before, help_question: [] }, "what was asked an AI service isn't kept");
   await assert.rejects(world.object("HOUSEHOLD", store, { SignOut: "x" }), /410/);
   assert.equal((await phone.get("/children")).status, 200, "the old one still answers");
   assert.equal((await operator(store, { Restore: file })).code, "not_empty");
@@ -101,7 +102,8 @@ test("a family comes back as it was, in one place only, and without those who we
   assert.deepEqual([again.headers.get("Idempotent-Replayed"), again.text], ["true", paid.text]);
   assert.deepEqual([(await phone.get("/children")).status, (await display.get("/household")).status], [200, 403]);
   for (const out of [lost, view, wall, key, device, page]) assert.equal((await out.get("/children")).status, 401, out.kind);
-  assert.deepEqual((await tables(store)).code, []);
+  const open = await tables(store);
+  assert.deepEqual([open.code, open.help_setup, open.help_answer], [[], [], []], "and AI help is off until everybody says yes again");
   const enters = async (email) => (await world.signIn(token(email))).headers.get("Location");
   assert.deepEqual([await enters("olive@example.test"), await enters("basil@example.test")], ["/", "/login?error=no_adult"]);
   assert.equal((await operator(store, over)).status, 204, "asked twice");

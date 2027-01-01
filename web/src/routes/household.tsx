@@ -9,6 +9,7 @@ import { useDraft } from '../edits';
 import type { components } from '../api/schema.gen';
 import { RouterButtonLink } from '../link';
 import { EditError } from './edit-error';
+import { HelpPanel } from './help/start';
 import { useReauth } from './reauth';
 
 type Household = components['schemas']['Household'];
@@ -36,7 +37,7 @@ export function HouseholdPage() {
   };
 
   return (
-    <TwoColumns secondary={<><Export /><SinceSwitch /></>}>
+    <TwoColumns secondary={<><HelpPanel /><Export /><SinceSwitch /></>}>
       <PageHeader title="Household" description="The name everyone sees, and the time zone the household’s day follows." />
       {household.data && (
         <HouseholdForm key={household.data.version} household={household.data} pending={save.isPending} onSave={(body) => { submit(household.data, body); }}>

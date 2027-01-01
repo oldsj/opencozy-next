@@ -10,6 +10,7 @@ import { signIn } from '../signin';
 // The server's limit is 10 minutes; asking a minute early leaves time to fill in the form.
 const RECENT_MS = 9 * 60_000;
 
+const recent = (at: string | undefined) => at === undefined || Date.now() - Date.parse(at) <= RECENT_MS;
 const needsSignIn = (error: unknown) => errorCode(error) === 'reauthentication_required';
 
 // Pairing a display or a device, and issuing credentials, need a sign-in within the last 10
@@ -17,11 +18,12 @@ const needsSignIn = (error: unknown) => errorCode(error) === 'reauthentication_r
 export function useReauth() {
   const signedInAt = useQuery(meQuery).data?.signedInAt;
   const [asking, setAsking] = useState(false);
+  const [recentAtOpen] = useState(() => recent(signedInAt));
   const exit = useExit();
 
   /** Runs `open`, or asks for the sign-in first when it is too old: before a form, not after it. */
   const first = (open: () => void) => {
-    if (signedInAt !== undefined && Date.now() - Date.parse(signedInAt) > RECENT_MS) setAsking(true);
+    if (!recent(signedInAt)) setAsking(true);
     else open();
   };
 
@@ -41,5 +43,5 @@ export function useReauth() {
     />
   );
 
-  return { first, ask, dialog, needsSignIn };
+  return { first, ask, dialog, needsSignIn, recentAtOpen };
 }
