@@ -21,13 +21,17 @@ export function useProposals() {
   const proposals = on ? list.data?.proposals ?? [] : [];
   const finished = on ? actions.finished.filter((f) => !proposals.some((p) => p.id === f.id)) : [];
   const shown = [...proposals, ...finished].toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  const failed = on && list.isError;
+  const failed = state.isError || (on && list.isError);
+  const again = () => {
+    if (state.isError) void state.refetch();
+    if (list.isError) void list.refetch();
+  };
   return {
     on,
     waiting: proposals.length > 0,
-    empty: !state.isPending && (!on || (list.isSuccess && !proposals.length)),
+    empty: state.isSuccess && (!on || (list.isSuccess && !proposals.length)),
     content: <>
-      {failed && <Notice tone="error" actions={<Button onClick={() => { void list.refetch(); }}>Try again</Button>}>Couldn’t check Claude’s suggestions.</Notice>}
+      {failed && <Notice tone="error" actions={<Button onClick={again}>Try again</Button>}>Couldn’t check Claude’s suggestions.</Notice>}
       {!!shown.length && <Proposals proposals={shown} actions={actions} />}
     </>,
   };

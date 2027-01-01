@@ -60,7 +60,9 @@ export function ClaudePage() {
         <div><Button disabled={answer.pending} onClick={decline}>Not now</Button></div>
       </>
     );
-    return <Consent answer={answer} decline={decline} />;
+    // The question from before a no that got no answer mustn't come back with the yes.
+    const accept = () => { setConfirm(false); void answer.decide(true); };
+    return <Consent answer={answer} accept={accept} decline={decline} />;
   }
 
   const { lastAsked } = state;
@@ -100,7 +102,7 @@ export function ClaudePage() {
   );
 }
 
-function Consent({ answer, decline }: { answer: ReturnType<typeof useAnswer>; decline: () => void }) {
+function Consent({ answer, accept, decline }: { answer: ReturnType<typeof useAnswer>; accept: () => void; decline: () => void }) {
   return (
     <TwoColumns keepPlace secondary={
       <Panel className="grid gap-4 wrap-anywhere">
@@ -112,14 +114,14 @@ function Consent({ answer, decline }: { answer: ReturnType<typeof useAnswer>; de
         <ChoiceGroup
           label={title} busy={answer.pending}
           choices={[{ value: 'no', label: 'Not now' }, { value: 'yes', label: 'Turn on' }]}
-          onChoose={(choice) => { if (choice === 'yes') void answer.decide(true); else decline(); }}
+          onChoose={(choice) => { if (choice === 'yes') accept(); else decline(); }}
         />
       </Panel>
     }>
       <PageHeader className="wrap-anywhere" title={`Use ${APP_NAME} in your Claude app?`} />
       <Panel className="grid gap-4 wrap-anywhere">
         <p><strong>What it does.</strong> In the Claude app you can ask about what is in {APP_NAME}, and have Claude suggest meals and chores. A suggestion waits in your Inbox until a parent adds it. Claude can be wrong.</p>
-        <p><strong>What it reads.</strong> What a question needs: your children’s first names, their chores and routines and what is done, points and rewards, their iPad and TV time with the allowed hours, the meals with their notes, and the family calendar’s titles, times and who an event is for, all as you typed them. Never a calendar that you keep off the wall display, never a place, a guest or a note of an event, never your email address, and nothing about your house.</p>
+        <p><strong>What it reads.</strong> What a question needs: your children’s first names, their chores and routines and what is done, points and rewards, their iPad and TV time with the allowed hours, the meals with their notes, and the family calendar’s titles, times and who an event is for, all as you typed them. Also what became of suggestions, those from another parent’s Claude too. Never a calendar that you keep off the wall display, never a place, a guest or a note of an event, never your email address, and nothing about your house.</p>
       </Panel>
     </TwoColumns>
   );
