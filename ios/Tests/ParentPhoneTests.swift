@@ -201,6 +201,37 @@ struct ParentPhoneTests {
         #expect(log.synced.last?.ids == [Self.item, question] && log.synced.last?.count == 2)
     }
 
+    @Test func aTVsQuestionIsAnsweredOnceWithAButton() async throws {
+        let log = NotificationLog(), robin = "0195f2d4-0000-7000-8000-0000000000c1"
+        let new = Self.new(started: Self.started(true))
+        let server = StandInServer(new)
+        let model = phone(old: nil, log: log)
+        #expect(await model.signIn(at: server.origin, sheet: sheet))
+        let question = try push(["type": "approval.pending", "itemId": Self.item, "kind": "tv", "version": 1, "pendingCount": 1])
+        let path = "POST /api/tv-prompts/\(Self.item)/answer", shown = Date(timeIntervalSince1970: 1_800_000_000)
+        func answers(_ answer: StandInServer.Answer) { server.answer { $0.line == path ? answer : new($0) } }
+        func keys() -> [String?] { server.requests.filter { $0.line == path }.map { $0.headers["Idempotency-Key"] } }
+
+        // About this child only: the question still waits.
+        answers(.error(409, "no_tv_time"))
+        #expect(await model.handleTVAction(.child(robin), push: question, shown: shown) == .failed)
+        #expect(log.removed.isEmpty && log.posted.map(\.title) == [ParentModel.timeNotSentTitle])
+        answers(.ok(#"{"prompt":{"id":"\#(Self.item)","version":2,"state":"answered"},"session":null}"#))
+        #expect(await model.handleTVAction(.child(robin), push: question, shown: shown) == .done)
+        #expect(log.removed == [Self.item])
+        let sent = try #require(server.requests.last { $0.line == path }?.json)
+        #expect(sent.keys.sorted() == ["answer", "childId", "expectedVersion"] && sent["answer"] as? String == "child" && sent["childId"] as? String == robin)
+        #expect(await model.handleTVAction(.child(robin), push: question, shown: shown + 600) == .done)
+        #expect(Set(keys()).count == 2 && keys()[0] == keys()[1], "one key for each notification and answer")
+
+        answers(.error(409, "already_answered"))
+        #expect(await model.handleTVAction(.notNow, push: question, shown: shown) == .alreadyHandled)
+        #expect(log.posted.last?.title == ParentModel.alreadyHandledTitle)
+        // The buttons of something else say nothing about a TV.
+        #expect(await model.handleAction(.approve, push: question) == .failed)
+        #expect(await model.handleTimeAction(.no, push: question) == .failed)
+    }
+
     @Test func theWebViewGetsItsOwnCookie() async throws {
         let server = StandInServer(Self.new(started: Self.started(true)))
         let model = phone(old: nil)

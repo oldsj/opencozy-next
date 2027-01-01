@@ -341,6 +341,7 @@ struct FakeParentAPI: ParentAPI {
     func answer(id: String, version: Int?, _ request: TimeAnswerRequest, idempotencyKey: String) async throws -> Decision {
         try await server.answer(id, request.choice, key: idempotencyKey)
     }
+    func answerTV(question: String, _ request: TVAnswerRequest, idempotencyKey: String) async throws { throw APIError.notConfigured }
     func registerPushToken(_ request: PushTokenRequest) async throws { await server.register(request) }
     func unregisterPushToken() async throws {}
 

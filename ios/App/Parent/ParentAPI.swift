@@ -174,6 +174,8 @@ protocol ParentAPI: Sendable {
     func reject(id: String, version: Int?, _ request: RejectRequest, idempotencyKey: String) async throws -> Decision
     /// Answers a child's "Ask for more time" (an inbox item of kind `time_request`).
     func answer(id: String, version: Int?, _ request: TimeAnswerRequest, idempotencyKey: String) async throws -> Decision
+    /// Answers a TV that asks who is watching.
+    func answerTV(question: String, _ request: TVAnswerRequest, idempotencyKey: String) async throws
     func registerPushToken(_ request: PushTokenRequest) async throws
     func unregisterPushToken() async throws
 }
@@ -181,6 +183,22 @@ protocol ParentAPI: Sendable {
 /// `POST /api/inbox/{id}/answer` `{ choice }`: `30min`, `1h`, `all_day` or `no`.
 struct TimeAnswerRequest: Encodable, Equatable, Sendable {
     var choice: String
+}
+
+/// `POST /api/tv-prompts/{id}/answer` `{ expectedVersion, answer, childId? }`.
+struct TVAnswerRequest: Encodable, Equatable, Sendable {
+    var expectedVersion: Int
+    var answer: String
+    var childId: String?
+
+    init(_ answer: TVAnswer, version: Int) {
+        expectedVersion = version
+        switch answer {
+        case .parents: self.answer = "parents"
+        case .child(let id): (self.answer, childId) = ("child", id)
+        case .notNow: self.answer = "not_now"
+        }
+    }
 }
 
 struct HTTPParentAPI: ParentAPI {
@@ -223,6 +241,10 @@ struct HTTPParentAPI: ParentAPI {
 
     func answer(id: String, version: Int?, _ request: TimeAnswerRequest, idempotencyKey: String) async throws -> Decision {
         try await http.post("inbox/\(InboxPath.id(id))/answer", body: request, headers: ["Idempotency-Key": idempotencyKey], as: Decision.self)
+    }
+
+    func answerTV(question: String, _ request: TVAnswerRequest, idempotencyKey: String) async throws {
+        _ = try await http.send("POST", "tv-prompts/\(InboxPath.id(question))/answer", body: request, headers: ["Idempotency-Key": idempotencyKey])
     }
 
     /// Commands need an Idempotency-Key; registering the same token again is harmless, so each

@@ -1,9 +1,10 @@
 import Foundation
 import UserNotifications
 
-/// The `opencozy` part of an inbox push: `approval.pending`
-/// when something enters the inbox (category APPROVAL, or TIME_REQUEST for "more time"), and the
-/// silent `approval.resolved` when it leaves it anywhere.
+/// The `opencozy` part of an inbox push: `approval.pending` when something enters the inbox, and the
+/// silent `approval.resolved` when it leaves it anywhere. The old server's name the category with their buttons
+/// (APPROVAL, or TIME_REQUEST for "more time"). The new server's get theirs from the notification extension
+/// (`NoticeCategory`).
 struct ApprovalPush: Equatable, Sendable {
     enum Event: Equatable, Sendable {
         case pending
@@ -14,12 +15,13 @@ struct ApprovalPush: Equatable, Sendable {
     /// The inbox item's id (`itemId`).
     var approvalId: String
     var event: Event
-    /// The item's kind (`completion`, `routine`, `redemption`, `time_request`); nil when resolved.
+    /// The item's kind (`completion`, `routine`, `redemption`, `time_request`), or `tv` for a TV that asks who
+    /// is watching; nil when resolved.
     var kind: String?
     var pendingCount: Int?
     /// The server that sent it.
     var side = ServerSide.new
-    /// The item's version, which the old server wants back with a decision.
+    /// The item's version, which the old server wants back with a decision, and the new one for a TV.
     var version: Int?
 
     init(approvalId: String, event: Event, kind: String? = nil, pendingCount: Int? = nil) {
@@ -45,52 +47,26 @@ struct ApprovalPush: Equatable, Sendable {
         approvalId = id
         kind = body["kind"] as? String
         pendingCount = (body["pendingCount"] as? NSNumber)?.intValue
+        version = (body["version"] as? NSNumber)?.intValue
     }
 
     /// A child's "Ask for more time": answered with a `TimeChoice`, not Approve/Reject.
     var isTimeRequest: Bool { kind == "time_request" }
-}
-
-/// The TIME_REQUEST actions, and the answer each sends.
-enum TimeChoice: String, CaseIterable, Sendable {
-    case thirtyMinutes = "TIME_30"
-    case oneHour = "TIME_60"
-    case allDay = "TIME_ALL_DAY"
-    case no = "TIME_NO"
-
-    var wire: String {
-        switch self {
-        case .thirtyMinutes: "30min"
-        case .oneHour: "1h"
-        case .allDay: "all_day"
-        case .no: "no"
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .thirtyMinutes: "30 min"
-        case .oneHour: "1 hour"
-        case .allDay: "All day"
-        case .no: "No"
-        }
-    }
-}
-
-/// What a notification action asks for.
-enum ApprovalDecision: String, Sendable {
-    case approve = "APPROVE"
-    case reject = "REJECT"
+    /// "Who's watching?": answered with a `TVAnswer`.
+    var isTV: Bool { kind == "tv" }
 }
 
 enum ApprovalNotifications {
     static let category = "APPROVAL"
     static let timeCategory = "TIME_REQUEST"
 
+    /// Called at each launch. The categories that the notification extension made stay as long as one of their
+    /// notifications is there.
+    ///
     /// The actions run without unlocking the iPhone, so they work from an Apple Watch (which is
     /// itself unlocked on the parent's wrist). Parents hide them on a locked iPhone with
     /// Settings → Notifications → OpenCozy → Show Previews → When Unlocked.
-    static func register(on center: UNUserNotificationCenter = .current()) {
+    static func register(on center: UNUserNotificationCenter = .current()) async {
         let approve = UNNotificationAction(identifier: ApprovalDecision.approve.rawValue, title: "Approve",
                                            options: [])
         let reject = UNNotificationAction(identifier: ApprovalDecision.reject.rawValue, title: "Reject",
@@ -99,10 +75,13 @@ enum ApprovalNotifications {
             UNNotificationAction(identifier: choice.rawValue, title: choice.title,
                                  options: choice == .no ? [.destructive] : [])
         }
-        center.setNotificationCategories([
+        let own: Set = [
             UNNotificationCategory(identifier: category, actions: [approve, reject], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: timeCategory, actions: time, intentIdentifiers: [], options: []),
-        ])
+        ]
+        let shown = Set(await center.deliveredNotifications().map(\.request.content.categoryIdentifier))
+        let made = await center.notificationCategories().filter { $0.identifier.hasPrefix(NoticeCategory.prefix) && shown.contains($0.identifier) }
+        center.setNotificationCategories(own.union(made))
     }
 
     /// Removes delivered notifications for items no longer pending, and sets the badge.

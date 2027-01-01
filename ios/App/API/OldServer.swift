@@ -165,6 +165,9 @@ struct OldParentAPI: ParentAPI {
         return Decision(id: id, state: request.choice == "no" ? .rejected : .approved)
     }
 
+    /// This app shows none of its TV notifications.
+    func answerTV(question: String, _ request: TVAnswerRequest, idempotencyKey: String) async throws { throw APIError.notConfigured }
+
     func registerPushToken(_ request: PushTokenRequest) async throws {
         _ = try await http.put("v1/parent/push-token", body: request.forOldServer, as: PushTokenResponse.self)
     }
