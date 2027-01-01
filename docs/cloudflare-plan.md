@@ -377,11 +377,11 @@ for TVs and one for games, each renewed every 25 seconds.
 |---|---|---|---|
 | Requests to the Worker | 100,000 | about 39,000 | about 4,500 |
 | Requests to objects. 20 messages from the house count as one, messages to it and `ping` frames as none | 100,000 | about 39,000 | about 8,500 |
-| Rows read | 5 million | about 1.5 million | about 1.3 to 2.3 million |
+| Rows read | 5 million | about 1.5 million | about 0.7 million |
 | Rows written | 100,000 | about 13,000 | about 9,000 |
 | Time awake | 13,000 GB-s | about 100 | about 20 |
 
-- **Where the numbers are from:** rows per question were counted on a local Worker. Requests of phones and alarms are estimates. A household that sleeps reads about 260 rows only to wake up,
+- **Where the numbers are from:** rows per question were counted on a local Worker. Requests of phones and alarms are estimates. A household that sleeps reads about 30 rows only to wake up,
   and 25 seconds are enough to fall asleep. So it costs the least when the house renews both lines in the same moment. An object that could sleep
   [isn't billed](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/) while it waits, also in the seconds before it does.
 - **Computing, 10 ms for each call:** a question from the house takes about 1 ms. The nightly backup takes about 2 ms for a small family and 21 ms with 10,000 more rows.
