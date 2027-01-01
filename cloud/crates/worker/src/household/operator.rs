@@ -1,7 +1,7 @@
 //! What only the operator asks, who runs the installation: making a family, starting it, and its backups.
 //! No request leads here. `cloud/operator/` is the way in.
 use super::{
-    AREAS, Household, adults, backup, credentials, erase, import, jobs, people,
+    AREAS, Household, adults, backup, credentials, erase, import, jobs, line, people,
     push::{self, What},
     restore,
     work::Look,
@@ -251,7 +251,11 @@ async fn start(household: &Household, started: bool) -> Result<Answer, Fault> {
         household: people::id(&household.store)?,
         started,
     };
-    let _: directory::Reply = objects::directory(&household.env, &call).await?;
+    let told: Result<directory::Reply, Fault> = objects::directory(&household.env, &call).await;
+    if !started {
+        line::close_all(household); // also without an answer: the Directory may have heard it
+    }
+    told?;
     credentials::send_doors(household).await?;
     nothing()
 }

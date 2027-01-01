@@ -14,6 +14,9 @@ let families = 0;
 const family = (more) => world.family({ name: "Maple House", adults: [["Olive", `line${families++}@example.test`]], children: ["Robin", "Wren"], ...more });
 const gate = (home) => home.as("service", { scopes: ["tv:gate"] });
 const line = (key) => key.listen("/house/line");
+/** What only the operator can ask, straight at an object. */
+const operator = (store, call) => world.object("HOUSEHOLD", store, { Operator: call });
+const directory = (sql) => world.object("DIRECTORY", "directory", { Run: sql });
 const until = async (what, done) => {
   for (const end = Date.now() + 10_000; !(await done()); await wait(20)) assert.ok(Date.now() < end, what);
 };
@@ -57,6 +60,72 @@ test("no line for a wrong key, a page, or a family that isn't here", async () =>
   const later = await family({ started: false });
   const early = await gate(later);
   await assert.rejects(line(early), /409 not_started/);
+  // The Worker still remembers that this one has started. The household asks.
+  const back = await family();
+  const theirs = await gate(back);
+  assert.equal((await theirs.get("/tv/allowances")).status, 200);
+  await operator(back.store, { Started: false });
+  assert.equal((await theirs.get("/tv/allowances")).status, 200, "for up to a minute");
+  await assert.rejects(line(theirs), /409 not_started/);
+  await back.rows("UPDATE backup SET resting = 1 RETURNING 'true' AS json");
+  await assert.rejects(line(theirs), /503 moved/);
+});
+
+test("a line ends with its key and with the family's stay, and says nothing more", async () => {
+  const home = await family();
+  const parent = await home.as("adult");
+  const den = await parent.made("/tvs", { name: "Den TV" });
+  const opens = () => parent.post("/tvs/open", { tvIds: [den.id], duration: "1h" });
+  const closes = () => parent.post("/tvs/close", { tvIds: [den.id] });
+  /** Ends, and `silent` is what it may not have said. */
+  const over = async (open, code = 1008) => {
+    assert.equal(await open.end(), code);
+    assert.deepEqual(open.said, []);
+  };
+
+  const [first, second, third] = await Promise.all([gate(home), gate(home), gate(home)]);
+  const [revoked, unnoticed, quiet] = [await line(first), await line(second), await line(third)];
+  assert.equal((await parent.send("DELETE", `/credentials/${first.id}`)).status, 204);
+  await over(revoked);
+  // Each state is for a key that is looked up again: when something changes, and when the house asks.
+  await home.rows(`DELETE FROM credential WHERE id IN ('${second.id}', '${third.id}') RETURNING 'true' AS json`);
+  quiet.send("renew");
+  await over(quiet);
+  await opens();
+  await over(unnoticed);
+
+  // The family goes back to the server from before. Lines that are just being opened don't get through either.
+  const keys = await Promise.all(Array.from({ length: 6 }, () => gate(home)));
+  const stays = await line(keys[0]);
+  const opening = Promise.allSettled(keys.slice(1).map(line));
+  await operator(home.store, { Started: false });
+  await closes();
+  await over(stays);
+  for (const { value, reason } of await opening) {
+    if (value) assert.equal(await value.end(), 1008);
+    else assert.match(reason.message, /409 not_started|closed: 1008/);
+  }
+  await operator(home.store, { Started: true });
+
+  // The Directory knows more than the household, which nobody told that it was given up, or sent back. So it asks, but
+  // not each time. (Only its clock goes on here. `pass` would also start its jobs, and they ask too.)
+  for (const [wrong, right] of [[`store = '${crypto.randomUUID()}'`, `store = '${home.store}'`], ["started = 0", "started = 1"]]) {
+    const lost = await line(keys[0]);
+    await directory(`UPDATE household SET ${wrong} WHERE id = '${home.household}'`);
+    assert.equal((await renew(lost)).length, 1, "for up to a minute");
+    await home.rows("UPDATE clock SET seconds = seconds + 31 RETURNING 'true' AS json");
+    lost.send("renew");
+    await over(lost);
+    await directory(`UPDATE household SET ${right} WHERE id = '${home.household}'`);
+  }
+
+  // It moves to another object.
+  const moves = await line(keys[0]);
+  const next = crypto.randomUUID();
+  const { json } = await operator(home.store, "BackUp");
+  assert.equal((await operator(next, { Restore: JSON.parse(json) })).status, 200);
+  assert.equal((await operator(next, { TakeOver: { lost: false, parents: [] } })).status, 204);
+  await over(moves, 1012);
 });
 
 test("whatever takes time away is on the line at once, with the numbers that the house would get by asking", async () => {
@@ -199,7 +268,7 @@ test("a line goes on after the household has slept, and is still the same key's"
   const [tvs, stays] = [await line(router), await line(other)];
   await renew(tvs);
 
-  await home.pass(31);
+  await home.pass(31); // long enough for it to ask the Directory again
   await home.sleep();
   // Nobody calls it by its name. The line alone wakes it up.
   const [state] = await renew(tvs);

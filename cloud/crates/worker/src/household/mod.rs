@@ -70,7 +70,7 @@ use credentials::Caller;
 pub use restore::moved;
 use rules::{Moment, Now};
 use serde::{Deserialize, Serialize};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use uuid::Uuid;
 use work::{Change, Effects, Look};
 use worker::{
@@ -239,6 +239,8 @@ pub struct Household {
     env: Env,
     store: Store,
     effects: RefCell<Effects>,
+    /// How often this copy of the object has closed all lines of the house (`line.rs`).
+    lines_closed: Cell<u32>,
 }
 
 impl DurableObject for Household {
@@ -250,6 +252,7 @@ impl DurableObject for Household {
             env,
             store,
             effects: RefCell::default(),
+            lines_closed: Cell::default(),
         }
     }
 
@@ -456,7 +459,7 @@ impl Household {
     async fn listen(&self, asked: &Asked) -> Result<Response, Fault> {
         if let Found::Operation(Operation::OpenHouseLine, _) = api::find(&asked.method, &asked.path)
         {
-            return line::open(self, asked);
+            return line::open(self, asked).await;
         }
         if !credentials::signature_fits(&self.store, asked, self.at()?).await? {
             return Err(sign_in_first());

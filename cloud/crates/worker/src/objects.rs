@@ -88,6 +88,13 @@ pub async fn listen(
     }
 }
 
+/// Whether this household's object is the one with that name. It always knows its ID, but its name only when
+/// whoever woke it used the name.
+pub fn is_named(env: &Env, state: &State, store: &str) -> Result<bool, Fault> {
+    let (_, id) = named(env, HOUSEHOLD, store)?;
+    Ok(id == state.id().to_string())
+}
+
 /// The object with this name, and its ID.
 #[expect(clippy::disallowed_methods, reason = "for those above only")]
 fn named(env: &Env, kind: &str, name: &str) -> Result<(Stub, String), Fault> {

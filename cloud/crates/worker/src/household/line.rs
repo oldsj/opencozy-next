@@ -12,10 +12,14 @@ use super::{
     credentials::{self, Caller},
     house,
     live::{self, Told, Topic},
-    sign_in_first,
+    not_started, restore, sign_in_first,
     work::Look,
 };
-use crate::fault::{Fault, must, refuse};
+use crate::{
+    directory::{self, Leads},
+    fault::{Fault, must, refuse},
+    objects,
+};
 use api::{
     Operation, Parameters,
     types::{GetGamesAllowancesAnswerAllowancesItem, TvAllowance},
@@ -31,6 +35,9 @@ const RENEW: &str = "renew";
 const RENEW_EVERY_S: i64 = 5;
 /// For one household. A house needs one for each of its keys.
 const MOST: usize = 8;
+/// How long the line goes by what the Directory said: the first `renew` after that has it asked again. The Worker
+/// remembers it for a minute (`front.rs`), and with a `renew` every 25 seconds this is less.
+const ASK_DIRECTORY_S: i64 = 30;
 
 /// Whose line this is.
 #[derive(Serialize, Deserialize)]
@@ -38,6 +45,8 @@ struct Line {
     /// Its key, as every table knows it: nobody can sign in with this.
     door: String,
     renewed: Option<i64>,
+    /// Since when it goes by what the Directory said.
+    checked: i64,
 }
 
 /// All that the house hears. A part that its key isn't for isn't there.
@@ -60,8 +69,10 @@ fn lines(state: &State) -> Vec<WebSocket> {
     state.get_websockets_with_tag(TAG)
 }
 
-pub fn open(household: &Household, asked: &Asked) -> Result<Response, Fault> {
+pub async fn open(household: &Household, asked: &Asked) -> Result<Response, Fault> {
     let door = asked.shown.door();
+    let checked = at_home(household, &door).await?;
+    // From here on nothing waits. So whatever ends this line from now on finds it among the others.
     let now = household.now()?;
     let (_, _, caller) = household.admit(asked, &now)?;
     let look = Look::new(&household.store, &now);
@@ -82,6 +93,7 @@ pub fn open(household: &Household, asked: &Asked) -> Result<Response, Fault> {
     server.serialize_attachment(Line {
         door,
         renewed: None,
+        checked,
     })?;
     let tags = [whose.as_str(), TAG];
     household.state.accept_websocket_with_tags(&server, &tags);
@@ -92,21 +104,27 @@ pub fn open(household: &Household, asked: &Asked) -> Result<Response, Fault> {
 /// The house says something, or somebody who has its key.
 pub async fn heard(household: &Household, line: &WebSocket, message: &WebSocketIncomingMessage) {
     let renews = matches!(message, WebSocketIncomingMessage::String(text) if text == RENEW);
-    if !renews || renew(household, line).is_err() {
+    if !renews || renew(household, line).await.is_err() {
         live::hang_up(line);
     }
     household.settle().await;
 }
 
 /// The house asks, and that is noted as for the GET.
-fn renew(household: &Household, line: &WebSocket) -> Result<(), Fault> {
+async fn renew(household: &Household, line: &WebSocket) -> Result<(), Fault> {
     let at = household.at()?.0;
     let mut itself = attached(line)?;
     if itself.renewed.is_some_and(|last| at - last < RENEW_EVERY_S) {
         return refuse(429, "too_often", "That was too soon.");
     }
-    itself.renewed = Some(at); // also if it gets no answer
+    itself.renewed = Some(at); // before anything waits, or the next one could come in between
     line.serialize_attachment(&itself)?;
+    if at - itself.checked >= ASK_DIRECTORY_S {
+        let checked = at_home(household, &itself.door).await?;
+        itself = attached(line)?;
+        itself.checked = checked;
+        line.serialize_attachment(&itself)?;
+    }
     let now = household.now()?;
     let caller = credentials::behind(&household.store, &now, &itself.door)?;
     let caller = caller.ok_or_else(sign_in_first)?;
@@ -145,6 +163,33 @@ pub fn tell(household: &Household, told: &[Told]) {
             live::hang_up(&line);
         }
     }
+}
+
+/// The family goes back to the server it had before, so the house may not go by this one any more.
+pub fn close_all(household: &Household) {
+    let before = household.lines_closed.get();
+    household.lines_closed.set(before.wrapping_add(1));
+    lines(&household.state).iter().for_each(live::hang_up);
+}
+
+/// Whether the Directory says that the family is here and has started, and when it was asked. This object can't
+/// know: one that was given up as lost never hears that another has the family now (`restore.rs`).
+async fn at_home(household: &Household, door: &str) -> Result<i64, Fault> {
+    let at = household.at()?.0;
+    let closed = household.lines_closed.get();
+    let call = directory::Call::Find(door.to_owned());
+    let found = objects::in_time(objects::directory(&household.env, &call)).await?;
+    let directory::Reply::Leads(Leads { store, started }) = found else {
+        return Err(sign_in_first());
+    };
+    if !objects::is_named(&household.env, &household.state, &store)? {
+        return restore::moved();
+    }
+    // All lines were closed while the Directory answered, perhaps with what it knew before that.
+    if !started || household.lines_closed.get() != closed {
+        return Err(not_started());
+    }
+    Ok(at)
 }
 
 fn attached(line: &WebSocket) -> Result<Line, Fault> {
