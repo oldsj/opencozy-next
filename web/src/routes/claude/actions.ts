@@ -24,6 +24,8 @@ export function useProposalActions() {
   const lock = useRef(false);
   const [pending, setPending] = useState<string>();
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // All of it is added, so the server's next list leaves it out. It stays here, with its links, until the parent leaves.
+  const [finished, setFinished] = useState<Proposal[]>([]);
   const add = $api.useMutation('post', '/claude/proposals/{proposalId}/entries/{entryId}/add', { retry: false, gcTime: 0 });
   const putAway = $api.useMutation('delete', '/claude/proposals/{proposalId}', { retry: false, gcTime: 0 });
 
@@ -67,6 +69,9 @@ export function useProposalActions() {
       if (parent() === caller) {
         const path = selected?.[0]?.kind === 'meal' ? '/meals' : '/chores';
         if (selected) for (const key of [path, '/today']) void cache.invalidateQueries({ queryKey: ['get', key] });
+        const whole = cache.getQueriesData<{ proposals: Proposal[] }>({ queryKey: proposalsKey })
+          .flatMap(([, data]) => data?.proposals ?? []).find((p) => p.id === proposalId);
+        if (whole?.entries.every((e) => e.added)) setFinished((old) => [...old.filter((p) => p.id !== proposalId), whole]);
         await cache.invalidateQueries({ queryKey: proposalsKey });
       }
       lock.current = false;
@@ -87,5 +92,5 @@ export function useProposalActions() {
     });
   }
 
-  return { pending, errors, send };
+  return { pending, errors, finished, send };
 }
