@@ -72,3 +72,53 @@ it('shows a house card only as what the house says it is, and otherwise one calm
   expect(screen.queryByRole('button', { name: 'Lock' })).toBeNull();
   expect(orders).toHaveLength(1);
 });
+
+it('never asks for or shows private plans without the same parent on the display, page and house', async () => {
+  vi.useFakeTimers();
+  const personal: WallPage = { ...page, mine: true, cards: [
+    { kind: 'tasks', size: 'full' }, { kind: 'hours', size: 'full' }, { kind: 'training', size: 'full' },
+  ] };
+  const asked: string[] = [];
+  const send: Send = path => {
+    if (path === '/house/changes') {
+      const all = { house: 'connected', plans_owner: 'one', rooms: [], cameras: [], devices: [], catalog: [] };
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) { controller.enqueue(new TextEncoder().encode('event: all\ndata: ' + JSON.stringify(all) + '\n\n')); },
+      });
+      return Promise.resolve(new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }));
+    }
+    asked.push(path);
+    return Promise.resolve(Response.json({
+      status: 'ready', last_ok: new Date().toISOString(), age_seconds: 0, stale: false,
+      data: { start: 'week', overdue: [], today: [], more: 0, projects: [{ name: 'Private project', minutes: 90, goal_hours: 2 }] },
+    }, { headers: { 'X-OpenCozy-House': '1' } }));
+  };
+  const wall = (ownerId?: string, mine = true) => {
+    const shown = { ...personal, mine };
+    const pairing = { ...session, pages: [shown], ...(ownerId && { ownerId }) };
+    return <HomeSource value={{ send, training: 'Private training' }}><LocalHome enabled>
+      <WallView session={pairing} page={shown} atHome={false} at={0} day={() => null} />
+    </LocalHome></HomeSource>;
+  };
+  const settle = () => act(async () => {
+    await vi.advanceTimersByTimeAsync(10);
+    await vi.dynamicImportSettled();
+  });
+  const { rerender } = render(wall());
+  await settle();
+  rerender(wall('two'));
+  await settle();
+  rerender(wall('one', false));
+  await settle();
+  expect(asked).toEqual([]);
+  expect(screen.queryAllByText(/^Private /)).toHaveLength(0);
+
+  rerender(wall('one'));
+  await settle();
+  expect(asked).toEqual(['/house/plans']);
+  expect(screen.getAllByText(/^Private /)).toHaveLength(2);
+  rerender(wall());
+  expect(screen.queryAllByText(/^Private /)).toHaveLength(0);
+  await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+  expect(asked).toHaveLength(1);
+});
