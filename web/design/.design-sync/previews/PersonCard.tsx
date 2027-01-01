@@ -1,6 +1,7 @@
 // @dsCard group="Today"
 import { AlarmClock, BrushCleaning, ClipboardCheck, Gift, House, Tablet, Tv, Lock, Sunrise } from 'lucide-react';
 
+import { APP_NAME } from './fixtures-app';
 import {
   AppFrame,
   Button,
@@ -156,7 +157,7 @@ export function KidLoading() {
 export function KidOffline() {
   return (
     <KidFrame>
-      <ConnectionBanner status="offline" lastUpdated="7:38 am" />
+      <ConnectionBanner app={APP_NAME} status="offline" lastUpdated="7:38 am" />
       <KidDay offline />
     </KidFrame>
   );
@@ -175,7 +176,7 @@ export function KidNothingToday() {
 export function KidSessionEnded() {
   return (
     <AppFrame person={kid.color} contentClassName="grid place-content-center">
-      <EmptyState icon={Lock} title="Ask an adult to check this iPad" description="It needs to be connected to OpenCozy again." />
+      <EmptyState icon={Lock} title="Ask an adult to check this iPad" description={`It needs to be connected to ${APP_NAME} again.`} />
     </AppFrame>
   );
 }

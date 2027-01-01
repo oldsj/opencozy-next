@@ -1,6 +1,7 @@
 // A stand-in for what a real house has: a router that keeps its TVs offline unless the server lets them
 // online, and a smart-home system that sees them turned on and off. Each has a key for its own call, and
 // both know a TV only as `tv-1`. For the tests and for `make dev`.
+import { APP_NAME } from "./name.mjs";
 
 /** So many seconds without a valid answer, and the house tells the parents by itself. */
 const SILENT = 300;
@@ -16,14 +17,14 @@ export async function house(home, { ask = (router) => router.get("/tv/allowances
     if (status !== 200) {
       if (!lost && clock() - answered >= SILENT) {
         lost = true;
-        tell("OpenCozy doesn't answer your home");
+        tell(`${APP_NAME} doesn't answer your home`);
       }
       throw new Error(`no answer: ${status}`);
     }
     answered = clock();
     if (lost) {
       lost = false;
-      tell("OpenCozy answers your home again");
+      tell(`${APP_NAME} answers your home again`);
     }
     return body;
   };

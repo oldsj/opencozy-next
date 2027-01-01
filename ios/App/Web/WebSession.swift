@@ -22,9 +22,9 @@ final class WebSession {
 
     static let maxExchanges = 3
     static let exchangeWindow: TimeInterval = 2 * 60
-    static let loopMessage = "OpenCozy keeps ending this device's session. A parent can check it in OpenCozy under Manage → Devices, then try again."
-    static let parentLoopMessage = "OpenCozy keeps ending this phone's session. Try again, or sign this phone out under the bell and sign in again."
-    static let unsupportedMessage = "This OpenCozy server doesn't support the app's web view yet. Update OpenCozy on the server, then try again."
+    static let loopMessage = "\(AppName.text) keeps ending this device's session. A parent can check it in \(AppName.text) under Manage → Devices, then try again."
+    static let parentLoopMessage = "\(AppName.text) keeps ending this phone's session. Try again, or sign this phone out under the bell and sign in again."
+    static let unsupportedMessage = "This \(AppName.text) server doesn't support the app's web view yet. Update \(AppName.text) on the server, then try again."
 
     private(set) var state: State = .idle
     @ObservationIgnored private var recent: [Date] = []
@@ -64,7 +64,7 @@ final class WebSession {
         } catch APIError.server(404, _, _) {
             state = .failed(Self.unsupportedMessage)
         } catch APIError.server(let status, _, _) where status >= 500 {
-            state = .failed("OpenCozy had a problem. Try again in a moment.")
+            state = .failed("\(AppName.text) had a problem. Try again in a moment.")
         } catch {
             state = .failed(error.localizedDescription)
         }

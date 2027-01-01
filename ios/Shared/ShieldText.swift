@@ -36,7 +36,7 @@ public enum ShieldAsk: String, Codable, Sendable {
 public enum ShieldText {
     /// Shown before the first sync, and whenever the stored message is blank.
     /// Matches the server's default lock message (GET /api/device `household.lockMessage`).
-    public static let defaultMessage = "Earn time on the chore board, then spend your points in OpenCozy."
+    public static let defaultMessage = "Earn time on the chore board, then spend your points in \(AppName.text)."
 
     /// The lock message, then when screen time starts (while allowed hours are
     /// closed), then either where a request for more time stands or, with none, the
@@ -56,7 +56,7 @@ public enum ShieldText {
             let minutes = content.bankedSeconds / 60
             if minutes > 0, askLine(content.ask, queued: queued, canOpenApp: canOpenApp) == nil {
                 let saved = "You have \(minutes) min saved."
-                lines.append(closed ? saved : "\(saved) Open OpenCozy to use it.")
+                lines.append(closed ? saved : "\(saved) Open \(AppName.text) to use it.")
             }
         }
         // The ask status takes the saved line's place while it applies.
@@ -67,7 +67,7 @@ public enum ShieldText {
     /// A request made here and not sent yet comes first: without the 26.5
     /// button the child has to open OpenCozy to send it.
     static func askLine(_ ask: ShieldAsk?, queued: Bool, canOpenApp: Bool) -> String? {
-        if queued { return canOpenApp ? pendingLine : "Open OpenCozy to send it." }
+        if queued { return canOpenApp ? pendingLine : "Open \(AppName.text) to send it." }
         switch ask {
         case .pending: return pendingLine
         case .declined: return "A parent said not right now. You can ask again in a few minutes."

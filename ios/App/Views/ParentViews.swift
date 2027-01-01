@@ -145,7 +145,7 @@ struct PINCreateView: View {
             } header: {
                 Text("Create a parent PIN")
             } footer: {
-                Text(error ?? "The PIN keeps OpenCozy's settings away from kids. It's stored only on this device.")
+                Text(error ?? "The PIN keeps \(AppName.text)'s settings away from kids. It's stored only on this device.")
                     .foregroundStyle(error == nil ? Color.secondary : .red)
             }
             Button("Save PIN") {
@@ -168,9 +168,9 @@ private struct ServerSection: View {
     var body: some View {
         Section {
             LabeledContent("In use", value: "\(model.side.rawValue.capitalized) (\(model.config.baseURL?.host() ?? ""))")
-            Button("Use the \(other.side.rawValue) OpenCozy…") { confirming = true }
+            Button("Use the \(other.side.rawValue) \(AppName.text)…") { confirming = true }
                 .disabled(changing)
-                .confirmationDialog("Use the \(other.side.rawValue) OpenCozy now?", isPresented: $confirming, titleVisibility: .visible) {
+                .confirmationDialog("Use the \(other.side.rawValue) \(AppName.text) now?", isPresented: $confirming, titleVisibility: .visible) {
                     Button("Use the \(other.side.rawValue) one") {
                         changing = true
                         Task {
@@ -182,9 +182,9 @@ private struct ServerSection: View {
                     Text("The two don't share points or screen time.")
                 }
         } header: {
-            Text("Old and new OpenCozy")
+            Text("Old and new \(AppName.text)")
         } footer: {
-            Text("This device changes by itself when the new OpenCozy starts. Change it here only if it doesn't.")
+            Text("This device changes by itself when the new \(AppName.text) starts. Change it here only if it doesn't.")
         }
     }
 }
@@ -263,7 +263,7 @@ struct ParentSetupView: View {
                 if let needs = model.openingNeeds {
                     Text(needs)
                 } else if model.openedByParentUntil != nil {
-                    Text("The apps lock again by themselves, also without internet. Giving or ending time in OpenCozy doesn't change these 30 minutes.")
+                    Text("The apps lock again by themselves, also without internet. Giving or ending time in \(AppName.text) doesn't change these 30 minutes.")
                     if let own = model.childsTimeUntil {
                         Text("Lock now ends only these 30 minutes. The child's own time runs until \(time(own)).")
                     }
@@ -273,7 +273,7 @@ struct ParentSetupView: View {
                             ? "The child has time until \(time(own)), but this device couldn't set when to lock again. It stays locked and tries again by itself."
                             : "The child's own time is running, so the apps are open until \(time(own)).")
                     }
-                    Text("Works without internet. The apps lock again by themselves. It takes nothing from the child's time. Parents see it in OpenCozy under Devices while it is open. The child's history doesn't show it.")
+                    Text("Works without internet. The apps lock again by themselves. It takes nothing from the child's time. Parents see it in \(AppName.text) under Devices while it is open. The child's history doesn't show it.")
                 }
             }
         }
@@ -308,7 +308,7 @@ struct ParentSetupView: View {
                 }
                 Text(CommunicationApps.pickerNote)
                 Text("To make sure, add Messages, FaceTime, Phone and Contacts under Always allowed: they're never locked, even inside a locked category.")
-                Text("These apps stay locked except while screen time is running. Don't include OpenCozy itself, or a category that contains it.")
+                Text("These apps stay locked except while screen time is running. Don't include \(AppName.text) itself, or a category that contains it.")
                 Text("Websites are never locked here, so browsers stay open for school and Wikipedia. Add Safari and Chrome under Always allowed. Websites picked here are ignored.")
             }
         }

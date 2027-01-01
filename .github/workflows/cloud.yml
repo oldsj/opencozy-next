@@ -7,9 +7,9 @@ name: Cloud
 on:
   push:
     branches: [main]
-    paths: [cloud/**, api/openapi.yaml, web/public/_headers, .github/workflows/cloud.yml, .github/worker-build.sh]
+    paths: [cloud/**, name.xcconfig, api/openapi.yaml, web/public/_headers, .github/workflows/cloud.yml, .github/worker-build.sh]
   pull_request:
-    paths: [cloud/**, api/openapi.yaml, web/public/_headers, .github/workflows/cloud.yml, .github/worker-build.sh]
+    paths: [cloud/**, name.xcconfig, api/openapi.yaml, web/public/_headers, .github/workflows/cloud.yml, .github/worker-build.sh]
   workflow_dispatch:
 
 permissions:

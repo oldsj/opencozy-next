@@ -17,6 +17,7 @@
   "include": [
     "vite.config.ts",
     "playwright.config.ts",
+    "scripts/app-name.ts",
     "e2e",
     "demo/vite.config.ts",
     "design/vite.config.ts",

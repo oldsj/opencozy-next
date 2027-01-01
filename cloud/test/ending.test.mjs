@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
+import { APP_NAME } from "../local/name.mjs";
 import * as apple from "../local/outside/apple.mjs";
 import { start } from "../local/world.mjs";
 
@@ -12,8 +13,8 @@ after(() => world.close());
 const DAY = 86_400;
 const address = () => randomBytes(32).toString("hex");
 const SIGN_IN = "This phone’s sign-in ends soon";
-const IPAD = "OpenCozy on a child’s iPad ends soon";
-const PHONE = "OpenCozy on this phone ends soon";
+const IPAD = `${APP_NAME} on a child’s iPad ends soon`;
+const PHONE = `${APP_NAME} on this phone ends soon`;
 
 async function family() {
   const adults = ["olive", "ash"].map((name) => [name, `${name}-${crypto.randomUUID()}@example.test`]);
