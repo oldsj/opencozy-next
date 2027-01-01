@@ -7,6 +7,7 @@ const all: Snapshot = {
   house: 'connected', since: null, rooms: ['Deck'],
   devices: [{ name: 'gull-fan', kind: 'fan', room: 'Deck', state: { on: false } }],
   cameras: [{ name: 'pond', label: 'Pond', moved_at: '2026-12-29T21:16:00Z', needs_pin: false }],
+  catalog: [],
 };
 
 async function open(devices = all.devices, sent = vi.fn()) {

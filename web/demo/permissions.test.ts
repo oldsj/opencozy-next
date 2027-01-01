@@ -28,16 +28,28 @@ const snapshot: Snapshot = {
     { name: 'gate', label: 'Gate', needs_pin: false, moved_at: null },
     { name: 'den', label: 'Den', needs_pin: true, moved_at: null },
   ],
+  catalog: [
+    { id: 'b', is: 'device', name: 'bolt' }, { id: 'd', is: 'device', name: 'door' }, { id: 'f', is: 'device', name: 'fan' },
+    { id: 'r', is: 'room', name: 'Deck' }, { id: 'n', is: 'camera', name: 'den' }, { id: 'c', is: 'cameras' },
+    { id: 'g', is: 'group', label: 'Deck', devices: ['fan', 'bolt', 'absent'] },
+  ],
 };
 
 it('keeps the display scopes, assigned tabs and local list in force even for saved cards', () => {
   expect(cardsFor(family, wall, new Set(['h1']))).toEqual([family.cards[0], family.cards[2]]);
   expect(cardsFor(family, { ...wall, scopes: ['today'] }, new Set(['h1']))).toEqual([family.cards[0]]);
   expect(cardsFor(family, { ...wall, viewIds: [] }, new Set(['h1']))).toEqual([]);
-  const cards = inventory(snapshot, { devices: ['fan', 'door'], cameras: ['gate'] });
-  expect(cards.map(c => c.key)).toEqual(['cameras', 'room-Deck', 'camera-gate']);
-  expect(cards.flatMap(c => c.kind === 'room' ? c.devices.map(d => d.name) : [])).toEqual(['fan']);
-  expect(cards.flatMap(c => c.kind === 'cameras' ? c.cameras.map(d => d.name) : [])).toEqual(['gate']);
+  // What the house leaves out for this screen is nowhere, whatever ID a page has.
+  const { catalog, choices, items } = inventory({
+    ...snapshot, devices: snapshot.devices.filter(d => d.name === 'fan'), cameras: snapshot.cameras.filter(c => c.name === 'gate'),
+  });
+  expect([...catalog.keys()]).toEqual(['f', 'r', 'c', 'g']);
+  expect(choices).toEqual(['c', 'r', 'g', 'f']);
+  expect(items.map(c => c.key)).toEqual(['cameras', 'room-Deck']);
+  for (const item of catalog.values()) {
+    if ('devices' in item) expect(item.devices.map(d => d.name)).toEqual(['fan']);
+    if (item.kind === 'cameras') expect(item.cameras.map(c => c.name)).toEqual(['gate']);
+  }
 });
 
 it('requires the same personal owner on the view, card and screen', () => {
@@ -53,12 +65,16 @@ it('requires the same personal owner on the view, card and screen', () => {
 });
 
 it('keeps the PIN on both camera placements and the installed pad requirement on the door', () => {
-  const cards = inventory(snapshot, { devices: ['door', 'bolt'], cameras: ['den'] });
+  const { catalog, choices } = inventory({ ...snapshot, cameras: snapshot.cameras.filter(c => c.name === 'den') });
+  const cards = [...catalog.values()];
   const cameras = cards.flatMap(c => c.kind === 'cameras' ? c.cameras : c.kind === 'camera' ? [c.camera] : []);
   expect(cameras.map(needsPin)).toEqual([true, true]);
   expect(needsPin({})).toBe(true);
-  const [door] = cards.flatMap(c => c.kind === 'door' ? [c.entrance] : []);
+  // The lock's card and the sensor's are the same whole door, and it is offered once.
+  const [door, same] = cards.flatMap(c => c.kind === 'door' ? [c.entrance] : []);
   if (!door) throw new Error('Missing door');
+  expect(same).toBe(door);
+  expect(choices).not.toContain('d');
   expect(doorActions(door, false, false)).toEqual([]);
   expect(doorActions(door, true, false)).toEqual(['Unlock']);
 });

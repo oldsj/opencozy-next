@@ -1,14 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { inventory } from './catalog';
 import { browserPad, type DoorPad, type Send } from './client';
 import { HouseCard } from './Home';
 import { HomeSource, LocalHome, useLocalHome } from '../local-home';
 
 function Cards() {
   const local = useLocalHome();
-  return local && inventory(local.view).map(item => <HouseCard key={item.key} item={item} />);
+  return local?.items.map(item => <HouseCard key={item.key} item={item} />);
 }
 
 function mount(pad: DoorPad) {

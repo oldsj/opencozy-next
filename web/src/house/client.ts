@@ -48,12 +48,20 @@ export function needsPin(camera: Partial<Camera>) {
   return camera.needs_pin !== false;
 }
 
+/** What the ID of a card stands for, as the agent says it. Never a state, and none of it leaves this screen. */
+export type Entry = { id: string } & (
+  | { is: 'device' | 'room' | 'camera'; name: string }
+  | { is: 'cameras' }
+  | { is: 'group'; label: string; devices: string[] }
+);
+
 export interface Snapshot {
   house: 'connected' | 'silent';
   since: string | null;
   rooms: string[];
   devices: Device[];
   cameras: Camera[];
+  catalog: Entry[];
 }
 
 export type { Send } from './stream';
@@ -63,6 +71,8 @@ type View = Snapshot & {
   orders: Partial<Record<string, Order>>;
   stuck: ReadonlySet<string>;
   unknownBolts: ReadonlySet<string>;
+  /** The groups whose devices are getting their orders now. */
+  switching: ReadonlySet<string>;
 };
 
 export function label(device: Pick<Device, 'name' | 'label'>) {
@@ -70,8 +80,17 @@ export function label(device: Pick<Device, 'name' | 'label'>) {
   return device.label || words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** Two rooms can each have a "Ceiling fan". */
+export const placed = (device: Device) => [label(device), device.room].filter(Boolean).join(' · ');
+
+/** Only fans and lamps, whatever the list says: a plug can be something that heats. */
+export function members(view: Snapshot, entry: Entry): Device[] {
+  if (entry.is !== 'group') return [];
+  return entry.devices.flatMap(name => view.devices.filter(d => d.name === name && (d.kind === 'fan' || d.kind === 'light')));
+}
+
 const noAnswer = 'No answer. Check before trying again.';
-const empty: View = { round: 0, house: 'silent', since: null, rooms: [], devices: [], cameras: [], orders: {}, stuck: new Set(), unknownBolts: new Set() };
+const empty: View = { round: 0, house: 'silent', since: null, rooms: [], devices: [], cameras: [], catalog: [], orders: {}, stuck: new Set(), unknownBolts: new Set(), switching: new Set() };
 
 // EventSource hides comment heartbeats. Read complete lines including comments, even
 // when a UTF-8 character, CRLF or a single event is split between network reads.
@@ -156,7 +175,8 @@ export function createHouse(send: Send = here) {
     publish({ ...view, orders: { ...view.orders, [name]: order } });
   }
 
-  function report(next: Snapshot, changed?: Device) {
+  function report(snapshot: Snapshot, changed?: Device) {
+    const next = { ...view, ...snapshot };
     const orders = { ...view.orders };
     for (const device of changed ? [changed] : next.devices) {
       const { name, state } = device;
@@ -189,13 +209,14 @@ export function createHouse(send: Send = here) {
       devices: snapshot.devices.map(({ name, kind, room, label, door }) => ({
         name, kind, ...(room && { room }), ...(label && { label }), ...(door && { door }), state: 'unknown',
       })),
-      cameras: snapshot.cameras.map(camera => ({ ...camera, moved_at: null })),
+      cameras: snapshot.cameras.map(camera => ({ ...camera, moved_at: null })), catalog: snapshot.catalog,
     });
   }
 
   function receive(name: string, data: string) {
     if (name === 'all') {
-      const all = JSON.parse(data) as Snapshot;
+      const { catalog = [], ...rest } = JSON.parse(data) as Omit<Snapshot, 'catalog'> & Partial<Snapshot>;
+      const all = { ...rest, catalog };
       misses = 0;
       if (all.house === 'connected') report(all);
       else forget(all.since, all);
@@ -206,6 +227,11 @@ export function createHouse(send: Send = here) {
     } else if (view.house === 'connected') {
       if (name === 'device') {
         const device = JSON.parse(data) as Device;
+        // Another kind under the same name is another thing. Only a new list says in which card it is.
+        if (view.devices.some(d => d.name === device.name && d.kind !== device.kind)) {
+          if (connection) lost(connection);
+          return;
+        }
         report({ ...view, devices: view.devices.map(d => d.name === device.name ? device : d) }, device);
       } else if (name === 'camera') {
         const camera = JSON.parse(data) as Camera;
@@ -325,7 +351,8 @@ export function createHouse(send: Send = here) {
   }
 
   // A 204 ends the wait. Only the stream changes what the switch or lock says.
-  async function order(name: string, state: Setting | 'locked') {
+  // The agent takes only so many at once. One of a group waits for its turn.
+  async function order(name: string, state: Setting | 'locked', inGroup = false) {
     const device = named('devices', name);
     if (!device || jobs.has(name)) return;
     if (device.kind === 'garage' || device.kind === 'alarm') return;
@@ -339,10 +366,15 @@ export function createHouse(send: Send = here) {
     const timeout = setTimeout(() => { job.abort(); }, 45_000);
     let answer: Order = { pending: false };
     try {
-      const response = await ask('/house/devices/' + encodeURIComponent(name), {
+      const patch = () => ask('/house/devices/' + encodeURIComponent(name), {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ state }), signal: job.signal,
       });
+      let response = await patch();
+      while (inGroup && response.status === 429) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        response = await patch();
+      }
       if (response.status !== 204) answer = { pending: false, problem: await refusal(response) || noAnswer };
     } catch {
       answer = { pending: false, problem: noAnswer };
@@ -355,9 +387,24 @@ export function createHouse(send: Send = here) {
     }
   }
 
+  // There is no order for a group, so each device keeps its own rights and its
+  // own answer. Nothing is sent to one that isn't known.
+  async function orderGroup(id: string, on: boolean) {
+    const { round: started, switching } = view;
+    const group = () => view.catalog.flatMap(entry => entry.id === id ? members(view, entry) : []);
+    if (switching.has(id)) return;
+    publish({ ...view, switching: new Set([...switching, id]) });
+    for (const { name } of group()) {
+      if (group().some(d => d.name === name)) await order(name, { on }, true);
+      if (view.round !== started) return;
+    }
+    publish({ ...view, switching: new Set([...view.switching].filter(other => other !== id)) });
+  }
+
   return {
     read: () => view,
     order,
+    orderGroup,
     askPad,
     guardPicture,
     padVisible: pads.visible,

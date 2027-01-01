@@ -25,7 +25,7 @@ house-agent/together.sh ../home-nextgen web/dist house-agent/cameras
 ```
 
 The script builds both Rust programs and creates a temporary house with
-eleven pretend devices and a fresh key. Only the agent on 7220, the house on
+fifteen pretend devices and a fresh key. Only the agent on 7220, the house on
 7225 and the optional camera guard and drawings on 7240–7241 listen, all on
 `127.0.0.1`. It prints the wall address once the pages, house stream and any
 requested camera service answer. Control-C stops the programs and removes
@@ -35,7 +35,8 @@ Add `--check` before the folders for a run that ends by itself. It checks
 the wall's offline files when present, changes a fan, orders the door locked,
 checks that unlocking is refused and reads both states back. It also tries
 `open`, `off` and `on` against both the garage door and the alarm. All six
-must be refused and the door must stay closed and the alarm off. The pretend
+must be refused and the door must stay closed and the alarm off. Two doors
+share a room there: locking one must leave the other alone. The pretend
 lock starts locked and can miss its first order. After a 504 `no_answer`,
 the check issues one more lock order. Allow about 30 seconds after the build.
 
@@ -51,7 +52,9 @@ list of devices or `"all"`.
 The agent cannot inspect the rights attached to a key.
 
 ```sh
-cd house-agent && cargo run --locked -- example.json
+cd house-agent
+cargo run --locked -- new-catalog example.json   # once, for a new house
+cargo run --locked -- example.json
 ```
 
 Open [the wall](http://127.0.0.1:7220/display) or
@@ -66,12 +69,47 @@ Stop with Control-C. Restart to change settings, the key or the build.
 | `pages` | Read the build once. Serve `index.html` at `/` and `/display`, and known web files including `.ttf` and `.txt`. An unsupported file in `assets/` stops startup with its name. No links, directory listing or path lookup on requests. |
 | `house` | Pretend house on port 7210. The only requests with the bearer key are `GET /changes` and `PATCH /devices/NAME`. |
 | `go2rtc` | Guarded camera service on port 7240. Use `GET /api/frame.jpeg?src=NAME` and `GET /api/stream.mjpeg?src=NAME` only. |
+| `catalog_file` | What the ID of each card stands for. See below. |
+| `groups` | Optional. Up to 32 groups such as `{"label":"Porch and den lamps","devices":["jellyfish-lamp","lantern-fish"]}`, only of fans and lamps. |
 | `cameras` | Up to 32 named sources. Both `/house/cameras/NAME/still.jpg` and `/house/cameras/NAME/live` refuse cameras marked `needs_pin`. Only stills accept an optional `?t=` followed by 1–16 digits for a fresh picture. No screen query or headers reach the camera service. |
 
 All three sockets must use `127.0.0.1` and distinct ports. Names use 1 to 40
 lowercase letters, digits or dashes. No redirects or system proxies. There is
 no screen sign-in. Anyone able to use that loopback port can act with the
 agent's rights. Keep it off the network and use made-up data only.
+
+## What the ID of a card stands for
+
+A wall page at OpenCozy says only where a card stands and its ID. What the
+ID means is known only here, in `catalog_file`: a room, a device, a camera,
+a group or all cameras. Something new gets an ID from the system's random
+source when the agent first sees it. The ID is on the disk before a screen
+hears it, and stays with that one thing. A lamp's ID never becomes a lock's,
+and what goes away and comes back has its old one.
+
+- **Back this file up.** Without it, or with a damaged one, the agent
+  doesn't start, and never makes a new one by itself: every card would lose
+  its meaning. Only this account may read it (mode `0600`), and it holds the
+  names of things at home. Things that came after an old copy get new IDs.
+- **A new name for the same thing:** stop the agent, change the name at the
+  house or in the settings (also in a group), and run
+  `house-agent rename device OLD NEW example.json` before the next start.
+  The same for `room`, `camera` and `group`, where the name is the label. A
+  name that is in the catalog already is refused. Without this, or after a
+  start with the new name, it is a new thing: the old card says that it isn't
+  available, and a parent places a new one.
+- **A door seen only in half has no card,** neither its lock nor its sensor:
+  a lock without `door`, with a sensor that isn't in the list, or with the
+  same sensor as another lock. The whole house still shows such a lock, as
+  "Not known" and without a button.
+- **What the agent can't know:** a sensor that no lock names looks the same
+  when there is no lock and when this key may not see it. It gets a card that
+  says only open or closed. So give the agent both halves of a door, or none.
+- **Groups:** the house says what each device is, so a group with anything but
+  fans and lamps ends the start with its first list, not before. A group has
+  no order of its own. The page sends one for each device.
+- It holds 4,096 things, gone ones included. After that, or when it can't be
+  saved, something new has no card, and the agent says so.
 
 ## What screens can ask for
 
@@ -80,12 +118,16 @@ agent's rights. Keep it off the network and use made-up data only.
   line clears all device states and warnings. Screens get `house` and `all`
   with unknown states. The agent tries again every two seconds and needs a
   full list before showing anything as current. A quiet open connection to a
-  screen gets a comment every 12 seconds. New device fields the agent
-  doesn't recognize are left out. A garage door reports `closed`, `open` or
-  `moving`. An alarm reports `off`, `on` or `ringing`. Any other state for
-  either of these is `unknown`.
+  screen gets a comment every 12 seconds. `catalog` in `all` is the list of
+  cards. It stays when the house goes silent, and a change of it is a new
+  `all`. An agent that starts while the house is silent has only the cameras
+  in it. New device fields the agent doesn't recognize are left out. A garage
+  door reports `closed`, `open` or `moving`. An alarm reports `off`, `on` or
+  `ringing`. Any other state for either of these is `unknown`.
 - `PATCH /house/devices/NAME` accepts a state with `on`, `speed` or
   `brightness`, or the word `locked`. Only a house confirmation returns 204.
+  The agent refuses a state with `on` or a level for everything but a fan, a
+  lamp and a plug by itself, before it asks the house.
   There is no way to request a ticket or send a PIN. Unlocking, opening a garage
   door and setting an alarm belong to the installed app. The agent refuses
   the word `unlocked` with 403 `door_needs_app` and the words `open`, `off`
@@ -123,9 +165,10 @@ House events can be up to 256 KiB with at most 256 devices, each up to
 
 Locking, other device changes and chore ticks each have a separate allowance
 of six in five seconds, shared across screens. Device changes can be up to
-1 KiB and chore ticks up to 256 bytes. A house order gets up to 38 seconds
-for a reply. The agent uses the house's status and error code, discards its
-message and never retries an order. It writes no request log.
+1 KiB and chore ticks up to 256 bytes. A page that switches a group waits for
+its turn. A house order gets up to 38 seconds for a reply. The agent uses the
+house's status and error code, discards its message and never retries an
+order. It writes no request log.
 
 ## Home in the app
 
@@ -147,13 +190,19 @@ A broken stream clears readings and pictures. The saved day keeps only
 family cards. The click-through in `web/demo` supplies drawings, a practice
 pad for doors and the alarm, and one parent's example plans.
 
+A card on a page is found only by its ID in the list. When it isn't there,
+it says so in one calm text, the same for a thing that is gone and for one
+that this screen may not see. Without an agent, or while the house is silent,
+it says that it can't reach the house. Nothing from the list is kept on the
+device or sent to OpenCozy, only the ID.
+
+Only the house says which sensor is on a lock's door (`door`), never the
+room. Without it, or when two locks name the same one, the door is "Not
+known" and has no button.
+
 Before connecting a house, the agent needs to identify each screen and
-filter the inventory, every change and every picture by its rights. Send
-a persistent local catalog with the snapshot and refresh it on removal or
-revocation. Never reuse a card ID. Only opaque IDs belong in cloud views.
-Until then, the real catalog is empty. Only the house says which sensor is
-on a lock's door (`door`), never the room. Without it, or when two locks
-name the same one, the door is "Not known" and has no button.
+filter the list, every change and every picture by its rights. Until then
+every screen sees the same.
 
 The installed app must keep keys, tickets and PINs outside the page. Its
 `DoorPad` asks for a PIN to unlock, open the garage or turn off the alarm.
