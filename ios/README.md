@@ -36,9 +36,9 @@ The OpenCozy server is the source of truth for the unlock window, the device's c
 | `App/Web/` | The web view shell: navigation policy, the `opencozy` bridge, the offline state, the web view's own session. |
 | `App/Pairing/` | Secure Enclave device key, request signing, QR scanner, pairing UI. |
 | `App/Parent/` | Parent role: server address, sign-in, the web view, push payloads and notification actions. |
-| `Shared/` | Unlock state in the App Group, shield logic, schedule planning. Compiled into the app and the three extensions of the lock. |
+| `Shared/` | Unlock state in the App Group, shield logic, schedule planning. Compiled into the app and all four extensions. |
 | `Phone/` | A parent's phone: the sign-in that the app shares with `NotificationService/`, and a notification's real words and buttons. Compiled into those two. |
-| `NotificationService/` | Notification service extension. Asks the server what a notification says before a parent's phone shows it. It has no part in the lock. |
+| `NotificationService/` | Notification service extension. Runs before a notification is shown. On a parent's phone it asks the server what the notification says. On a child's device it is [one of the ways to lock](#the-ways-it-locks-again-childs-device). |
 | `Monitor/` | DeviceActivityMonitor extension. Re-applies the shield when a window ends. |
 | `ShieldConfiguration/` | Custom shield: "*App* is locked", the household's lock message (Manage → Devices), when screen time starts, and the banked time or where an ask for more time stands, from the last sync (`Shared/ShieldText.swift`; the words match the kid view). |
 | `ShieldAction/` | Shield buttons. **One more minute** (once per lock after a window) lifts the shield for 60 seconds offline and queues the event for the next sync; otherwise **OK** closes the app. **Ask for more time** queues a request in the App Group (this extension can't sign requests); on iOS 26.5 and later it also opens this app, which sends it at once, and earlier the next sync sends it. Shares the App Group and `Shared/`. |
@@ -91,8 +91,8 @@ Set `OPENCOZY_WEB_HOST` to the old server's host. It's only for passkeys in the 
 Then regenerate the project. The extensions use `$(OPENCOZY_BUNDLE_ID).monitor`, `.shield-configuration`, `.shield-action` and `.notifications`.
 
 Capabilities:
-- **Family Controls** on the app and the three extensions of the lock, not on `.notifications`.
-- **App Groups** on the app and the monitor, with the same group.
+- **Family Controls** on the app and its four extensions.
+- **App Groups** on the app and its four extensions, with the same group.
 - **Push Notifications** on the app. There's no setting for the push environment. At runtime the app reads `aps-environment` from its embedded provisioning profile and sends that with its push token: `development` for Xcode installs (the server uses APNs' sandbox host), `production` for ad-hoc. TestFlight and App Store installs have no embedded profile and always report `production`.
 - **Keychain Sharing** on the app and `.notifications`, with the group `$(OPENCOZY_BUNDLE_ID).phone`, which holds a parent's sign-in and nothing else. The app's own group must stay the first in its list: everything else it keeps, such as the PIN and a child's device key, goes there by itself. Nothing has to be set up at Apple for this.
 - **Associated Domains** on the app: `webcredentials:$(OPENCOZY_WEB_HOST)?mode=developer`, for passkeys in the old server's web app. See [Passkeys on the old server](#passkeys-on-the-old-server).
@@ -112,8 +112,8 @@ Once per Mac and team:
 1. `Config/Local.xcconfig` with the real values (see [Signing](#signing)).
 2. In App Store Connect, an app record for `OPENCOZY_BUNDLE_ID` (My Apps → + → New App).
 3. Apple's approval of the **Family Controls (Distribution)** entitlement for the app and its
-   three extensions (`.monitor`, `.shield-configuration`, `.shield-action`). Without it the
-   upload is refused, or the build can't lock apps. `.notifications` doesn't need it.
+   four extensions (`.monitor`, `.shield-configuration`, `.shield-action`, `.notifications`). Without it
+   the upload is refused, or the build can't lock apps.
 
 Each build (from the repository root). The build number must be higher than any already
 uploaded, so it is the time, given on the command line:
@@ -156,7 +156,7 @@ The server must serve the file listing `<team ID>.<bundle ID>` under `webcredent
 Prerequisites: the device is signed in with a **child Apple Account** that belongs to the parent's Family Sharing group. Screen Time on the device is managed by the family.
 
 1. **Install** the app from Xcode and choose **A child's device**.
-2. **Authorize Screen Time.** Tap **Ask a parent to approve**. The app calls `AuthorizationCenter.shared.requestAuthorization(for: .child)`. A parent or guardian in the family approves with their Apple Account on the device. Apple's docs say that `.individual` authorization lifts the restrictions that stop a user bypassing parental controls, such as deleting the app. That implies `.child` keeps them. Confirm on a device.
+2. **Authorize Screen Time.** Tap **Ask a parent to approve**. The app calls `AuthorizationCenter.shared.requestAuthorization(for: .child)`. A parent or guardian in the family approves with their Apple Account on the device. With `.child`, [Apple says](https://developer.apple.com/documentation/familycontrols) that the child can't delete the app or sign out of iCloud without a parent. Confirm on a device.
 3. **Create a parent PIN.** Tap **Parent** (top right). The first time, you set a 4–8 digit PIN. It is stored as a salted hash in the Keychain and gates the setup screen. After five wrong attempts, entry locks for 30 seconds, doubling with each further miss up to an hour. The count lives in the Keychain, so closing the sheet or relaunching doesn't reset it. Behind the PIN, **Parent setup** has: **Open for 30 minutes** (see [Opened by a parent](#opened-by-a-parent-childs-device)), pairing, which server is in use, the locked and the always allowed apps, the status, and changing the PIN. The page locks with **Done**, when the app goes to the background, and by itself after five minutes, also next to another app. It waits while Apple's app picker, the scanner or the code entry is open.
 4. **Pair.** In OpenCozy on another screen, open **Manage → Devices → Pair a device** and choose the child. On the device, in **Parent setup**, tap **Scan pairing code** and point the camera at the QR code. You can also tap **Enter the code instead** and type the address and the 8-character code. The code works once, for 10 minutes.
    - The app creates a P-256 key in the Secure Enclave and sends only its public key, with a signature over the pairing code and that key to prove it holds the private half. The server returns the device and its child.
@@ -164,7 +164,7 @@ Prerequisites: the device is signed in with a **child Apple Account** that belon
    - The server address must be `https`. Plain `http` is refused, except for `localhost` when testing on the simulator.
    - A bearer API key left over from the Phase 1 app is deleted from the Keychain on first launch, and again on pairing. Revoke it on the server too, in OpenCozy under **Manage → Integrations**.
 5. **Choose apps to lock.** Tap **Choose apps to lock…** and pick apps and categories in Apple's picker. **Don't include OpenCozy**, or a category that contains it, or the child can't open it to spend points. Add Safari and Chrome under **Always allowed**. The selection is shielded right away. An empty selection is refused. Websites are never shielded, so browsers stay open (school sites, Wikipedia): picking a category doesn't block its websites, and websites picked here are ignored. To stop locking altogether, remove OpenCozy's Screen Time access in Settings.
-6. **Test the lock extension.** In **Status**, tap **Test the lock extension**. The app arms a throwaway schedule, and the monitor extension answers through the App Group. A pass proves the extension runs and that both share the same App Group. A failure usually means the App Group differs between the app and the monitor.
+6. **Test the lock extension.** In **Status**, tap **Test the lock extension**. The app arms a throwaway schedule, and the monitor extension answers through the App Group. A pass proves the extension runs and that both share the same App Group. A failure usually means the App Group differs between the app and the monitor. **What the lock did**, below it, lists the last 60 times something looked at the lock.
 7. **Add screen-time rewards** in OpenCozy under **Manage → Rewards**, with *screen-time minutes* and target **personal** (the child's own devices). The kid pages offer them.
 
 Adults can rename the device, reassign it to another child or revoke it in **Manage → Devices**. A reassignment takes effect at the next sync. The app drops the previous child's state, locks, and then applies the new child's screen time. A revoked or unassigned device fails closed.
@@ -257,11 +257,13 @@ Parents get a notification a week before and on the last day, and see the date i
 - **Locking (fail closed):** `ScreenTimeLock.reconcile` shields the selection unless the stored window is still open. It runs on every sync, when the countdown hits zero, and in every monitor callback.
   - At each sync, the window is stored with a reading of the wall clock, `CLOCK_MONOTONIC` (time since boot, including sleep), the boot session ID and the time zone. Before the next sync, the window counts as locked if the wall clock and the monotonic clock disagree by more than 60 seconds (the clock was changed), if the device rebooted, or if the time zone changed. Otherwise the shorter of the two remainders counts. Going online and opening OpenCozy restores any genuine remaining time from the server.
   - The shield is lifted only while a schedule is in place that will lock it again. If `startMonitoring` throws, the stored window is cleared so the app and the extension agree it's locked; the next sync tries again.
-  - **It opens only once iOS has called the monitor** since that schedule was set (`waitsForMonitor`). The schedule starts at once, so the call should come within seconds while the device is in use ([Apple calls it only then](https://developer.apple.com/documentation/deviceactivity/deviceactivitymonitor/intervaldidstart(for:))), and the monitor then lifts the shield itself, also with the app closed. The server already hears that the device is open, so that it wakes it at the end. An app that waits for more than a minute sets the schedule anew. If no call ever comes, the device stays locked: whatever has to lock it again doesn't run. More time while it is open needs no new call.
+  - **It opens only once iOS has called the monitor** since that schedule was set (`waitsForMonitor`). The schedule starts at once, so the call should come within seconds while the device is in use ([Apple calls it only then](https://developer.apple.com/documentation/deviceactivity/deviceactivitymonitor/intervaldidstart(for:))), and the monitor then lifts the shield itself, also with the app closed. The server already hears that the device is open, so that it wakes it at the end. An app that waits for more than a minute sets the schedule anew. If no call ever comes, the device stays locked: whatever has to lock it again doesn't run. More time while it is open needs no new call. A call for `org.opencozy.play` (below) doesn't count, because that one may be left from the window before.
   - While the apps are open, the app never stops a running schedule to replace it. `startMonitoring` overwrites it, and Apple documents that stopping a running interval fires `intervalDidEnd`. While they are locked it does stop the one before, because [a developer reports](https://developer.apple.com/forums/thread/758309) that iOS 18 doesn't call the start of a replaced one. An unchanged schedule isn't re-armed at all, to avoid Apple's "too tightly scheduled" error.
   - Nothing ever clears settings: neither the app nor the extension, even if the selection is missing, empty or unreadable. Existing shields stay in place. The App Group has no fallback to standard defaults; if it's misconfigured, Parent setup shows an error and the self-test fails.
 - **Re-locking:** a one-off DeviceActivity schedule (`org.opencozy.grant`) runs from now to the window's end. Its `intervalDidEnd`, and `intervalWillEndWarning` for short windows, re-apply the shield in the monitor extension, even when the app isn't running. More layers cover a lost callback:
   - a second schedule (`org.opencozy.backstop`) ends a minute after the window (or after the 16-minute minimum) and reconciles again;
+  - a third one (`org.opencozy.play`) has the monitor called while the chosen apps are used, in 20 even steps that reach past the end (`MonitorPlan.useSteps`), until a day later. Only the app and the shield's button set it. If the system refuses it, the rest goes on without it. Some of these calls come seconds after the schedule was set, or late: they only lock what is over, so an early one changes nothing;
+  - a notification that time is over locks in the notification extension, see below;
   - while the app is running, it reconciles and re-syncs a second after the window ends;
   - before skipping a re-arm, the app checks the system's own schedule (`DeviceActivityCenter.schedule(for:)`), not only what it stored, and re-arms if it is missing or different.
   - twelve daily schedules (`org.opencozy.round.*`), each an hour long, call the monitor every hour. A round only locks what is over, and never touches time that runs. So whatever is lost, for example because the iPad was restarting at the end of the window, the apps are open for an hour too long at most, as far as the system calls the monitor at all;
@@ -276,6 +278,35 @@ Parents get a notification a week before and on the last day, and see the date i
 - **Offline:** if the server can't be reached, the last window the server confirmed still runs to its end. No new time can be unlocked offline, except by a parent behind the PIN.
 - **Ended early:** when a parent ends time, the server names the first window to drop (`ending`) and gives the new, earlier `unlockedUntil`. The app stores and enforces that first, locking at once if nothing is left to run, and only then calls `POST /api/device/screen-time/locked`, because the server puts the rest back in the bank when that call arrives. The other way round, the time could be used twice. It tries three times in a row, and again at every sync, also after a restart, because the server keeps naming the window. After each answer it syncs again and confirms the next window if one is named.
 
+### The ways it locks again (child's device)
+
+| Way | When | With the app swiped away |
+| --- | --- | --- |
+| The end of the window's schedule | At the end | Yes |
+| The second schedule | A minute later, and not before 16 minutes after the start | Yes |
+| Use of the locked apps | After one step of use past the end at most: 2 minutes for a window of half an hour, 4 for an hour | Yes |
+| The hourly rounds | At the next full hour | Yes |
+| The notification "iPad time is over" | A few seconds after the end, once. Or as soon as a parent ends time, and then again every five minutes until the device says that it has locked. Needs internet, and the permission to show notifications | Not proven yet |
+| OpenCozy itself | A second after the end while it runs, when it is opened, and when the server wakes it | No |
+
+The first four all need iOS to call the monitor. The notification would be the only one that works without it and without the app.
+
+**The notification extension** only tries to lock. It never sets a schedule and never opens anything. The notification says when time was over, by the server's clock. The extension writes that down (`timeOver` in the App Group), and from then on a window that the server gave before it doesn't count, also if the app is just storing one. Time that was given since, the 30 minutes that a parent opened behind the PIN, and **One more minute** run on. The notification is shown in every case.
+
+iOS wouldn't say so if it didn't let this extension lock. So the try is only noted (`triedLock`), and the app looks before anything else whether the apps are shielded (`checkTriedLock`). If they aren't, the device counts as open since the end of its time, and parents hear that it locked late, as without the notification. If the monitor is called first, it locks for sure, and nobody hears how long it was open. In both cases new time still waits for a call from iOS. If new time begins at the very moment in which a notification locks, the apps can stay locked until OpenCozy or the monitor looks next.
+
+**What only a real device can show:**
+
+- whether iOS lets the notification extension lock at all. Apple documents that it starts for a swiped-away app, but not that it may use ManagedSettings. If it can't, the other ways are all there is, and a late lock is reported as before;
+- whether the app reads right what another process has shielded. If it read nothing, parents could hear of a late lock that wasn't one;
+- whether the calls for use come after the end, and how late. If iOS sends all of them right after the schedule was set, as some developers report, none is left for the end;
+- whether iOS takes 20 such steps when very many apps are chosen;
+- which of the schedules iOS forgets, and when.
+
+**Parent setup → Status** answers these. It says how many schedules iOS still holds (12 hourly ones, and 3 while time runs) and whether notifications may be shown. **What the lock did** lists when something looked at the lock, which of the schedules it was, and what came of it. "Was locked" again and again is written once, until something else happens. The list stays on the device and names no app and no child.
+
+To try it, swipe OpenCozy away and let time end. First look whether the apps are locked, **before** you open OpenCozy, because that locks too. Then read the list. "Notification: tried to lock" says only that the notification came. The next line of OpenCozy itself tells whether it worked: "was locked" if it did, "locked" if OpenCozy had to do it. If a schedule comes between the two, the list can't tell.
+
 ### Open without time (child's device)
 
 Parents see in **Manage → Devices** and under **Screen time** whether each device is locked, as it says itself (`PUT /api/device/lock`). It says so after a sync when it isn't what it said last. The ways to a device that is open although no time is left, and what stands against each:
@@ -283,11 +314,12 @@ Parents see in **Manage → Devices** and under **Screen time** whether each dev
 | Way | What happens |
 | --- | --- |
 | No connection | The time it was last told runs to its end, never longer |
-| A missed push, after a parent ended time | The same. The server wakes the device again and again until it has locked, and parents see that they are waiting for it |
-| OpenCozy closed, callbacks lost | The hourly rounds, and the server's wake-ups after the end |
-| iOS doesn't call the monitor at all | It doesn't open: each time waits for a first call. If the calls stop while it is open, the server's wake-ups are left, or somebody who opens OpenCozy |
+| A missed push, after a parent ended time | The same. The server wakes the device again and again until it has locked, and parents see that they are waiting for it. Most of these are shown too, because iOS gives no silent one to an app that was swiped away |
+| OpenCozy closed, callbacks lost | [The other ways to lock](#the-ways-it-locks-again-childs-device) |
+| iOS doesn't call the monitor at all | It doesn't open: each time waits for a first call. If the calls stop while it is open, what is left is the notification at the end, if iOS lets it lock, or somebody who opens OpenCozy |
 | A restart, a changed clock or time zone | Whatever runs next locks. The clock can't be set by hand |
 | Screen Time permission taken away | Apple lifts every lock at once and doesn't tell the app. The app notices when it is opened or woken, and parents get a notification after ten minutes. A closed app that isn't woken can't say it: after three days parents hear that the device is silent |
+| OpenCozy deleted | Apple asks a parent first, as long as the permission was given for a child. Not tried on a device yet |
 | The permission given back | Apple has voided the chosen apps, so the old choice may lock nothing. The app asks a parent to choose them again, and parents see it until then. **Still open:** if both happened while OpenCozy wasn't running, it can't know |
 | No apps chosen, or the choice can't be read | The device says so. Parents get a notification after ten minutes |
 | More than 50 single apps | Spread over several stores, see above |
@@ -326,7 +358,9 @@ Beside that, the new server tells the child, in plain words without names:
 | When | The device also wakes the app |
 | --- | --- |
 | A parent answered **Ask for more time**: until when, or not now | yes |
-| A parent ended iPad time, or canceled time saved for later | yes |
+| A parent ended iPad time. Again without a sound, in place of the first, until the device has locked | yes, and it tries to lock before it is shown |
+| iPad time ran out. Without a sound | yes, and it tries to lock before it is shown |
+| A parent canceled time saved for later | yes |
 | A TV is on that the child could start with their own time | no |
 | 5 minutes of TV time are left, once for each time of watching | no |
 

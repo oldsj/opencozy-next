@@ -32,6 +32,12 @@ struct Notice: Decodable, Equatable, Sendable {
         return id.flatMap(UUID.init(uuidString:))?.uuidString.lowercased()
     }
 
+    /// When a child's time was over, by the server's clock. Only a child's device gets one that says so.
+    static func over(in userInfo: [AnyHashable: Any]) -> Date? {
+        let over = (userInfo["opencozy"] as? [String: Any])?["over"] as? NSNumber
+        return over.map { Date(timeIntervalSince1970: $0.doubleValue) }
+    }
+
     /// Nil without a good answer: nobody is signed in, the server can't be reached, or there is nothing to say
     /// any more. Whatever it says, the phone stays signed in: only the app decides about that.
     static func ask(about item: String, as access: PhoneAccess, session: URLSession = session) async -> Notice? {

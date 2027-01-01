@@ -272,7 +272,7 @@ fn save(change: &Change, by: Option<Uuid>, child: Uuid, ipad: &Ipad) -> Result<(
             }),
         )?;
     }
-    Ok(())
+    wakes::at_end(change, child, next_end(change, ipad))
 }
 
 /// IDs for new windows. The rules want as many as there are credits to take from.
@@ -329,6 +329,18 @@ fn locked(change: &Change, caller: Option<&Caller>, child: Uuid) -> Result<(), F
 pub fn ending(look: &Look, child: Uuid) -> Result<Option<Moment>, Fault> {
     let waiting = load(look, child, None)?.waiting(look.now);
     Ok(waiting.map(|waiting| waiting.until))
+}
+
+/// When this child's iPad time is over next: the end of what runs, and then of what a parent ended and still runs
+/// on a device.
+fn next_end(look: &Look, ipad: &Ipad) -> Option<Moment> {
+    let ending = || ipad.waiting(look.now).map(|waiting| waiting.until);
+    ipad.unlocked_until(look.now).or_else(ending)
+}
+
+/// The same, as it is stored.
+pub fn over_next(look: &Look, child: Uuid) -> Result<Option<Moment>, Fault> {
+    Ok(next_end(look, &load(look, child, None)?))
 }
 
 /// Until when this child's devices may be open, also for time that a parent ended and that still runs on one.

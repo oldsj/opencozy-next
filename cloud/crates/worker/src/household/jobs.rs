@@ -48,6 +48,7 @@ pub enum Kind {
     SendDoors,
     SendPush,
     Thin,
+    TimeUp,
     TvTimeLeft,
     WakeIpads,
     WatchHouse,
@@ -75,6 +76,7 @@ async fn run(household: &Household, kind: Kind, key: &str) -> Result<(), Fault> 
         Kind::SendDoors => credentials::send_doors(household).await,
         Kind::SendPush => push::send(household, key).await,
         Kind::Thin => household.change(&household.now()?, thin::portion),
+        Kind::TimeUp => household.change(&household.now()?, |change| wakes::time_up(change, key)),
         Kind::TvTimeLeft => {
             household.change(&household.now()?, |change| tvs::time_left(change, key))
         }

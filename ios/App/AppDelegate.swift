@@ -70,7 +70,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUser
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         if roles.role == .kid {
             await kid.refresh()
-            return [.banner, .sound, .list]
+            return notification.request.content.interruptionLevel == .passive ? [.list] : [.banner, .sound, .list]
         }
         guard roles.role == .parent else { return [] }
         let info = notification.request.content.userInfo

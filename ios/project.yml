@@ -91,14 +91,16 @@ targets:
       - target: OpenCozyShieldAction
       - target: OpenCozyNotifications
 
-  # Parent mode: the real words of a notification. It has no part in the lock, so no Family Controls, no App
-  # Group and nothing of Shared/.
+  # Runs before a notification is shown. On a parent's phone it puts in the real words, with the sign-in from the
+  # keychain group. On a child's device it is one of the ways to lock, so it has Family Controls, the App Group and
+  # Shared/. It puts nothing of a child's device into the keychain group.
   OpenCozyNotifications:
     type: app-extension
     platform: iOS
     sources:
       - NotificationService
       - Phone
+      - path: Shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(OPENCOZY_BUNDLE_ID).notifications
@@ -109,13 +111,18 @@ targets:
         CFBundleDisplayName: $(APP_NAME) Notifications
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        OpenCozyAppGroup: $(OPENCOZY_APP_GROUP)
         OpenCozyPhoneGroup: $(AppIdentifierPrefix)$(OPENCOZY_BUNDLE_ID).phone
+        AppName: $(APP_NAME)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
     entitlements:
       path: NotificationService/OpenCozyNotifications.entitlements
       properties:
+        com.apple.developer.family-controls: true
+        com.apple.security.application-groups:
+          - $(OPENCOZY_APP_GROUP)
         keychain-access-groups:
           - $(AppIdentifierPrefix)$(OPENCOZY_BUNDLE_ID).phone
 
