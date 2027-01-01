@@ -287,8 +287,8 @@ something that reads iCloud calendars, and something that reports the TVs and se
 
 **iCloud calendars change how they work.** [Apple's app-specific password](https://support.apple.com/en-us/102654) signs an
 app in to the Apple Account, not only to its calendars, so it stays in the house. Something there reads the calendars and
-sends titles and times. If the house is offline, the wall shows the last ones with their age. What reads them at
-home isn't chosen yet, and nothing has been tried.
+sends titles and times. If the house is offline, the wall shows the last ones with their age. What reads them is a
+small program of its own (`house-agent/calendars/README.md`). It works with made-up calendars and our own server, and hasn't met Apple's yet.
 
 ## 7. Moving over
 

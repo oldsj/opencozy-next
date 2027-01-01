@@ -1,0 +1,10 @@
+{
+  "server": "https://opencozy.example.test",
+  "apple_id": "olive@example.test",
+  "password_file": "local/apple.password",
+  "key_file": "local/server.key",
+  "time_zone": "America/New_York",
+  "calendars": [
+    {"calendar":"https://p00-caldav.icloud.com/1234/calendars/home/", "key":"family"}
+  ]
+}

@@ -31,6 +31,7 @@ cloud/                  The server, in Rust for Cloudflare: its own README, whic
 house-agent/            A small program for the house, a Rust workspace of its own: it serves the pages to the screens there
                         and stands between them and the lights, locks and cameras. Made-up data only so far. Its README;
                         `make house-agent`; CI in .github/workflows/house-agent.yml
+house-agent/calendars/  A program of its own, which reads iCloud calendars at home and sends their titles and times here. Its README
 
 The Go server, frozen:
 cmd/app/                main: `app serve` (default), `migrate`, `bootstrap-owner`, `add-adult`, `rekey`, `import`
