@@ -10,7 +10,7 @@ const all: Snapshot = {
   catalog: [],
 };
 
-async function open(devices = all.devices, sent = vi.fn()) {
+async function open(devices = all.devices, sent = vi.fn<(path: string, init: RequestInit) => Promise<Response> | undefined>()) {
   vi.useFakeTimers();
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -19,7 +19,8 @@ async function open(devices = all.devices, sent = vi.fn()) {
   });
   const house = createHouse((path, init) => {
     if (path === '/house/changes') return Promise.resolve(new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } }));
-    sent(path, init);
+    const answer = sent(path, init);
+    if (answer) return answer;
     if (!path.startsWith('/house/cameras/')) expect(init.method).toBe('PATCH');
     return Promise.resolve(Response.json({ error: { code: 'device_failed', message: 'The fan didn’t start.' } }, { status: 502, headers: mark }));
   });
@@ -482,6 +483,64 @@ it('locks one of two doors in a room, and neither shows nor asks anything of the
   expect(read()).toContainEqual(['door-urchin-bolt', 'Not known']);
   expect(sent).not.toHaveBeenCalled();
   expect(unlock).not.toHaveBeenCalled();
+});
+
+const lamps = ['conch', 'limpet', 'whelk', 'winkle'].map((name): Device => ({ name, kind: 'light', state: { on: false } }));
+
+async function grouped(devices: Device[], names = devices.map(d => d.name)) {
+  write('event: all\ndata: ' + JSON.stringify({ ...all, devices, catalog: [{ id: 'g', is: 'group', label: 'Lamps', devices: names }] }) + '\n\n');
+  await vi.advanceTimersByTimeAsync(1);
+}
+
+it('sends one order to each lamp of a group, and neither a refusal nor a missing answer stops the others', async () => {
+  const sent = vi.fn((path: string, { signal }: RequestInit) => {
+    if (path.endsWith('conch')) return new Promise<Response>((_, reject) => { signal?.addEventListener('abort', () => { reject(new Error('Too late')); }); });
+    return Promise.resolve(path.endsWith('limpet')
+      ? Response.json({ error: { code: 'no_such_device', message: 'There is no such device.' } }, { status: 404, headers: mark })
+      : new Response(null, { status: 204, headers: mark }));
+  });
+  const house = await open(lamps, sent);
+  await grouped(lamps);
+  const done = house.orderGroup('g', true);
+  await vi.advanceTimersByTimeAsync(1);
+  const each = lamps.map(d => '/house/devices/' + d.name);
+  expect(sent.mock.calls.map(([path]) => path)).toEqual(each);
+  expect(house.read()).toMatchObject({ house: 'connected', orders: {
+    conch: { pending: true }, limpet: { pending: false, problem: 'There is no such device.' }, whelk: { pending: false },
+  } });
+  await vi.advanceTimersByTimeAsync(30_000);
+  write(': still here\n\n');
+  await vi.advanceTimersByTimeAsync(15_000);
+  await done;
+  expect(house.read().orders.conch?.problem).toBeTruthy();
+  expect(house.read().switching.size).toBe(0);
+  expect(sent).toHaveBeenCalledTimes(4);
+});
+
+it.each([
+  ['is the same', lamps, undefined, 2],
+  ['became a plug', lamps.map(d => ({ ...d, kind: 'plug' })), undefined, 1],
+  ['left the group', lamps, ['limpet'], 1],
+  ['is gone', lamps.slice(1), undefined, 1],
+])('asks again for a lamp of a group that had to wait only if it %s', async (_, later, names, times) => {
+  const sent = vi.fn(() => Promise.resolve(Response.json({ error: { code: 'busy' } }, { status: 429, headers: mark })));
+  const house = await open(lamps, sent);
+  await grouped(lamps, ['conch']);
+  void house.orderGroup('g', true);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(sent).toHaveBeenCalledTimes(1);
+  await grouped(later, names ?? ['conch']);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(sent).toHaveBeenCalledTimes(times);
+});
+
+it('switches only fans and lamps with a group, whatever the list says', async () => {
+  const sent = vi.fn<(path: string) => Promise<Response>>(() => Promise.resolve(new Response(null, { status: 204, headers: mark })));
+  const others = ['plug', 'switch', 'lock', 'garage', 'alarm'].map((kind): Device => ({ name: kind, kind, state: { on: false } }));
+  const house = await open(all.devices, sent);
+  await grouped([...others, ...all.devices]);
+  await house.orderGroup('g', true);
+  expect(sent.mock.calls.map(([path]) => path)).toEqual(['/house/devices/gull-fan']);
 });
 
 it('only sends names from the current stream, including delayed pictures and app controls', async () => {

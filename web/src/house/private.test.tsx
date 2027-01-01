@@ -66,7 +66,8 @@ it('tells our own server only the ID of a house card, never what it stands for',
   fireEvent.click(screen.getByRole('button', { name: 'Add view' }));
   await waitFor(() => { expect(told.some(line => line.startsWith('POST'))).toBe(true); });
 
-  const sent = told.join('\n');
+  // The random key of a request can have any two digits in it, also those of the brightness.
+  const sent = told.join('\n').replaceAll(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, 'random');
   for (const { id } of house.catalog) expect(sent).toContain(id);
   expect(sent).not.toMatch(/whelk|limpet|Reading lamp|nest|Slipway|Night lights|"light"|brightness|37/);
 });

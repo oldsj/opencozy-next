@@ -303,10 +303,12 @@ export function createHouse(send: Send = here) {
   }
 
   // These refusals mean that our list is old. Only a new one can end that.
-  async function refusal(response: Response) {
+  // One lost device of a group only says so, and the others get their orders.
+  async function refusal(response: Response, inGroup = false) {
     const current = connection;
+    const old = inGroup ? ['house_silent'] : ['not_found', 'no_such_device', 'house_silent'];
     const error = await response.json().then((body: { error?: { code?: string; message?: string } } | null) => body?.error, () => undefined);
-    if (current && ['not_found', 'no_such_device', 'house_silent'].includes(error?.code ?? '')) lost(current);
+    if (current && old.includes(error?.code ?? '')) lost(current);
     return error?.message;
   }
 
@@ -351,8 +353,9 @@ export function createHouse(send: Send = here) {
   }
 
   // A 204 ends the wait. Only the stream changes what the switch or lock says.
-  // The agent takes only so many at once. One of a group waits for its turn.
-  async function order(name: string, state: Setting | 'locked', inGroup = false) {
+  // The agent takes only so many at once. One of a group waits for its turn,
+  // as long as it still belongs there: it can become something else meanwhile.
+  async function order(name: string, state: Setting | 'locked', belongs?: () => boolean) {
     const device = named('devices', name);
     if (!device || jobs.has(name)) return;
     if (device.kind === 'garage' || device.kind === 'alarm') return;
@@ -371,11 +374,12 @@ export function createHouse(send: Send = here) {
         body: JSON.stringify({ state }), signal: job.signal,
       });
       let response = await patch();
-      while (inGroup && response.status === 429) {
+      while (belongs && response.status === 429) {
         await new Promise(resolve => setTimeout(resolve, 1000));
+        if (!belongs()) return;
         response = await patch();
       }
-      if (response.status !== 204) answer = { pending: false, problem: await refusal(response) || noAnswer };
+      if (response.status !== 204) answer = { pending: false, problem: await refusal(response, !!belongs) || noAnswer };
     } catch {
       answer = { pending: false, problem: noAnswer };
     } finally {
@@ -388,16 +392,27 @@ export function createHouse(send: Send = here) {
   }
 
   // There is no order for a group, so each device keeps its own rights and its
-  // own answer. Nothing is sent to one that isn't known.
+  // own answer. Nothing is sent to one that isn't known. Two at a time, so that
+  // one without an answer doesn't hold up the rest. Not more: a browser has six
+  // connections to the agent, and a lock order needs a free one.
   async function orderGroup(id: string, on: boolean) {
     const { round: started, switching } = view;
-    const group = () => view.catalog.flatMap(entry => entry.id === id ? members(view, entry) : []);
     if (switching.has(id)) return;
-    publish({ ...view, switching: new Set([...switching, id]) });
-    for (const { name } of group()) {
-      if (group().some(d => d.name === name)) await order(name, { on }, true);
-      if (view.round !== started) return;
+    const group = () => view.catalog.flatMap(entry => entry.id === id ? members(view, entry) : []);
+    const belongs = (name: string) => {
+      const device = named('devices', name);
+      return !!device && view.round === started && group().some(d => d === device);
+    };
+    const names = group().map(d => d.name);
+    async function next() {
+      for (let name = names.shift(); name; name = names.shift()) {
+        const mine = name;
+        if (belongs(mine)) await order(mine, { on }, () => belongs(mine));
+      }
     }
+    publish({ ...view, switching: new Set([...switching, id]) });
+    await Promise.all([next(), next()]);
+    if (view.round !== started) return;
     publish({ ...view, switching: new Set([...view.switching].filter(other => other !== id)) });
   }
 
