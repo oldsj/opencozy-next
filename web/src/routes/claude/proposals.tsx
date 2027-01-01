@@ -22,7 +22,7 @@ export function useProposals() {
   return {
     on,
     waiting: proposals.length > 0,
-    checking: state.isLoading || (on && list.isLoading),
+    empty: !state.isPending && (!on || (list.isSuccess && !proposals.length)),
     content: <>
       {failed && <Notice tone="error" actions={<Button onClick={() => { void list.refetch(); }}>Try again</Button>}>Couldn’t check Claude’s suggestions.</Notice>}
       {!!proposals.length && <Proposals proposals={proposals} />}
@@ -32,11 +32,11 @@ export function useProposals() {
 
 type Actions = ReturnType<typeof useProposalActions>;
 
-export function Proposals({ proposals }: { proposals: Proposal[] }) {
+function Proposals({ proposals }: { proposals: Proposal[] }) {
   const actions = useProposalActions();
   const chores = proposals.some((p) => p.entries.some((e) => e.kind === 'chore'));
   const children = $api.useQuery('get', '/children', {}, { enabled: chores, retry: false });
-  const when = useWhen();
+  const when = useWhen('Today');
   const weekday = useFamilyTime({ weekday: 'long' });
   const busy = !!actions.pending;
   return (
@@ -97,7 +97,7 @@ function ProposalRow({ proposalId, entry, kids, actions }: {
         {actions.pending === id ? 'Adding…' : 'Add'}
       </Button>
     )}>
-      <p id={quote} className="wrap-anywhere text-muted-foreground italic">“<bdi>{entry.title}</bdi>”</p>
+      <p id={quote} dir="auto" className="wrap-anywhere text-muted-foreground italic">{`“${entry.title}”`}</p>
       {!added && problem && <p className="mt-1 text-meta text-attention-ink" role="status">{reasons[problem]}</p>}
       {!added && !problem && actions.errors[id] && <p className="mt-1 text-meta text-danger-ink" role="alert">{actions.errors[id]}</p>}
     </ListRow>

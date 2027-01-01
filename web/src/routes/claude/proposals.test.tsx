@@ -22,8 +22,12 @@ function inbox(entries: Entry[]) {
     '/api/claude/proposals': { proposals: [proposal] },
   };
   vi.stubGlobal('scrollTo', () => undefined);
-  vi.stubGlobal('fetch', (req: Request) => {
-    if (req.method === 'GET') return Promise.resolve(Response.json(answers[new URL(req.url).pathname]));
+  vi.stubGlobal('fetch', (req: Request | string) => {
+    // The shell also checks for a local house using a relative path.
+    if (typeof req === 'string') return Promise.resolve(new Response(null, { status: 404 }));
+    const path = new URL(req.url).pathname;
+    if (req.method === 'GET') return Promise.resolve(Response.json(answers[path]));
+    if (req.method !== 'POST' || !path.startsWith('/api/claude/proposals/')) throw new Error('Unexpected change');
     sent.push(req);
     proposal.entries = entries.map((entry) => entry.id === meal.id ? { ...entry, added: true } : entry);
     return Promise.resolve(new Response(null, { status: 204 }));
@@ -36,9 +40,9 @@ function inbox(entries: Entry[]) {
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
-it('keeps suggested text out of markup, headings and control names, including after one tap sent twice before paint', async () => {
+it('keeps suggestions out of markup and control names, and sends once on a double tap', async () => {
   const sent = inbox([meal, { ...meal, id: 'two', date: '2027-01-05', title: 'Soup' }]);
-  const button = await screen.findByRole('button', { description: new RegExp('Keep your account') });
+  const button = await screen.findByRole('button', { description: /Keep your account/ });
   expect(button).toHaveAccessibleDescription(`“${title}”`);
   expect(screen.queryByText('Keep your account')).toBeNull();
   expect(screen.queryByRole('heading', { name: /Keep your account/ })).toBeNull();

@@ -21,12 +21,12 @@ export function useClaude(page: 'settings' | 'inbox') {
   });
 }
 
-export function useWhen() {
+export function useWhen(today = 'today') {
   const date = useFamilyTime({ dateStyle: 'medium' });
   const time = useFamilyTime();
   return (at: string) => {
     const day = date(at);
-    return `${day === date(new Date().toISOString()) ? 'today' : day} at ${time(at)}`;
+    return `${day === date(new Date().toISOString()) ? today : day} at ${time(at)}`;
   };
 }
 

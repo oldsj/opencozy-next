@@ -24,7 +24,7 @@ export function ClaudePanel() {
   if (!data?.available) return null;
   return (
     <Panel className="max-w-xl wrap-anywhere" heading={title} description={status(data)}>
-      <RouterButtonLink to="/claude">
+      <RouterButtonLink to="/claude" aria-label={data.on || data.yours === 'yes' ? undefined : 'Read and decide about the Claude app'}>
         {data.on ? 'How to connect or turn off' : data.yours === 'yes' ? 'See details' : 'Read and decide'}
       </RouterButtonLink>
     </Panel>
@@ -64,7 +64,7 @@ export function ClaudePage() {
 
   const { lastAsked } = state;
   return (
-    <TwoColumns secondary={state.on ? <Connect /> : (
+    <TwoColumns keepPlace secondary={state.on ? <Connect /> : (
       <Panel heading="How to say yes">
         <p>Each parent opens Household in {APP_NAME} and chooses Read and decide under “{title}”.</p>
       </Panel>
@@ -78,7 +78,7 @@ export function ClaudePage() {
             <p>{lastAsked ? `Last asked ${when(lastAsked.at)}, by ${lastAsked.name}’s Claude.` : 'No one’s Claude has asked in the last 30 days.'}</p>
             <Button disabled={answer.pending} onClick={() => { setConfirm(true); }}>Turn off for everybody</Button>
           </> : <>
-            <p>You’ve said yes. Claude can ask only once every parent agrees.</p>
+            <p>You’ve said yes. Claude can start asking when every parent agrees.</p>
             <div className="flex flex-wrap gap-2">
               {!failed && retry}
               <Button variant="quiet" disabled={answer.pending} onClick={decline}>Take back my yes</Button>
@@ -101,7 +101,7 @@ export function ClaudePage() {
 
 function Consent({ answer, decline }: { answer: ReturnType<typeof useAnswer>; decline: () => void }) {
   return (
-    <TwoColumns secondary={
+    <TwoColumns keepPlace secondary={
       <Panel className="grid gap-4 wrap-anywhere">
         <p><strong>Who gets it.</strong> Anthropic, the company that makes Claude, in the Claude account of the parent who asks. {APP_NAME} answers whenever that Claude asks, also while this app is closed. How long Anthropic keeps a chat, and whether it may use it to train its models, depends on that account. You choose in Claude, under Settings, then Privacy.</p>
         <p><strong>Who pays.</strong> It costs nothing here. You use the Claude plan that you have.</p>

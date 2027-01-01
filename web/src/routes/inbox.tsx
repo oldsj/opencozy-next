@@ -111,7 +111,7 @@ export function InboxPage() {
       </List>
     </Section>
   ) : (
-    inbox.isSuccess && !inbox.data.tvs.tvs.length && !proposals.waiting && !proposals.checking && (
+    inbox.isSuccess && !inbox.data.tvs.tvs.length && proposals.empty && (
       <EmptyState variant="surface" icon={Inbox} title="Nothing waiting" description={proposals.on
         ? 'Requests from the children and suggestions from Claude will show here.'
         : 'When a child finishes a chore or routine, or asks for more iPad time, it shows here.'} />
@@ -142,7 +142,7 @@ export function InboxPage() {
     </EditSheet>
   );
   return (
-    <TwoColumns secondary={<>{tvs}{proposals.content}</>}>
+    <TwoColumns keepPlace secondary={<>{tvs}{proposals.content}</>}>
       {header}
       {waiting}
       {detail}
