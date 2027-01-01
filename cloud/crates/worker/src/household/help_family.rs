@@ -185,8 +185,8 @@ impl Room {
     }
 }
 
-/// `room` is for all of it.
-pub fn family(look: &Look, caller: &Caller, wants: &Wants, room: usize) -> Result<Family, Fault> {
+/// As a parent sees it, so of every child. `room` is for all of it.
+pub fn family(look: &Look, wants: &Wants, room: usize) -> Result<Family, Fault> {
     // What stands around the lists.
     let mut room = Room(room.saturating_sub(1_000));
     let mut shown = Map::new();
@@ -253,7 +253,7 @@ pub fn family(look: &Look, caller: &Caller, wants: &Wants, room: usize) -> Resul
             }
             HelpPart::Calendar => {
                 let (from, to) = wants.calendar;
-                let events = calendar::between_on_wall(look, caller, (from, add_days(to, 1)))?;
+                let events = calendar::between_on_wall(look, (from, add_days(to, 1)))?;
                 let mut all = Vec::new();
                 for event in events {
                     let of = event.children.iter().filter_map(|child| code(*child));

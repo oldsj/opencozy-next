@@ -118,7 +118,7 @@ pub fn read(look: &Look, caller: &Caller, wanted: CalendarRead) -> Result<Answer
             });
             Ok(CalendarResponse {
                 outdated: outdated.collect(),
-                events: events(look, caller, &shown, (from, to))?,
+                events: events(look, |child| caller.may_act_for(child), &shown, (from, to))?,
             })
             .and_then(|all| ok(&all))
         }
@@ -475,12 +475,12 @@ fn rows(look: &Look, calendar: Option<Uuid>) -> Result<Vec<Row>, Fault> {
 /// What of these calendars is on, as the contract has it: by start, and whole days first.
 fn events(
     look: &Look,
-    caller: &Caller,
+    sees: impl Fn(Uuid) -> bool,
     calendars: &[Calendar],
     (from, to): (Date, Date),
 ) -> Result<Vec<CalendarEvent>, Fault> {
     let zone = &look.now.zone;
-    let choices = Choices::load(look, caller)?;
+    let choices = Choices::load(look, sees)?;
     let mut events = Vec::new();
     for row in rows(look, None)? {
         let on = row.span().is_some_and(|span| span.touches(from, to, zone));
@@ -498,14 +498,10 @@ fn events(
 
 /// What a parent sees from one day until before another, of the calendars that the wall shows too. For the AI
 /// service: a calendar that a family keeps off the wall isn't sent.
-pub fn between_on_wall(
-    look: &Look,
-    caller: &Caller,
-    days: (Date, Date),
-) -> Result<Vec<CalendarEvent>, Fault> {
+pub fn between_on_wall(look: &Look, days: (Date, Date)) -> Result<Vec<CalendarEvent>, Fault> {
     let mut shown = calendars(look, None)?;
     shown.retain(|one| one.show_on_display);
-    events(look, caller, &shown, days)
+    events(look, |_| true, &shown, days)
 }
 
 /// One event, and whether it repeats.
@@ -518,17 +514,18 @@ fn event(look: &Look, caller: &Caller, id: Uuid) -> Result<(CalendarEvent, bool)
         .any(|one| one.series == row.series && one.id != id);
     let recurring = row.repeats == 1 || more;
     let calendar = calendar(look, row.calendar)?;
-    let event = Choices::load(look, caller)?.event(&calendar, row.clone(), &look.now.zone)?;
+    let choices = Choices::load(look, |child| caller.may_act_for(child))?;
+    let event = choices.event(&calendar, row.clone(), &look.now.zone)?;
     Ok((event, recurring))
 }
 
-/// Who each event or series is for, of the children that this caller may see.
+/// Who each event or series is for, of the children that the caller sees.
 struct Choices(BTreeMap<Uuid, Vec<Uuid>>);
 
 impl Choices {
-    fn load(look: &Look, caller: &Caller) -> Result<Self, Fault> {
+    fn load(look: &Look, sees: impl Fn(Uuid) -> bool) -> Result<Self, Fault> {
         let children = people::children(look, None)?.into_iter();
-        let here = children.filter(|child| !child.archived && caller.may_act_for(child.id));
+        let here = children.filter(|child| !child.archived && sees(child.id));
         let here: BTreeSet<Uuid> = here.map(|child| child.id).collect();
         let mut all: Vec<(Uuid, Vec<Uuid>)> = look.rows(
             "SELECT json_array(event, json(children)) AS json FROM calendar_choice",

@@ -66,7 +66,6 @@ fn everybody_may_do_only_what_the_contract_says() {
         (Kind::Device, "device"),
         (Kind::DeviceWeb, "device-web"),
         (Kind::Service, "service"),
-        (Kind::Assistant, "assistant"),
     ];
     for (says, operation, _) in operations(&contract()) {
         let rule = operation.rule();
@@ -75,7 +74,7 @@ fn everybody_may_do_only_what_the_contract_says() {
         assert_eq!(rule.allows(None), nobody, "{operation:?}");
         for (kind, name) in kinds {
             let needs = match kind {
-                Kind::Service | Kind::Assistant => &says["x-scopes"],
+                Kind::Service => &says["x-scopes"],
                 Kind::Display => &says["x-display-scopes"],
                 _ => &Value::Null,
             };

@@ -175,7 +175,7 @@ export interface paths {
         get?: never;
         /**
          * Change a parent's name or address
-         * @description A new address ends all their sessions, phones, assistants and own displays at once, and deletes the views
+         * @description A new address ends all their sessions, phones and own displays at once, and deletes the views
          *     that are only theirs. From then on only the new address gets in. 409 `address_unavailable` as for addAdult. Nobody changes their own address, so one
          *     parent who can sign in always stays: 409 `own_account`.
          */
@@ -183,7 +183,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a parent
-         * @description Ends all their sessions, phones, assistants and own displays at once, and what they have offered to a new
+         * @description Ends all their sessions, phones and own displays at once, and what they have offered to a new
          *     device. The views that are only theirs are deleted. What they did stays in the history. Nobody removes themselves, so the last one always stays: 409
          *     `own_account`.
          */
@@ -238,12 +238,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The household's live service and assistant credentials */
+        /** The household's live service credentials */
         get: operations["listCredentials"];
         put?: never;
         /**
-         * Issue a service or assistant credential
-         * @description Needs a sign-in within the last 10 minutes. The secret is in this response only. A service has one permission, so that each caller in the house has a key of its own: 400 `one_permission` for more. An assistant acts for every child, as its adult does.
+         * Issue a service credential
+         * @description Needs a sign-in within the last 10 minutes. The secret is in this response only. A service has one permission, so that each caller in the house has a key of its own: 400 `one_permission` for more.
          */
         post: operations["createCredential"];
         delete?: never;
@@ -278,7 +278,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The calling service or assistant credential */
+        /** The calling service credential */
         get: operations["getOwnCredential"];
         put?: never;
         post?: never;
@@ -2801,7 +2801,7 @@ export interface components {
         Credential: {
             id: components["schemas"]["Id"];
             /** @enum {string} */
-            kind: "service" | "assistant";
+            kind: "service";
             name: string;
             scopes: string[];
             allChildren: boolean;
@@ -4246,7 +4246,6 @@ export interface components {
             /** Format: date-time */
             until: string | null;
             byName: string | null;
-            viaAssistant: boolean;
             endedSessionId: components["schemas"]["Id"] | null;
         };
         TvHistory: {
@@ -5087,9 +5086,9 @@ export interface operations {
                  */
                 "application/json": {
                     /** @enum {string} */
-                    kind: "service" | "assistant";
+                    kind: "service";
                     name: string;
-                    /** @description One for a service, any number for an assistant */
+                    /** @description Exactly one. Each key has one permission */
                     scopes: string[];
                     /** @default false */
                     allChildren?: boolean;

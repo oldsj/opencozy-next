@@ -108,6 +108,7 @@ const AREAS: &[Area] = &[
     ("tvs", tvs::STEPS),
     ("views", views::STEPS),
     ("web_filter", web_filter::STEPS),
+    ("keys", keys::STEPS), // needs the tables of all others
 ];
 
 /// Answers a GET. One line per tag of the contract.

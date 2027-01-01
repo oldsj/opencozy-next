@@ -11,7 +11,7 @@ export function resolve(value) {
   return resolve(path.reduce((at, name) => at[name.replaceAll("~1", "/")], contract));
 }
 
-export const KINDS = ["adult", "phone", "display", "device", "device-web", "service", "assistant"];
+export const KINDS = ["adult", "phone", "display", "device", "device-web", "service"];
 
 export const operations = Object.entries(contract.paths).flatMap(([path, item]) =>
   ["get", "post", "put", "patch", "delete"]

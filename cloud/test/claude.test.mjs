@@ -63,8 +63,8 @@ test("only a parent whom Access vouches for at this address gets in, and with th
     "an empty address": claudeToken(""),
   };
   // Who they are in every other place counts for nothing here.
-  const assistant = await home.as("assistant", { scopes: SCOPES });
-  const elsewhere = [{}, { Authorization: `Bearer ${good}` }, { Authorization: `Bearer ${assistant.secret}` }, { Cookie: `CF_Authorization=${good}; ${adult.cookie}`, "Cf-Access-Authenticated-User-Email": email }];
+  const service = await home.as("service", { scopes: SCOPES });
+  const elsewhere = [{}, { Authorization: `Bearer ${good}` }, { Authorization: `Bearer ${service.secret}` }, { Cookie: `CF_Authorization=${good}; ${adult.cookie}`, "Cf-Access-Authenticated-User-Email": email }];
   for (const [why, signed] of Object.entries(bad)) assert.deepEqual([(await list(signed)).status, why], [401, why]);
   for (const headers of elsewhere) assert.equal((await list(undefined, { headers })).status, 401, JSON.stringify(headers));
 
@@ -87,7 +87,7 @@ test("only a parent whom Access vouches for at this address gets in, and with th
   await home.removeAdult(home.adults[1]);
   assert.equal(code(await list(claudeToken(home.ashs))), "no_adult", "removed a moment ago");
 
-  // Neither this token nor an assistant's key opens the other's door.
+  // Nor does this token open any other door.
   assert.equal((await world.signIn(good)).headers.get("Location"), "/login?error=sign_in_failed");
   for (const headers of [{ "Cf-Access-Jwt-Assertion": good }, { Authorization: `Bearer ${good}` }]) assert.equal((await world.send("GET", "/api/today", { headers })).status, 401);
 });
@@ -224,7 +224,7 @@ test("a proposal changes nothing before a parent's tap, and is looked at once mo
   const [robin, wren] = home.children;
   await adult.send("PUT", `/meals/${day(1)}/dinner`, { title: "Soup", expectedVersion: 0 });
   await adult.made("/chores", { childId: robin, title: "Feed the cat", points: 5, days: [1] });
-  const others = await Promise.all(["display", "device", "device-web", "service", "assistant"].map((kind) => home.as(kind, { scopes: SCOPES })));
+  const others = await Promise.all(["display", "device", "device-web", "service"].map((kind) => home.as(kind, { scopes: SCOPES })));
   const mine = async () => Object.fromEntries(Object.entries(await home.everything()).filter(([name]) => !name.startsWith("claude_")));
   const before = await mine();
 

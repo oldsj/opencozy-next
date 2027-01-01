@@ -123,7 +123,7 @@ Example: let adults rename the household.
    (`operationId: renameHousehold`) with limits on every field (`maxLength`, `minimum`,
    `additionalProperties: false`), a request `example`, and `$ref`s to `common.yaml`'s error
    responses. Declare who may call it: `x-actors: [adult]` (or `[public]`), plus `x-scopes` when
-   service or assistant credentials are allowed, `x-display-scopes` for displays, `x-child-param`
+   service credentials are allowed, `x-display-scopes` for displays, `x-child-param`
    for a child in the path, `x-recent-auth: true` for sensitive changes, `x-body-limit` in bytes
    and `x-command: true` for any state change, with the required
    `$ref: common.yaml#/parameters/IdempotencyKey` header (add `x-record-response: false` when the

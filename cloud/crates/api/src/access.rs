@@ -19,8 +19,6 @@ pub enum Kind {
     DeviceWeb,
     /// A program, such as Home Assistant.
     Service,
-    /// An assistant that acts for a parent.
-    Assistant,
 }
 
 /// One operation of the contract.
@@ -31,7 +29,7 @@ pub struct Rule {
     pub path: &'static str,
     /// Empty when it is open to everybody.
     pub actors: &'static [Kind],
-    /// What a service or an assistant needs, all of them.
+    /// What a service needs, all of them.
     pub scopes: &'static [&'static str],
     /// What a display needs, all of them.
     pub display_scopes: &'static [&'static str],
@@ -75,7 +73,7 @@ impl Rule {
         }
         let caller = caller.ok_or(Refused::SignIn)?;
         let needs = match caller.kind {
-            Kind::Service | Kind::Assistant => self.scopes,
+            Kind::Service => self.scopes,
             Kind::Display => self.display_scopes,
             Kind::Adult | Kind::Phone | Kind::Device | Kind::DeviceWeb => &[],
         };

@@ -189,7 +189,8 @@ test("the app's code works once, for two minutes, and only with what the app kep
 
 test("a removed parent is out everywhere, at once", async () => {
   const [, ash] = maple.adults;
-  const theirs = [session(await world.signIn(token("ash@example.test"))), await maple.as("phone", { adult: ash }), await maple.as("assistant", { adult: ash, scopes: ["today:read"] })];
+  const theirs = [session(await world.signIn(token("ash@example.test"))), await maple.as("phone", { adult: ash }), await maple.as("display", { scopes: ["today"] })];
+  await maple.rows(`UPDATE credential SET owner = '${ash}' WHERE id = '${theirs[2].id}'`); // their own wall screen
   const verifier = randomBytes(32).toString("base64url");
   const waiting = await code(verifier, "ash@example.test");
   for (const one of theirs) assert.equal((await one.get("/today")).status, 200);

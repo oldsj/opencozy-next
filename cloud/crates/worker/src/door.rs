@@ -24,11 +24,7 @@ const PAIRING: &str = "__Host-display-pairing";
 const BEARER: &str = "bearer";
 
 /// Tokens in a header say what they are, for whoever finds one.
-const PREFIXES: [(Kind, &str); 3] = [
-    (Kind::Phone, "ocp_"),
-    (Kind::Service, "ocz_"),
-    (Kind::Assistant, "oca_"),
-];
+const PREFIXES: [(Kind, &str); 2] = [(Kind::Phone, "ocp_"), (Kind::Service, "ocz_")];
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Shown {
@@ -66,7 +62,7 @@ pub fn new_token(kind: Kind, random: [u8; 32]) -> (String, String) {
         Kind::Adult => SESSION,
         Kind::Display => DISPLAY,
         Kind::DeviceWeb => DEVICE,
-        Kind::Phone | Kind::Service | Kind::Assistant | Kind::Device => BEARER,
+        Kind::Phone | Kind::Service | Kind::Device => BEARER,
     };
     let prefix = PREFIXES.iter().find(|(of, _)| *of == kind);
     let prefix = prefix.map_or("", |(_, prefix)| prefix);

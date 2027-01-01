@@ -119,6 +119,9 @@ pub const STEPS: &[&str] = &["
 ", "
     -- The newest `lastChanged` that the house has reported.
     ALTER TABLE tv ADD COLUMN reported INTEGER;
+", "
+    -- Only parents themselves open a TV.
+    ALTER TABLE tv_opening DROP COLUMN assistant;
 "];
 
 /// A TV as it is stored.
@@ -769,13 +772,13 @@ impl State {
             let session = ended.map(|one| one.session.id);
             over.extend(session);
             change.run(
-                "INSERT INTO tv_opening (id, tv, action, at, until, adult, assistant, session)
+                "INSERT INTO tv_opening (id, tv, action, at, until, adult, session)
                  VALUES (?1->>'id', ?1->>'tv', ?1->>'action', ?1->>'now', ?1->>'until', ?1->>'adult',
-                    ?1->>'assistant', ?1->>'session')",
+                    ?1->>'session')",
                 json!({
                     "id": change.new_id()?, "tv": tv, "action": action, "now": change.now.at.0,
                     "until": self.one(*tv)?.1.open_until.map(|at| at.0), "adult": caller.adult,
-                    "assistant": i64::from(caller.kind == Kind::Assistant), "session": session,
+                    "session": session,
                 }),
             )?;
         }
@@ -1065,7 +1068,7 @@ fn openings(look: &Look) -> Result<Vec<TvOpening>, Fault> {
     look.rows(
         "SELECT json_object('id', opening.id, 'at', strftime('%FT%TZ', at, 'unixepoch'), 'action', action,
             'tvId', tv.id, 'tvName', tv.name, 'until', strftime('%FT%TZ', until, 'unixepoch'), 'byName', adult.name,
-            'viaAssistant', json(iif(assistant, 'true', 'false')), 'endedSessionId', session) AS json
+            'endedSessionId', session) AS json
          FROM tv_opening AS opening JOIN tv ON tv.id = opening.tv LEFT JOIN adult ON adult.id = opening.adult
          ORDER BY at DESC, opening.rowid DESC LIMIT ?1->>'limit'",
         json!({"limit": SHOWN}),

@@ -20,7 +20,7 @@ screenTime:
       With `ending`, it applies the earlier `unlockedUntil` first (absent: locks at once), and then
       says so (`confirmScreenTimeLocked`).
     tags: [screentime]
-    x-actors: [adult, phone, device, device-web, service, assistant]
+    x-actors: [adult, phone, device, device-web, service]
     x-scopes: ['screentime:read']
     x-child-param: childId
     parameters:
@@ -100,8 +100,7 @@ grant:
       is added to the child's TV time, spent when they watch a TV; `startNow` is 422 with it.
       409 `waiting_for_ipad` for `startNow` while time that a parent ended waits for the iPad.
     tags: [screentime]
-    x-actors: [adult, phone, assistant]
-    x-scopes: [screentime:grant]
+    x-actors: [adult, phone]
     x-child-param: childId
     x-command: true
     x-body-limit: 256
@@ -159,8 +158,7 @@ end:
       If the iPad never confirms, the windows run to their planned end and nothing comes back.
       Until then no new time starts (409 `waiting_for_ipad`). 409 `nothing_to_end`.
     tags: [screentime]
-    x-actors: [adult, phone, assistant]
-    x-scopes: [screentime:grant]
+    x-actors: [adult, phone]
     x-child-param: childId
     x-command: true
     x-body-limit: 256

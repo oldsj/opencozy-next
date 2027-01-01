@@ -543,7 +543,7 @@ Claude can see, and `household/claude_proposals.rs` what it proposes. It needs n
   new parent, turns it off for all, and a no deletes what waits.
 
 **Who it is:** Access signs in whoever connects Claude, and adds its token to each message. The address in it finds the parent, as
-at `/signin`. The tokens of the two applications open nothing of each other, and an assistant's key (`oca_`) doesn't open `/mcp`.
+at `/signin`. The tokens of the two applications open nothing of each other, and no key made here opens `/mcp`.
 Somebody who is no parent here gets a 403, because a 401 would make Claude ask them to sign in again and again. A message with an
 `Origin` comes from a web page and is refused.
 

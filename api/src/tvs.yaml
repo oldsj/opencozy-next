@@ -10,8 +10,7 @@ tvs:
       "Who's watching?" prompt; and each live child's TV time, as offered in "Turn on for…" and the
       prompt.
     tags: [tvs]
-    x-actors: [adult, phone, assistant]
-    x-scopes: ['tv:read']
+    x-actors: [adult, phone]
     responses:
       '200':
         description: The TVs, by name
@@ -29,8 +28,7 @@ tvs:
     operationId: createTv
     summary: Add a TV
     tags: [tvs]
-    x-actors: [adult, phone, assistant]
-    x-scopes: ['tv:manage']
+    x-actors: [adult, phone]
     x-command: true
     x-body-limit: 2048
     parameters:
@@ -74,8 +72,7 @@ tv:
     description: >-
       Replaces the name, room and open hours. Open hours that are open now end its session at once.
     tags: [tvs]
-    x-actors: [adult, phone, assistant]
-    x-scopes: ['tv:manage']
+    x-actors: [adult, phone]
     x-command: true
     x-body-limit: 2048
     parameters:
@@ -120,8 +117,7 @@ tv:
     summary: Remove a TV
     description: Ends its session and withdraws its prompt, and the house isn't told to let it online any more.
     tags: [tvs]
-    x-actors: [adult, phone, assistant]
-    x-scopes: ['tv:manage']
+    x-actors: [adult, phone]
     x-command: true
     parameters:
       - $ref: common.yaml#/parameters/IdempotencyKey
@@ -150,8 +146,7 @@ session:
       nothing would turn the TV on. If the house goes silent later, the session ends when its last
       answer has run out, and the rest of the time stays banked.
     tags: [tvs]
-    x-actors: [adult, phone, assistant]
-    x-scopes: ['tv:control']
+    x-actors: [adult, phone]
     x-command: true
     x-body-limit: 256
     parameters:
@@ -193,8 +188,7 @@ endSession:
     summary: Turn a TV off now
     description: Ends its running session (parent_ended); a TV with none is left as it is.
     tags: [tvs]
-    x-actors: [adult, phone, assistant]
-    x-scopes: ['tv:control']
+    x-actors: [adult, phone]
     x-command: true
     parameters:
       - $ref: common.yaml#/parameters/IdempotencyKey
@@ -224,8 +218,7 @@ answer:
       Parents, a child (a session starts), or not now. The first answer wins: answering a prompt
       already answered, withdrawn or at another version is a 409.
     tags: [tvs]
-    x-actors: [adult, phone, assistant]
-    x-scopes: ['tv:control']
+    x-actors: [adult, phone]
     x-command: true
     x-body-limit: 256
     parameters:
@@ -280,8 +273,7 @@ open:
       ends its session now (a child keeps the rest of their time) and withdraws its prompt.
       Opening an open TV replaces its end.
     tags: [tvs]
-    x-actors: [adult, phone, assistant]
-    x-scopes: ['tv:control']
+    x-actors: [adult, phone]
     x-command: true
     x-body-limit: 4096
     parameters:
@@ -322,8 +314,7 @@ extend:
     summary: Keep open TVs open an hour longer
     description: Adds an hour to TVs a parent opened (all of them, or the ones listed), at most 24 hours ahead.
     tags: [tvs]
-    x-actors: [adult, phone, assistant]
-    x-scopes: ['tv:control']
+    x-actors: [adult, phone]
     x-command: true
     x-body-limit: 4096
     parameters:
@@ -364,8 +355,7 @@ close:
     summary: Close TVs a parent opened, now
     description: They are gated again (open hours still keep a TV open inside them). A TV that isn't open is left as it is.
     tags: [tvs]
-    x-actors: [adult, phone, assistant]
-    x-scopes: ['tv:control']
+    x-actors: [adult, phone]
     x-command: true
     x-body-limit: 4096
     parameters:
@@ -399,8 +389,7 @@ history:
     operationId: tvHistory
     summary: Recent TV sessions and who opened which TV
     tags: [tvs]
-    x-actors: [adult, phone, assistant]
-    x-scopes: ['tv:read']
+    x-actors: [adult, phone]
     responses:
       '200':
         description: The latest 50 of each, newest first
@@ -1144,7 +1133,7 @@ schemas:
         format: date-time
   TvOpening:
     type: object
-    required: [id, at, action, tvId, tvName, until, byName, viaAssistant, endedSessionId]
+    required: [id, at, action, tvId, tvName, until, byName, endedSessionId]
     properties:
       id:
         $ref: common.yaml#/schemas/Id
@@ -1163,8 +1152,6 @@ schemas:
         format: date-time
       byName:
         type: [string, 'null']
-      viaAssistant:
-        type: boolean
       endedSessionId:
         oneOf:
           - $ref: common.yaml#/schemas/Id

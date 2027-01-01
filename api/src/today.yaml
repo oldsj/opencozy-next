@@ -7,8 +7,7 @@ today:
       and with its `date`, until somebody does it or a parent removes it. It stays while it waits for a
       parent, and for the rest of the day on which one approves it.
     tags: [today]
-    x-actors: [adult, phone, display, device-web, assistant]
-    x-scopes: [today:read]
+    x-actors: [adult, phone, display, device-web]
     x-display-scopes: [today]
     responses:
       '200':
@@ -37,8 +36,7 @@ completeChore:
       its date. Every `day` from its date up to today means that, and so does leaving `day` out. A `day`
       before its date is refused.
     tags: [today]
-    x-actors: [adult, phone, display, device-web, assistant]
-    x-scopes: [today:complete]
+    x-actors: [adult, phone, display, device-web]
     x-display-scopes: [today]
     x-command: true
     x-body-limit: 256
@@ -84,8 +82,7 @@ checkStep:
       moved here, and `not_on_list` for a day the routine wasn't on, or when it isn't `childId`'s any
       more. Without `childId` it counts for the child who has it now.
     tags: [today]
-    x-actors: [adult, phone, display, device-web, assistant]
-    x-scopes: [today:complete]
+    x-actors: [adult, phone, display, device-web]
     x-display-scopes: [today]
     x-command: true
     x-body-limit: 256

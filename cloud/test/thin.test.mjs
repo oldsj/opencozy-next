@@ -123,7 +123,7 @@ test("time goes to the family's own days, once, whether the household thins ever
       INSERT INTO unlock (id, child, credit, starts, ends) SELECT n, '${robin}', 'used', at, at + ${HOUR} FROM n`);
     await home.rows(`INSERT INTO tv_session (id, tv, child, started, charged, ended, why)
       SELECT id, '${tv}', iif(rowid % 2, child, NULL), starts, 0, ends + ${HOUR}, 'done' FROM unlock WHERE id <> 'long'`);
-    await home.rows(`INSERT INTO tv_opening (id, tv, action, at, assistant, session) SELECT id, tv, 'close', ended, 0, id FROM tv_session`);
+    await home.rows(`INSERT INTO tv_opening (id, tv, action, at, session) SELECT id, tv, 'close', ended, id FROM tv_session`);
     // More than two portions, and the seconds around both midnights.
     await home.rows(`WITH RECURSIVE n (n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM n WHERE n < 1199)
       INSERT INTO entry (id, child, kind, points, source, title, at) SELECT n, '${robin}', 'correction', 1, n, 'Correction',

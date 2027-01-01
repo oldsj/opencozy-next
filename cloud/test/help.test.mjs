@@ -74,7 +74,7 @@ test("nothing is sent before everybody's yes, nor after one no, a new parent or 
   await no("not_on");
   await say(ash);
   assert.equal((await help()).on, true);
-  for (const kind of ["phone", "display", "device", "device-web", "service", "assistant"]) {
+  for (const kind of ["phone", "display", "device", "device-web", "service"]) {
     assert.equal((await ask(await home.as(kind, { scopes: ["today"] }))).status, 403, kind);
   }
   assert.equal(sent().length, 0);

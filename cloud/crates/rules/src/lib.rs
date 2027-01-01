@@ -36,8 +36,7 @@ pub const HOUSE_SECONDS: i64 = 300;
 /// Asking a parent again reminds them, at most this often.
 pub const REMIND_AFTER: i64 = 2 * 60;
 
-/// Whose doing a change is. An assistant acting for a parent is the parent; every other caller
-/// counts as the child.
+/// Whose doing a change is: a parent's own, or that of every other caller, who counts as the child.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum By {
     Child,

@@ -53,7 +53,7 @@ test("nobody gets past what the contract says, and nothing of another family is 
   const old = await maple.as("adult");
   await maple.pass(11 * 60); // a sign-in counts as recent for ten minutes
   maple.callers.adult = await maple.as("adult");
-  const less = await Promise.all(["display", "service", "assistant"].map((kind) => maple.as(kind)));
+  const less = await Promise.all(["display", "service"].map((kind) => maple.as(kind)));
   const forOther = await Promise.all(KINDS.filter((kind) => !["adult", "phone"].includes(kind)).map((kind) => maple.as(kind, { scopes: SCOPES, children: [maple.children[1]] })));
   const before = await maple.everything();
 
