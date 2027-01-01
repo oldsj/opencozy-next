@@ -2159,6 +2159,43 @@ paths:
           $ref: '#/components/responses/Forbidden'
         default:
           $ref: '#/components/responses/Error'
+  /phone/notifications/{itemId}:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        description: The `itemId` that the notification carries
+        schema:
+          $ref: '#/components/schemas/Id'
+    get:
+      operationId: getPhoneNotification
+      summary: What a notification to this phone really says, and the buttons that answer it
+      description: |
+        Apple can read what a notification carries, so it says only what kind of thing it is about, and an
+        `itemId`: an inbox item, a TV's question or a child's TV time. Before the phone shows it, the app
+        asks here, puts these words in place of those, and adds these buttons.
+
+        404 once there is nothing to say any more: it was answered or withdrawn, or is over. Then, and
+        after every other error, the notification keeps its own words and gets no buttons.
+      tags:
+        - phones
+      x-actors:
+        - phone
+      responses:
+        '200':
+          description: The words and the buttons
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhoneNotification'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Error'
   /phones:
     get:
       operationId: listPhoneSessions
@@ -7888,6 +7925,47 @@ components:
             - string
             - 'null'
           format: date-time
+    PhoneNotificationButton:
+      type: object
+      required:
+        - does
+        - title
+      properties:
+        does:
+          description: |
+            `approve` and `send_back` answer with approveInboxItem and rejectInboxItem, `time_…` with answerInboxItem, and `watch_…` with answerTvPrompt. An app leaves out one that it doesn't know.
+          type: string
+          enum:
+            - approve
+            - send_back
+            - time_30min
+            - time_1h
+            - time_all_day
+            - time_no
+            - watch_parents
+            - watch_child
+            - watch_not_now
+        childId:
+          description: Who watches, with `watch_child` only
+          $ref: '#/components/schemas/Id'
+        title:
+          type: string
+    PhoneNotification:
+      type: object
+      required:
+        - title
+        - text
+        - buttons
+      properties:
+        title:
+          type: string
+        text:
+          type: string
+        buttons:
+          description: In this order. None when there is nothing to answer, or only in the app
+          type: array
+          items:
+            $ref: '#/components/schemas/PhoneNotificationButton'
     PushMute:
       type: object
       required:

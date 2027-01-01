@@ -74,6 +74,7 @@ const LEFT_OUT = {
   tv_question: "who is watching, over in minutes",
   "tv_session.hours_end": "a limit while it was on",
   "tv_session.tv_opens": "a limit while it was on",
+  "tv_session.warned": "whether the child was told that five minutes were left",
   "unlock.credit": "an ID",
   "unlock.ending": "how the rest of the time is given back, while a device locks",
   wall_network: "a hash of where a wall was",
