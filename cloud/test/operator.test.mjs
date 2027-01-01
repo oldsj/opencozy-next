@@ -2,8 +2,7 @@
 // whatever happens.
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -12,6 +11,7 @@ import * as access from "../local/outside/access.mjs";
 import * as apple from "../local/outside/apple.mjs";
 import { here, start, token } from "../local/world.mjs";
 import { operate, wrong } from "../operator/ask.mjs";
+import { temporary } from "../local/temp.mjs";
 
 const { rawConfig } = experimental_readRawConfig({ config: fileURLToPath(new URL("../operator/wrangler.jsonc", import.meta.url)) });
 const { team } = access;
@@ -69,7 +69,7 @@ async function session(questions, { way = through, ...more } = {}) {
 }
 
 const outside = (text) => {
-  const path = join(mkdtempSync(join(tmpdir(), "opencozy-family-")), "file");
+  const path = join(temporary("family"), "file");
   writeFileSync(path, text);
   return `@${path}`;
 };
@@ -220,7 +220,7 @@ test("a refusal ends it, and what can't be undone wants the family's ID", async 
   assert.equal(error.message, "Stopped there.");
   assert.match(said.at(-1), /Nothing was changed/);
 
-  const elsewhere = mkdtempSync(join(tmpdir(), "opencozy-repository-"));
+  const elsewhere = temporary("repository");
   mkdirSync(join(elsewhere, ".git"));
   writeFileSync(join(elsewhere, "family.json"), "{}");
   for (const path of [fileURLToPath(new URL("../package.json", import.meta.url)), join(elsewhere, "family.json")]) {

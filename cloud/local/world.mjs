@@ -1,8 +1,7 @@
 // The world around the Worker, on this machine only. The families are made up, and whatever the Worker asks
 // outside ends here: each file in outside/ plays one service.
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -13,6 +12,7 @@ import * as apple from "./outside/apple.mjs";
 import * as google from "./outside/google.mjs";
 import { signed } from "../operator/signed.js";
 import { address } from "./things/displays.mjs";
+import { temporary } from "./temp.mjs";
 
 export { token } from "./outside/access.mjs";
 
@@ -41,7 +41,7 @@ export const challenge = (verifier) => createHash("sha256").update(verifier).dig
 
 /** A page and a script in place of the web app's, with its real headers. */
 function page() {
-  const folder = mkdtempSync(join(tmpdir(), "opencozy-page-"));
+  const folder = temporary("page");
   mkdirSync(join(folder, "assets"));
   writeFileSync(join(folder, "index.html"), "<!doctype html><title>A page</title>");
   for (const script of ["assets/app.js", "sw.js"]) writeFileSync(join(folder, script), "// a script\n");

@@ -11,7 +11,7 @@ use crate::{
 };
 use api::{
     requests::{InboxChange, InboxRead},
-    types::{Inbox, InboxItem, TimeChoice},
+    types::{Inbox, InboxItem, InboxItemKind, TimeChoice},
 };
 use uuid::Uuid;
 
@@ -54,10 +54,11 @@ pub fn waiting(look: &Look) -> Result<Vec<InboxItem>, Fault> {
     Ok(items)
 }
 
-/// What parents are told about: all of that, and each TV that asks who is watching.
-pub fn asked(look: &Look) -> Result<Vec<Uuid>, Fault> {
-    let mut asked = tvs::questions(look)?;
-    asked.extend(waiting(look)?.iter().map(|item| item.id));
+/// What parents are told about: all of that, and each TV that asks who is watching, which has no kind.
+pub fn asked(look: &Look) -> Result<Vec<(Uuid, Option<InboxItemKind>)>, Fault> {
+    let questions = tvs::questions(look)?;
+    let mut asked: Vec<_> = questions.into_iter().map(|id| (id, None)).collect();
+    asked.extend(waiting(look)?.iter().map(|item| (item.id, Some(item.kind))));
     Ok(asked)
 }
 

@@ -67,8 +67,11 @@ example. The shared files get one line each, in alphabetical order.
    `Household::answer`, hold nothing while they wait, and then look at everything again. Rows with an end get a `clean`, called from `clean_up`. What a child did gets thinner with age in
    `thin.rs`: after 30 days only the day is left of a time (`day_only`), after a year no words. Nothing that is open, and
    nothing that keeps something from being paid twice, goes with it.
-7. **Notifications.** `push::parents(change, What::…)` tells the parents, `push::device(change, id)` wakes a child's
-   device. Both only write a job. An `Asked` is sent only while its item is in the inbox. When one leaves it other than
+7. **Notifications.** `push::parents(change, What::…)` tells the parents, `push::child(change, child, ForChild::…)` a child
+   on their own devices, and `push::device(change, id)` wakes a child's device without a word. All three only write a job.
+   Apple can read what we send, so it names nobody and nothing. A parent's phone asks for the real words and the buttons
+   before it shows them: `notices.rs` has them. A new kind goes into the test in `test/push.test.mjs` that looks for names.
+   An `Asked` is sent only while its item is in the inbox. When one leaves it other than
    by a parent's answer, say `Answered`. News that is told only once and that a parent must not miss is an alarm (`is_alarm`):
    it waits for the end of a mute and for a parent's first phone, and `still_true` says when it has no use any more. What ends by itself, a phone's sign-in or an
    installed app, is told a week before and on the last day (`ending.rs`), in spite of a mute that lasts longer. `local/outside/apple.mjs` stands in for Apple in tests and keeps what was sent.

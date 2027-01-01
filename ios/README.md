@@ -3,7 +3,7 @@
 A thin native shell around the OpenCozy web app, with two roles chosen on first run. Almost all UI ships from the server, so it changes without an app update. The app keeps native only what Apple requires to be native.
 
 - **A child's device.** The web app's kid pages (today's chores and routines, points, rewards and screen-time rewards) in a web view, signed in as this device's child only. Natively, the app keeps chosen apps locked until the child spends points on screen time, and they lock again when the time runs out. A PIN-protected **Parent** button opens on-device setup: opening the locked apps for 30 minutes, pairing, the app picker and unpairing.
-- **A parent's device.** The whole web app (inbox, manage, everything) in a web view, signed in as the adult. Natively, push notifications. Those of the old server have **Approve** and **Reject** (and the Ask-for-more-time answers), which work from the notification and from an Apple Watch, without unlocking the iPhone. Those of the new server only say that something needs an OK, and a tap opens the app; buttons there are not built yet. Set Show Previews to When Unlocked to hide them on a locked iPhone. This role never touches Family Controls.
+- **A parent's device.** The whole web app (inbox, manage, everything) in a web view, signed in as the adult. Natively, push notifications. They say who wants what, and have buttons to answer with: approve a chore or send it back, more iPad time, who is watching a TV. The buttons work from the notification and from an Apple Watch, without unlocking the iPhone. What Apple passes on has no names in it; the phone asks the server for the rest ([how](#notifications-a-parents-phone)). Set Show Previews to When Unlocked to hide them on a locked iPhone. This role never touches Family Controls.
 
 The OpenCozy server is the source of truth for the unlock window, the device's child and the inbox. Screen time uses Apple's **Family Controls** (authorization and the app picker), **ManagedSettings** (shields) and **DeviceActivity** (re-locking on schedule).
 
@@ -19,12 +19,12 @@ The OpenCozy server is the source of truth for the unlock window, the device's c
 > The parent's device signs in through `/signin` in the system's sheet, swaps the code for an `ocp_`
 > phone session (`POST /api/phone/sessions`), signs its web view in with that
 > (`POST /api/phone/web-session`), and
-> registers its APNs token (`PUT /api/phone/session/push`). The app's notification actions, which so far
-> only the old server's notifications offer, approve, reject
-> (`/api/inbox/{id}/approve|reject`) and answer a request for more time
-> (`/api/inbox/{id}/answer`), with an `Idempotency-Key` of
-> `<phone session id>:<item id>:approve|reject|answer:<choice>`; a 409 is shown as Already
-> handled.
+> registers its APNs token (`PUT /api/phone/session/push`). The app's notification actions approve, reject
+> (`/api/inbox/{id}/approve|reject`), answer a request for more time
+> (`/api/inbox/{id}/answer`) and a TV that asks who is watching (`/api/tv-prompts/{id}/answer`), with
+> an `Idempotency-Key` of `<phone session id>:<item id>:approve|reject|answer:<hash>`. The hash is of the answer and
+> of when the notification came, because a child can ask again about the same item.
+> What somebody else has settled is shown as Already handled.
 
 ## Layout
 
@@ -36,7 +36,9 @@ The OpenCozy server is the source of truth for the unlock window, the device's c
 | `App/Web/` | The web view shell: navigation policy, the `opencozy` bridge, the offline state, the web view's own session. |
 | `App/Pairing/` | Secure Enclave device key, request signing, QR scanner, pairing UI. |
 | `App/Parent/` | Parent role: server address, sign-in, the web view, push payloads and notification actions. |
-| `Shared/` | Unlock state in the App Group, shield logic, schedule planning. Compiled into the app and all three extensions. |
+| `Shared/` | Unlock state in the App Group, shield logic, schedule planning. Compiled into the app and the three extensions of the lock. |
+| `Phone/` | A parent's phone: the sign-in that the app shares with `NotificationService/`, and a notification's real words and buttons. Compiled into those two. |
+| `NotificationService/` | Notification service extension. Asks the server what a notification says before a parent's phone shows it. It has no part in the lock. |
 | `Monitor/` | DeviceActivityMonitor extension. Re-applies the shield when a window ends. |
 | `ShieldConfiguration/` | Custom shield: "*App* is locked", the household's lock message (Manage → Devices), when screen time starts, and the banked time or where an ask for more time stands, from the last sync (`Shared/ShieldText.swift`; the words match the kid view). |
 | `ShieldAction/` | Shield buttons. **One more minute** (once per lock after a window) lifts the shield for 60 seconds offline and queues the event for the next sync; otherwise **OK** closes the app. **Ask for more time** queues a request in the App Group (this extension can't sign requests); on iOS 26.5 and later it also opens this app, which sends it at once, and earlier the next sync sends it. Shares the App Group and `Shared/`. |
@@ -86,15 +88,16 @@ OPENCOZY_WEB_HOST = opencozy.yourdomain.example
 
 Set `OPENCOZY_WEB_HOST` to the old server's host. It's only for passkeys in the old server's web app, and goes with it.
 
-Then regenerate the project. The extensions use `$(OPENCOZY_BUNDLE_ID).monitor`, `.shield-configuration` and `.shield-action`.
+Then regenerate the project. The extensions use `$(OPENCOZY_BUNDLE_ID).monitor`, `.shield-configuration`, `.shield-action` and `.notifications`.
 
 Capabilities:
-- **Family Controls** on all four targets.
+- **Family Controls** on the app and the three extensions of the lock, not on `.notifications`.
 - **App Groups** on the app and the monitor, with the same group.
 - **Push Notifications** on the app. There's no setting for the push environment. At runtime the app reads `aps-environment` from its embedded provisioning profile and sends that with its push token: `development` for Xcode installs (the server uses APNs' sandbox host), `production` for ad-hoc. TestFlight and App Store installs have no embedded profile and always report `production`.
+- **Keychain Sharing** on the app and `.notifications`, with the group `$(OPENCOZY_BUNDLE_ID).phone`, which holds a parent's sign-in and nothing else. The app's own group must stay the first in its list: everything else it keeps, such as the PIN and a child's device key, goes there by itself. Nothing has to be set up at Apple for this.
 - **Associated Domains** on the app: `webcredentials:$(OPENCOZY_WEB_HOST)?mode=developer`, for passkeys in the old server's web app. See [Passkeys on the old server](#passkeys-on-the-old-server).
 
-With automatic signing, Xcode registers the IDs.
+With automatic signing, Xcode registers the IDs, a new one such as `.notifications` with the next build too.
 
 - **Development** builds can use the Family Controls (Development) entitlement once the team is a paid Apple Developer Program member.
 - **TestFlight and App Store** builds need Apple to approve the Family Controls *distribution* entitlement, [requested per bundle ID](https://developer.apple.com/contact/request/family-controls-distribution) including each extension. Ad-hoc or development installs are enough for one household.
@@ -110,7 +113,7 @@ Once per Mac and team:
 2. In App Store Connect, an app record for `OPENCOZY_BUNDLE_ID` (My Apps → + → New App).
 3. Apple's approval of the **Family Controls (Distribution)** entitlement for the app and its
    three extensions (`.monitor`, `.shield-configuration`, `.shield-action`). Without it the
-   upload is refused, or the build can't lock apps.
+   upload is refused, or the build can't lock apps. `.notifications` doesn't need it.
 
 Each build (from the repository root). The build number must be higher than any already
 uploaded, so it is the time, given on the command line:
@@ -197,7 +200,7 @@ Parents get a notification a week before and on the last day, and see the date i
 1. **Install** the app and choose **A parent's device**.
 2. **Connect.** Enter the OpenCozy address (https). The app asks it `GET /api/started` without a credential: the new server answers its own 401, the old one a 404.
 3. **Sign in** with Google, in the system's sheet (`App/Parent/PhoneSignIn.swift`), then allow notifications.
-   - The app makes up a text and opens `/signin?for=app&challenge=<its SHA-256>`. The sheet ends at `opencozy://signin?code=…`, and `POST /api/phone/sessions` swaps the code and the text for this phone's `ocp_` session. The token is in the Keychain only and lasts 90 days. It goes to that server only: the app's requests follow no redirects.
+   - The app makes up a text and opens `/signin?for=app&challenge=<its SHA-256>`. The sheet ends at `opencozy://signin?code=…`, and `POST /api/phone/sessions` swaps the code and the text for this phone's `ocp_` session. The token is in the Keychain only, where the notification extension can read it too, and lasts 90 days. It goes to that server only: the app's requests follow no redirects.
    - Google signs nobody in inside a web view, so the web view never opens `/signin`. The app gets it a session of its own (`POST /api/phone/web-session`) and puts the `__Host-session` cookie in its store. The page's JavaScript sees neither the cookie nor the token.
    - When the page goes to `/signin?next=…`, for a sensitive change, the app stops that, shows the sheet, and opens `next` with the new session. The phone's session before is signed out. When the page goes to `/login`, because the web session ended, the app makes a new one, at most three in two minutes.
    - A week before the 90 days are over, and again on the last day, the phone gets a notification. **Sign in again**, under the bell, starts a new session at any time.
@@ -207,9 +210,9 @@ Parents get a notification a week before and on the last day, and see the date i
    On the **old server**, sign in on its web page. The app then gets this phone's session for notifications by itself (`POST /api/parent-sessions` with the web view's cookie, sent natively, so the token never enters the page). **Stop notifications** under the bell removes it, and so does an adult who revokes the phone. After that it stays off until **Turn on notifications** is tapped there.
 4. **Approve.**
    - In the app, the inbox is the web app's.
-   - From a notification of the old server, **Approve** and **Reject** run in the background without unlocking, including from an Apple Watch. If one doesn't go through, a follow-up notification says why.
+   - The buttons of a notification run in the background without unlocking, including from an Apple Watch. If one doesn't go through, or the server hasn't answered after 20 seconds, a follow-up notification says so.
    - Both parents share one inbox, and the first decision wins. A stale action is answered with an **Already handled** notification.
-   - When an item is settled elsewhere, the server sends a background push. The app removes that item's notification from the lock screen and updates the badge, so a stale Approve or Reject can't be tapped later. Apple throttles background pushes, so this is best effort.
+   - When an item is settled elsewhere, the server sends a background push. The app removes that item's notification from the lock screen and updates the badge, so a stale button can't be tapped later. Apple throttles background pushes, so this is best effort.
    - The old server is LAN-only. Away from home without the VPN, the app says **Can't reach OpenCozy. Are you home or on the VPN?** with **Try again**.
 
 ## How it works
@@ -316,7 +319,25 @@ Today a spend opens a wall-clock window: 30 minutes is 30 minutes whether the ch
 
 ### Notifications (child's device)
 
-A paired child's device asks for notification permission at launch (and after pairing), registers its APNs token with the server (`PUT /api/device/push`), and syncs whenever a push arrives. The server sends a parent's answer to **Ask for more time** (`time.answered`, an alert that also wakes the app to lift its shields) and a silent `screentime.changed` whenever a parent gives, ends, forfeits or cancels iPad time or changes allowed hours, so the device shields or unshields at once. The TV pushes (a TV turned on and the child can start their own time, 5 minutes of TV time left) are still to come (slice 9, w-slice9).
+A paired child's device asks for notification permission at launch (and after pairing), registers its APNs token with the server (`PUT /api/device/push`), and syncs whenever a push arrives. The server sends a silent push whenever a parent gives, ends, forfeits or cancels iPad time or changes allowed hours, so the device shields or unshields at once. No notification unlocks anything: the app asks the server and sets the shields by its answer.
+
+Beside that, the new server tells the child, in plain words without names:
+
+| When | The device also wakes the app |
+| --- | --- |
+| A parent answered **Ask for more time**: until when, or not now | yes |
+| A parent ended iPad time, or canceled time saved for later | yes |
+| A TV is on that the child could start with their own time | no |
+| 5 minutes of TV time are left, once for each time of watching | no |
+
+### Notifications (a parent's phone)
+
+Apple can read a notification, so the server sends only plain words for its kind ("A chore waits for your OK") and the ID of what it is about. Before iOS shows it, `NotificationService/` asks the server what this one says (`GET /api/phone/notifications/{itemId}`), with this phone's own sign-in, and puts in the title, the text and the buttons. The server words all of it, as it is at that moment.
+
+- **The plain words stay, without buttons,** if the server hasn't answered within 10 seconds, if nobody is signed in, if it has been answered by now, and for the old server's. A tap opens the app.
+- **The sign-in.** App and extension read it from a keychain group that only they are signed for (`Phone/PhoneAccess.swift`), together with the server's address: the token never goes to an address from a notification. The extension never signs the phone out. Signing out in the app takes the sign-in away for both, and every notification that is still on the phone. An app from before the extension kept it in its own place: the new app moves it the first time it runs, so until then the plain words stay. If it can't be moved, it stays where it was, and the phone signed in.
+- **Buttons.** iOS shows only those of a category that it knows, so the extension registers one for each set of buttons (`NoticeCategory`). A button that the app doesn't know is left out. The old server's notifications keep their own two categories.
+- **Without a sound:** a TV's question that the child can answer on their own device.
 
 ### Communication apps are never locked
 
@@ -341,7 +362,7 @@ Family Controls tokens are opaque. In the app and the monitor extension, an app 
 - **Clock and time-zone changes.** Clock jumps, reboots and time-zone changes are detected whenever the app or the extension runs, and they lock. Apple doesn't document whether DeviceActivity honours `.timeZone` in schedule components, so this needs a device check. If it doesn't and the clock is set back while the app is closed, the end callback can still arrive late. So the app also turns on **Set Automatically** for the date and time and keeps it on (`dateAndTime.requireAutomaticDateAndTime`) as long as apps are chosen, on every reconcile. That holds on a device that isn't paired too: a parent can open it there, and a clock that was wrong before would jump just then. The rule goes with the lock itself: to give a device away, remove OpenCozy's Screen Time access or the app. A new setup without chosen apps clears it as well. Check on a device that the switch is on and can't be turned off, and that it is free again after that.
 - **Opaque tokens.** The picker's selection is a set of opaque tokens that only work on this device. It's stored in the App Group, never sent to the server, and has to be chosen again on each device.
 - **Opening OpenCozy from the shield.** `ShieldActionResponse.openParentalControlsApp` needs iOS 26.5. On older versions, the shield shows only **OK**.
-- **Simulator.** The simulator can't do real child authorization or shielding. Authorization, shields and DeviceActivity callbacks have to be tested on a real device with a child account. Push notifications, passkeys in the old web app and the camera scanner also need a real device.
+- **Simulator.** The simulator can't do real child authorization or shielding. Authorization, shields and DeviceActivity callbacks have to be tested on a real device with a child account. Notifications from Apple, passkeys in the old web app and the camera scanner also need a real device. `xcrun simctl push` shows a notification, but doesn't start the notification extension (iOS 27.3), so there the plain words stay.
 
 ## Tests
 
