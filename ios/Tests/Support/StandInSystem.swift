@@ -27,7 +27,7 @@ final class StandInSystem: LockSchedules {
         schedules[activity] = schedule
         started.append(activity)
         steps[activity] = events.values.map { ($0.threshold.hour ?? 0) * 60 + ($0.threshold.minute ?? 0) }.sorted()
-        if calls { made?.monitorCalled() }
+        if calls, activity != .play { made?.monitorCalled() }
     }
     func stopMonitoring(_ activities: [DeviceActivityName]) { activities.forEach { schedules[$0] = nil } }
 

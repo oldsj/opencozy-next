@@ -58,7 +58,7 @@ struct LockAgainTests {
         #expect(lock.called(.end, for: .grant, clock: Self.at(30)) == .shielded)
     }
 
-    nonisolated static let calls: [ScreenTimeLock.Call] = [.use, .start, .end]
+    nonisolated static let calls: [ScreenTimeLock.Call] = [.use, .start, .warning, .end]
 
     /// iOS 26 and 27 sometimes call seconds after the schedule was set, or late, or twice.
     @Test(arguments: calls)
@@ -83,6 +83,17 @@ struct LockAgainTests {
         #expect(lock.called(call, for: .play, clock: Self.at(20)) == Self.until(30))
         lock.closeForParent(clock: Self.at(21))
         #expect(lock.called(call, for: .play, clock: Self.at(22)) == .shielded)
+    }
+
+    /// The one from the window before still runs when the next is armed, and ends just then.
+    @Test(arguments: calls)
+    func aCallForUseDoesNotOpenWhatWaitsForIOS(call: ScreenTimeLock.Call) {
+        system.calls = false
+        #expect(lock.update(unlockedUntil: Self.at(60).wall, said: Self.server(0), clock: Self.at(0)) == .shielded)
+        #expect(lock.called(call, for: .play, clock: Self.at(0.1)) == .shielded)
+        #expect(lock.reconcile(clock: Self.at(0.2)) == .shielded, "the app looks again")
+        #expect(store.openUntil == nil && lock.waitsForMonitor(clock: Self.at(0.2)))
+        #expect(lock.called(.start, for: .grant, clock: Self.at(0.3)) == Self.until(60))
     }
 
     // MARK: The notification

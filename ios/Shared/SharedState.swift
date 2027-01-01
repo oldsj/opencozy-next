@@ -281,7 +281,8 @@ public struct SharedStore: Sendable {
         nonmutating set { encode(newValue, Self.armedKey) }
     }
 
-    /// iOS has called the monitor since the grant schedule was last armed (`ScreenTimeLock.waitsForMonitor`).
+    /// iOS has called the monitor since the grant schedule was last armed (`ScreenTimeLock.waitsForMonitor`), not
+    /// counting calls for the use of the apps (`ScreenTimeLock.called`).
     public var monitorCalled: Bool {
         get { decode(Bool.self, Self.monitorCalledKey) ?? false }
         nonmutating set { encode(newValue ? true : nil, Self.monitorCalledKey) }

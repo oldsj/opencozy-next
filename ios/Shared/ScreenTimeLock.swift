@@ -18,7 +18,8 @@ extension DeviceActivityName {
     /// lost callback can't leave the shield off (see `ScreenTimeLock.ensureMonitoring`).
     static var backstop: Self { Self("org.opencozy.backstop") }
     /// Calls the monitor while the chosen apps are used, also after the window (`MonitorPlan.useSteps`): for when
-    /// iOS forgets both ends, and the apps would stay open until the next round.
+    /// iOS forgets both ends, and the apps would stay open until the next round. It outlives its window by a day, so
+    /// a call for it says nothing about the schedule of the next one.
     static var play: Self { Self("org.opencozy.play") }
     /// Hourly rounds: they lock when every callback of a window was lost, for example because the device was
     /// off or restarting at its end. Apple's callbacks do get lost, and nothing else runs while the app is closed.
@@ -403,7 +404,7 @@ public struct ScreenTimeLock {
         return .unlocked(until: lockAt)
     }
 
-    /// iOS has called the monitor, whatever for: so it will be there to lock again.
+    /// iOS has called the monitor, for anything but `.play`: so it will be there to lock again.
     public func monitorCalled() {
         if !store.monitorCalled { store.monitorCalled = true }
     }
@@ -411,16 +412,17 @@ public struct ScreenTimeLock {
     /// What iOS calls the monitor for.
     public enum Call: Sendable {
         case start, warning, end
-        /// The chosen apps were used up to one of the steps. It can come right after arming, late, or not at all.
+        /// The chosen apps were used up to one of the steps of `.play`. It can come right after arming, late, or not at all.
         case use
     }
 
     /// The monitor was called. Which call it is never decides whether the device locks, only whether a new schedule may be
-    /// needed: after the end of one that belongs to a window. Everything else only shields what is over,
-    /// and opens what waited for a call.
+    /// needed: after the end of one that belongs to a window. Everything else only shields what is over, and opens what
+    /// waited for a call. What is said about `.play` isn't such a call: arming a window stops the one from the window
+    /// before, iOS then says that it ended, and the new schedule may still be one that iOS never calls.
     @discardableResult
     public func called(_ call: Call, for activity: DeviceActivityName, clock: ClockReading = .now()) -> Outcome? {
-        monitorCalled()
+        if activity != .play { monitorCalled() }
         if activity == .selfTest {
             if call == .start { answerSelfTest() }
             return nil
