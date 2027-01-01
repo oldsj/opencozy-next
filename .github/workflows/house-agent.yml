@@ -8,9 +8,9 @@ name: House agent
 on:
   push:
     branches: [main]
-    paths: [house-agent/**, Makefile, .github/workflows/house-agent.yml]
+    paths: [house-agent/**, cloud/Cargo.toml, cloud/crates/rules/**, Makefile, .github/workflows/house-agent.yml]
   pull_request:
-    paths: [house-agent/**, Makefile, .github/workflows/house-agent.yml]
+    paths: [house-agent/**, cloud/Cargo.toml, cloud/crates/rules/**, Makefile, .github/workflows/house-agent.yml]
   workflow_dispatch:
 
 permissions:
