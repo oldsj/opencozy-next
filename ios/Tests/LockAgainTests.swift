@@ -71,7 +71,7 @@ struct LockAgainTests {
         #expect(system.started == started && store.unlockState == window)
         // Nothing else has called at the end.
         #expect(lock.called(call, for: .play, clock: Self.at(32)) == .shielded)
-        #expect(store.openUntil == nil)
+        #expect(store.openUntil == nil && store.lockNotes.first?.did == .locked)
         #expect(lock.called(call, for: .play, clock: Self.at(33)) == .shielded)
         #expect(system.started == started, "it never sets a schedule")
     }
@@ -147,7 +147,7 @@ struct LockAgainTests {
     @Test func withoutChosenAppsANoticeDoesNothing() {
         store.selectionData = nil
         #expect(lock.heard(over: Self.server(0), clock: Self.at(0)) == nil)
-        #expect(store.timeOver == nil)
+        #expect(store.timeOver == nil && store.lockNotes.isEmpty)
     }
 
     @Test func onlyANoticeThatTimeIsOverNamesAnEnd() {

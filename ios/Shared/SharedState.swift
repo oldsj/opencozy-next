@@ -205,6 +205,7 @@ public struct SharedStore: Sendable {
     private static let shieldStoresKey = "shieldStores.v1"
     private static let monitorCalledKey = "monitorCalled.v1"
     private static let timeOverKey = "timeOver.v1"
+    private static let lockNotesKey = "lockNotes.v1"
 
     private let suiteName: String?
 
@@ -379,6 +380,23 @@ public struct SharedStore: Sendable {
     public var queuedTimeRequest: QueuedTimeRequest? {
         get { decode(QueuedTimeRequest.self, Self.timeRequestKey) }
         nonmutating set { encode(newValue, Self.timeRequestKey) }
+    }
+
+    /// What the lock did last, newest first.
+    public var lockNotes: [LockNote] {
+        let all = LockNote.Keeper.allCases.flatMap(notes)
+        return Array(all.sorted { $0.at > $1.at }.prefix(LockNote.most))
+    }
+
+    public func add(_ note: LockNote) {
+        let keeper = note.by.keeper, before = notes(of: keeper)
+        // The app looks every minute. That is news only if something else came of it.
+        if note.by == .app, before.last?.did == note.did { return }
+        encode((before + [note]).suffix(LockNote.most), "\(Self.lockNotesKey).\(keeper.rawValue)")
+    }
+
+    private func notes(of keeper: LockNote.Keeper) -> [LockNote] {
+        decode([LockNote].self, "\(Self.lockNotesKey).\(keeper.rawValue)") ?? []
     }
 
     /// The household's blocked websites, from the last sync (`WebFilterPlan`).

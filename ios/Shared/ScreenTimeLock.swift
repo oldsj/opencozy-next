@@ -287,7 +287,8 @@ public struct ScreenTimeLock {
     /// The web filter follows the outcome: games are open only while unlocked.
     /// Without a selection it fails closed (portals and games blocked).
     @discardableResult
-    public func reconcile(clock: ClockReading = .now(), context: LockDecision.Context = .ordinary) -> Outcome {
+    public func reconcile(clock: ClockReading = .now(), context: LockDecision.Context = .ordinary, by caller: LockNote.Caller = .app) -> Outcome {
+        let wasOpen = store.openUntil != nil
         var outcome = reconcileShield(clock: clock, context: context)
         if case .unlocked = outcome {
             if context != .notice { applyWebFilter(windowOpen: true) }
@@ -296,6 +297,9 @@ public struct ScreenTimeLock {
         }
         let isOpen = if case .unlocked = outcome { true } else { false }
         if !isOpen { applyWebFilter(windowOpen: false) }
+        if outcome != .noSelection {
+            store.add(LockNote(at: clock.wall, by: caller, did: isOpen ? (wasOpen ? .leftOpen : .opened) : (wasOpen ? .locked : .alreadyLocked)))
+        }
         return outcome
     }
 
@@ -423,7 +427,14 @@ public struct ScreenTimeLock {
         }
         let isRound = DeviceActivityName.rounds.contains(activity)
         let endsWindow = (call == .warning || call == .end) && activity != .play && !isRound
-        return reconcile(clock: clock, context: endsWindow ? .intervalEnd : .intervalStart)
+        let caller: LockNote.Caller = switch call {
+        case _ where isRound: .round
+        case .start: .start
+        case .warning: .warning
+        case .end: activity == .backstop ? .backstop : .end
+        case .use: .use
+        }
+        return reconcile(clock: clock, context: endsWindow ? .intervalEnd : .intervalStart, by: caller)
     }
 
     /// A notification says that the child's time was over at `over`, by the server's clock. Shields whatever is over now.
@@ -435,7 +446,13 @@ public struct ScreenTimeLock {
         // A time far ahead would void what is given later. A minute is for clocks that aren't quite the same.
         let over = min(over, (store.unlockState?.serverTime(at: clock) ?? clock.wall).addingTimeInterval(60))
         if over > store.timeOver ?? .distantPast { store.timeOver = over }
-        return reconcile(clock: clock, context: .notice)
+        return reconcile(clock: clock, context: .notice, by: .notice)
+    }
+
+    /// How many of the lock's schedules the system still holds: the hourly rounds, and those of a window.
+    public var held: (rounds: Int, window: Int) {
+        let there = Set(schedules().activities)
+        return (there.intersection(DeviceActivityName.rounds).count, there.intersection([.grant, .backstop, .play]).count)
     }
 
     /// Time runs and its schedule is armed, but iOS hasn't called the monitor yet, so it is still locked.
@@ -473,7 +490,7 @@ public struct ScreenTimeLock {
     public func useOneMoreMinute(clock: ClockReading = .now()) -> Outcome? {
         guard OneMoreMinute.isAvailable(store: store, clock: clock) else { return nil }
         OneMoreMinute.start(store: store, clock: clock)
-        return reconcile(clock: clock)
+        return reconcile(clock: clock, by: .shieldButton)
     }
 
     /// Lifts the shield for 30 minutes, for a parent beside the device: only the page behind the PIN
