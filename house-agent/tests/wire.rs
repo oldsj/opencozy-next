@@ -28,12 +28,16 @@ impl Drop for Running {
 }
 
 fn start(dir: &Path, settings: &Value) -> Running {
+    command(dir, settings, &["settings.json"])
+}
+
+fn command(dir: &Path, settings: &Value, args: &[&str]) -> Running {
     fs::write(dir.join("settings.json"), settings.to_string()).unwrap();
     let log = File::create(dir.join("log")).unwrap();
     Running(
         Command::new(env!("CARGO_BIN_EXE_house-agent"))
             .current_dir(dir)
-            .arg("settings.json")
+            .args(args)
             .stdout(log.try_clone().unwrap())
             .stderr(log)
             .spawn()
@@ -207,6 +211,29 @@ async fn check_orders(house: &TcpListener) {
     answer("PATCH /house/devices/bolt%2fticket", JSON, lock, 404).await;
     answer(ORDER, JSON, &"x".repeat(1025), 413).await;
 
+    for name in [
+        "barnacle-bolt",
+        "pelican-garage",
+        "foghorn-alarm",
+        "driftwood-door",
+    ] {
+        for body in [
+            r#"{"state":{"on":true}}"#,
+            r#"{"state":{"on":false}}"#,
+            r#"{"state":{"speed":40}}"#,
+        ] {
+            let path = format!("PATCH /house/devices/{name}");
+            assert!(answer(&path, JSON, body, 403).await.contains("not_allowed"));
+        }
+    }
+    answer(
+        "PATCH /house/devices/missing",
+        JSON,
+        r#"{"state":{"on":true}}"#,
+        404,
+    )
+    .await;
+
     // This must be the very first order received, and in rebuilt form.
     let pass = async {
         let mut peer = accept(house, "PATCH /devices/barnacle-bolt", true).await;
@@ -356,20 +383,60 @@ async fn check_day() {
     assert_eq!(updated.pointer("/children/1/child/completed").unwrap(), 0);
 }
 
-async fn refused_at_startup(dir: &Path, settings: &Value) {
-    let mut bad = start(dir, settings);
+async fn finished(mut program: Running) -> bool {
     loop {
-        if let Some(status) = bad.0.try_wait().unwrap() {
-            assert!(!status.success());
-            break;
+        if let Some(status) = program.0.try_wait().unwrap() {
+            return status.success();
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    assert!(
-        !fs::read_to_string(dir.join("log"))
-            .unwrap()
-            .contains(&marker())
-    );
+}
+
+async fn refused_at_startup(dir: &Path, settings: &Value) -> String {
+    refused(dir, start(dir, settings)).await
+}
+
+async fn refused(dir: &Path, program: Running) -> String {
+    assert!(!finished(program).await);
+    let log = fs::read_to_string(dir.join("log")).unwrap();
+    assert!(!log.contains(&marker()));
+    log
+}
+
+/// The ID of the card for this, if the list has one.
+fn card(all: &Value, entry: Value) -> Option<String> {
+    let list = all.get("catalog").unwrap().as_array().unwrap();
+    let same = |e: &&Value| {
+        let wanted = entry.as_object().unwrap();
+        wanted
+            .iter()
+            .all(|(field, value)| e.get(field) == Some(value))
+    };
+    Some(list.iter().find(same)?.get("id")?.as_str()?.to_owned())
+}
+
+// What is in a group is known once the house says it. Then the start ends.
+async fn check_groups(dir: &Path, settings: &Value, house: &TcpListener) {
+    for (name, kind) in [("whale-kettle", "plug"), ("barnacle-bolt", "lock")] {
+        let mut wrong = settings.clone();
+        *wrong.get_mut("groups").unwrap() = json!([{"label":"All","devices":["gull-fan",name]}]);
+        let agent = start(dir, &wrong);
+        let mut changes = accept(house, "GET /changes", true).await;
+        let all = json!({"devices":[{"name":"gull-fan","kind":"fan","state":{"on":true}},
+            {"name":name,"kind":kind,"state":"unknown"}]});
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\nevent: all\ndata: {all}\n\n"
+        );
+        changes.write_all(reply.as_bytes()).await.unwrap();
+        assert!(refused(dir, agent).await.contains("only fans and lamps"));
+    }
+    for devices in [json!(["pond"]), json!(["lamps"]), json!([])] {
+        let mut wrong = settings.clone();
+        let groups =
+            json!([{"label":"lamps","devices":["gull-fan"]},{"label":"More","devices":devices}]);
+        *wrong.get_mut("groups").unwrap() = groups;
+        assert!(refused_at_startup(dir, &wrong).await.contains("groups"));
+    }
 }
 
 async fn run() {
@@ -381,8 +448,9 @@ async fn run() {
     let key = dir.join("key");
     fs::write(&key, marker()).unwrap();
     let example: Value = serde_json::from_str(include_str!("../example.json")).unwrap();
-    let settings = json!({"key_file":"key","pages":"pages","listen":SCREEN,
-                          "house":HOUSE,"go2rtc":CAMERAS,"cameras":example.get("cameras")});
+    let settings = json!({"key_file":"key","pages":"pages","listen":SCREEN,"catalog_file":"catalog.json",
+                          "house":HOUSE,"go2rtc":CAMERAS,"cameras":example.get("cameras"),
+                          "groups":[{"label":"Deck","devices":["jellyfish-lamp","gull-fan"]}]});
 
     fs::set_permissions(&key, Permissions::from_mode(0o644)).unwrap();
     refused_at_startup(&dir, &settings).await;
@@ -400,8 +468,21 @@ async fn run() {
             .contains("new.format")
     );
     fs::rename(assets.join("new.format"), assets.join("license.txt")).unwrap();
+    let catalog = dir.join("catalog.json");
+    assert!(
+        refused_at_startup(&dir, &settings)
+            .await
+            .contains("no catalog")
+    );
+    assert!(!catalog.exists());
+    assert!(finished(command(&dir, &settings, &["new-catalog", "settings.json"])).await);
+    assert_eq!(
+        fs::metadata(&catalog).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
     let house = TcpListener::bind(HOUSE).await.unwrap();
     let cameras = TcpListener::bind(CAMERAS).await.unwrap();
+    check_groups(&dir, &settings, &house).await;
     let agent = start(&dir, &settings);
     let mut changes = accept(&house, "GET /changes", true).await;
     changes
@@ -410,15 +491,22 @@ async fn run() {
         .unwrap();
     let mut one = request("GET /house/changes", "", "").await;
     let mut two = request("GET /house/changes", "", "").await;
+    let deck = json!({"is":"group","label":"Deck","devices":["gull-fan","jellyfish-lamp"]});
+    let pond = json!({"is":"camera","name":"pond"});
+    let mut before = Value::Null;
     for s in [&mut one, &mut two] {
-        assert_eq!(event(s, "all").await.get("house").unwrap(), "silent");
+        before = event(s, "all").await;
+        assert_eq!(before.get("house").unwrap(), "silent");
+        assert!(card(&before, pond.clone()).is_some() && card(&before, deck.clone()).is_none());
     }
     let all = json!({"devices":[
         {"name":"barnacle-bolt","kind":"lock","door":"driftwood-door","state":"locked","alert":"jammed","bolt":"may_not_hold_door","needs_a_look":["lock_failed"]},
         {"name":"gull-fan","kind":"fan","room":"Deck","door":"driftwood-door","state":{"on":true,"speed":40},"future":true},
         {"name":"pelican-garage","kind":"garage","state":"closed"},
         {"name":"foghorn-alarm","kind":"alarm","state":"closed"},
-        {"name":"urchin-bolt","kind":"lock","door":"Urchin door","state":"locked"}
+        {"name":"urchin-bolt","kind":"lock","door":"Urchin door","state":"locked"},
+        {"name":"driftwood-door","kind":"door","state":"closed"},
+        {"name":"jellyfish-lamp","kind":"light","state":{"on":true}}
     ]});
     changes
         .write_all(format!("event: all\r\ndata: {all}\r\n\r\n: still here\n\n").as_bytes())
@@ -427,8 +515,12 @@ async fn run() {
     for s in [&mut one, &mut two] {
         assert_eq!(event(s, "house").await.get("house").unwrap(), "connected");
         let first = event(s, "all").await;
-        assert_eq!(first.get("devices").unwrap().as_array().unwrap().len(), 5);
+        assert_eq!(first.get("devices").unwrap().as_array().unwrap().len(), 7);
         assert_eq!(first.pointer("/devices/0/state").unwrap(), "locked");
+        assert_eq!(card(&first, pond.clone()), card(&before, pond.clone()));
+        assert!(card(&first, deck.clone()).is_some());
+        assert!(card(&first, json!({"name":"barnacle-bolt"})).is_some());
+        assert!(card(&first, json!({"name":"urchin-bolt"})).is_none());
         // The sensor on a door, only for a lock and only by a proper name.
         assert_eq!(first.pointer("/devices/0/door").unwrap(), "driftwood-door");
         assert!(first.pointer("/devices/4/door").is_none());
@@ -457,7 +549,7 @@ async fn run() {
     }
     let burst = (1..=40)
         .map(|speed| {
-            let fan = json!({"name":"gull-fan","kind":"fan","state":{"on":true,"speed":speed}});
+            let fan = json!({"name":"gull-fan","kind":"fan","room":"Deck","state":{"on":true,"speed":speed}});
             format!("event: device\ndata: {fan}\n\n")
         })
         .collect::<String>();
@@ -470,6 +562,33 @@ async fn run() {
             );
         }
     }
+    // A device goes to a new room. That is a new list, and only that.
+    let lamp = json!({"name":"jellyfish-lamp","kind":"light","room":"Loft","state":{"on":false}});
+    changes
+        .write_all(format!("event: device\ndata: {lamp}\n\n").as_bytes())
+        .await
+        .unwrap();
+    let mut latest = Value::Null;
+    for s in [&mut one, &mut two] {
+        latest = event(s, "all").await;
+        assert_eq!(latest.get("house").unwrap(), "connected");
+        assert!(card(&latest, json!({"is":"room","name":"Loft"})).is_some());
+        assert_eq!(latest.pointer("/devices/6/state/on").unwrap(), false);
+    }
+    // Every ID that a screen has heard is on the disk, and nobody else writes there now.
+    let kept: Value = serde_json::from_slice(&fs::read(&catalog).unwrap()).unwrap();
+    for entry in latest.get("catalog").unwrap().as_array().unwrap() {
+        let kept = kept.as_array().unwrap();
+        assert!(kept.iter().any(|k| k.get("id") == entry.get("id")));
+    }
+    let rename = ["rename", "camera", "pond", "lagoon", "settings.json"];
+    let other = Command::new(env!("CARGO_BIN_EXE_house-agent"))
+        .current_dir(&dir)
+        .args(rename)
+        .output()
+        .unwrap();
+    assert!(!other.status.success());
+
     check_orders(&house).await;
     check_cameras(&cameras).await;
     drop(changes);
@@ -478,6 +597,9 @@ async fn run() {
         assert_eq!(status.get("house").unwrap(), "silent");
         assert!(status.get("since").unwrap().is_string());
         let all = event(s, "all").await;
+        // The list stays, and with it which sensor is on which door.
+        assert_eq!(all.get("catalog"), latest.get("catalog"));
+        assert_eq!(all.pointer("/devices/0/door").unwrap(), "driftwood-door");
         for device in all.get("devices").unwrap().as_array().unwrap() {
             assert_eq!(device.get("state").unwrap(), "unknown");
             for field in ["alert", "needs_a_look", "bolt"] {

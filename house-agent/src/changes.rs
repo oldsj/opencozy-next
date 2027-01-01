@@ -13,8 +13,9 @@ use serde_json::{Value, json};
 use tokio::sync::{Mutex, broadcast, oneshot};
 use tokio::time::{Instant, sleep, timeout_at};
 
+use crate::catalog::{Catalog, rooms};
 use crate::http::{self, Answer, BUSY, Problem};
-use crate::settings::{Camera, name_ok};
+use crate::settings::{Settings, name_ok};
 use crate::{Agent, upstream};
 
 const SILENCE: Duration = Duration::from_secs(40);
@@ -44,16 +45,16 @@ impl Screens {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Device {
-    name: String,
-    kind: String,
+pub struct Device {
+    pub name: String,
+    pub kind: String,
     #[serde(default)]
     label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    room: Option<String>,
+    pub room: Option<String>,
     /// The sensor on a lock's door. Only the house says it, never the room.
     #[serde(skip_serializing_if = "Option::is_none")]
-    door: Option<String>,
+    pub door: Option<String>,
     state: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
     alert: Option<String>,
@@ -91,6 +92,20 @@ impl Device {
         Some(())
     }
 
+    /// Not a plug: it can be something that heats.
+    pub fn can_be_grouped(&self) -> bool {
+        matches!(self.kind.as_str(), "fan" | "light")
+    }
+
+    /// Everything that the catalog goes by.
+    fn place(&self) -> [Option<&str>; 3] {
+        [
+            Some(self.kind.as_str()),
+            self.room.as_deref(),
+            self.door.as_deref(),
+        ]
+    }
+
     fn forget(&mut self) {
         self.state = json!("unknown");
         self.alert = None;
@@ -113,59 +128,82 @@ pub struct Feed {
     silent_since: Option<String>,
     devices: Vec<Device>,
     events: broadcast::Sender<Bytes>,
+    catalog: Catalog,
+    /// What the screens have of it. It stays when the house goes silent.
+    listed: Vec<Value>,
+    groups: Groups,
+}
+
+#[derive(PartialEq)]
+enum Groups {
+    /// Until the first list nobody knows what the devices in them are.
+    Unchecked,
+    Good,
+    Bad,
 }
 
 impl Feed {
-    pub fn new() -> Mutex<Self> {
-        Mutex::new(Self {
+    pub fn new(catalog: Catalog, settings: &Settings) -> Result<Mutex<Self>, &'static str> {
+        let mut feed = Self {
             silent_since: Some(Timestamp::now().to_string()),
             devices: Vec::new(),
             events: broadcast::channel(2 * MAX_DEVICES).0,
-        })
+            catalog,
+            listed: Vec::new(),
+            groups: Groups::Unchecked,
+        };
+        // The cameras have their place even before the house says a word.
+        let (listed, complete) = feed.catalog.list(&[], &settings.cameras, &settings.groups);
+        feed.listed = listed;
+        complete
+            .then(|| Mutex::new(feed))
+            .ok_or("Can't save the catalog.")
+    }
+
+    fn relist(&mut self, settings: &Settings) -> bool {
+        let (listed, complete) =
+            self.catalog
+                .list(&self.devices, &settings.cameras, &settings.groups);
+        if !complete {
+            eprintln!("Can't save the catalog, so something new has no card for now.");
+        }
+        let changed = self.listed != listed;
+        self.listed = listed;
+        changed
     }
 
     pub fn silent(&self) -> bool {
         self.silent_since.is_some()
     }
 
-    pub fn is_lock(&self, name: &str) -> bool {
-        self.devices
-            .iter()
-            .any(|d| d.name == name && d.kind == "lock")
+    pub fn kind(&self, name: &str) -> Option<&str> {
+        let device = self.devices.iter().find(|d| d.name == name)?;
+        Some(&device.kind)
     }
 
     fn status(&self) -> &'static str {
         if self.silent() { "silent" } else { "connected" }
     }
 
-    fn snapshot(&self, cameras: &[Camera]) -> Bytes {
-        let mut rooms = Vec::new();
-        for room in self
-            .devices
-            .iter()
-            .filter_map(|d| d.room.as_ref())
-            .chain(cameras.iter().map(|c| &c.room))
-        {
-            if !rooms.contains(&room) {
-                rooms.push(room);
-            }
-        }
+    fn snapshot(&self, settings: &Settings) -> Bytes {
+        let cameras = &settings.cameras;
         event(
             "all",
             json!({
                 "house": self.status(), "since": self.silent_since,
-                "rooms": rooms, "devices": self.devices, "cameras": cameras
+                "rooms": rooms(&self.devices, cameras), "devices": self.devices,
+                "cameras": cameras, "catalog": self.listed
             }),
         )
     }
 
-    fn announce(&self, cameras: &[Camera]) {
+    fn announce(&self, settings: &Settings) {
         let status = json!({"house":self.status(),"since":self.silent_since});
         let _ = self.events.send(event("house", status));
-        let _ = self.events.send(self.snapshot(cameras));
+        let _ = self.events.send(self.snapshot(settings));
     }
 
-    fn lost(&mut self, cameras: &[Camera]) {
+    fn lost(&mut self, settings: &Settings) {
         if self.silent() {
             return;
         }
@@ -173,7 +211,7 @@ impl Feed {
         for d in &mut self.devices {
             d.forget();
         }
-        self.announce(cameras);
+        self.announce(settings);
     }
 }
 
@@ -183,7 +221,7 @@ impl Agent {
         let mime = HeaderValue::from_static("text/event-stream");
         let feed = self.feed.lock().await;
         let mut events = feed.events.subscribe();
-        let first = feed.snapshot(&self.settings.cameras);
+        let first = feed.snapshot(&self.settings);
         drop(feed);
         http::stream(mime, first, connection, |tx| async move {
             let mut keep_alive = tokio::time::interval(Duration::from_secs(12));
@@ -209,10 +247,16 @@ impl Agent {
         })
     }
 
-    pub async fn follow(&self) {
+    /// Ends only when the settings turn out to be wrong, and says how.
+    pub async fn follow(&self) -> &'static str {
         loop {
             self.listen().await;
-            self.feed.lock().await.lost(&self.settings.cameras);
+            let mut feed = self.feed.lock().await;
+            if feed.groups == Groups::Bad {
+                return "A group can have only fans and lamps. Check the groups in the settings.";
+            }
+            feed.lost(&self.settings);
+            drop(feed);
             sleep(Duration::from_secs(2)).await;
         }
     }
@@ -276,9 +320,21 @@ impl Agent {
                         return None;
                     }
                 }
+                if feed.groups == Groups::Unchecked {
+                    let grouped = |d: &Device| {
+                        let groups = &self.settings.groups;
+                        groups.iter().any(|g| g.devices.contains(&d.name))
+                    };
+                    if devices.iter().any(|d| grouped(d) && !d.can_be_grouped()) {
+                        feed.groups = Groups::Bad;
+                        return None;
+                    }
+                    feed.groups = Groups::Good;
+                }
                 feed.devices = devices;
                 feed.silent_since = None;
-                feed.announce(&self.settings.cameras);
+                feed.relist(&self.settings);
+                feed.announce(&self.settings);
             }
             "device" if !feed.silent() => {
                 let mut device: Device = serde_json::from_str(&message.data).ok()?;
@@ -287,8 +343,14 @@ impl Agent {
                     .devices
                     .iter_mut()
                     .find(|old| old.name == device.name)?;
+                let moved = old.place() != device.place();
                 *old = device;
-                let bytes = event("device", json!(old));
+                let mut bytes = event("device", json!(old));
+                // With another list, one event has all of it. No screen sees
+                // a device in a card that it doesn't belong to, not even briefly.
+                if moved && feed.relist(&self.settings) {
+                    bytes = feed.snapshot(&self.settings);
+                }
                 let _ = feed.events.send(bytes);
             }
             _ => return None,
@@ -331,7 +393,7 @@ impl Event {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{Key, Pages, Settings};
+    use crate::settings::{Key, Pages};
     use std::sync::Arc;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::{TcpListener, TcpStream};
@@ -355,14 +417,10 @@ mod tests {
         let mut settings: Settings = serde_json::from_str(include_str!("../example.json")).unwrap();
         settings.house = "127.0.0.1:7224".parse().unwrap();
         let listener = TcpListener::bind(settings.house).await.unwrap();
-        let agent = Arc::new(
-            Agent::new(
-                settings,
-                Key::parse("made-up-marker").unwrap(),
-                Pages::new(),
-            )
-            .unwrap(),
-        );
+        let dir = crate::catalog::tests::folder("silence");
+        let catalog = Catalog::first(&dir.join("catalog.json")).unwrap();
+        let key = Key::parse("made-up-marker").unwrap();
+        let agent = Arc::new(Agent::new(settings, key, Pages::new(), catalog).unwrap());
         let mut events = agent.feed.lock().await.events.subscribe();
         let reader = agent.clone();
         let follow = tokio::spawn(async move { reader.follow().await });
@@ -389,10 +447,9 @@ mod tests {
         let feed = agent.feed.lock().await;
         assert!(feed.silent());
         assert_eq!(feed.devices.first().unwrap().state, "unknown");
-        assert_eq!(
-            events.try_recv().unwrap(),
-            feed.snapshot(&agent.settings.cameras)
-        );
+        assert_eq!(events.try_recv().unwrap(), feed.snapshot(&agent.settings));
+        let has_fan = |entry: &Value| entry.get("name") == Some(&json!("gull-fan"));
+        assert!(feed.listed.iter().any(has_fan));
         drop(feed);
 
         advance(Duration::from_millis(2010)).await;
@@ -416,6 +473,7 @@ mod tests {
         }
         assert!(agent.feed.lock().await.silent());
         follow.abort();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

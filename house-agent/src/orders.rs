@@ -20,6 +20,11 @@ const NEEDS_APP: Problem = Problem(
     "needs_app",
     "Use the app for the garage door or alarm.",
 );
+const NO_DEVICE: Problem = Problem(
+    StatusCode::NOT_FOUND,
+    "no_such_device",
+    "There is no such device.",
+);
 const SILENT: Problem = Problem(
     StatusCode::SERVICE_UNAVAILABLE,
     "house_silent",
@@ -116,12 +121,21 @@ impl Agent {
     ) -> Result<Answer, Problem> {
         let (body, locking) = rebuild(bytes)?;
         let feed = self.feed.lock().await;
+        let kind = feed.kind(name);
+        // Only these can be switched. The house refuses a lock, a garage door
+        // and an alarm as well: this is the second check, before it is asked.
+        if !locking && kind.is_some_and(|k| !matches!(k, "fan" | "light" | "plug")) {
+            return Err(DENIED);
+        }
         if feed.silent() {
             return Err(SILENT);
         }
+        if !locking && kind.is_none() {
+            return Err(NO_DEVICE);
+        }
         // Even a misplaced "locked" sent to a lamp cannot spend a lock's turn,
         // and lamps that never answer cannot fill the places of a lock.
-        let allowance = if locking && feed.is_lock(name) {
+        let allowance = if locking && kind == Some("lock") {
             &self.locks
         } else {
             connection.reserve(&self.changes)?;
@@ -156,7 +170,7 @@ impl Agent {
 
 fn problem(status: StatusCode, code: &str) -> Problem {
     match status {
-        StatusCode::NOT_FOUND => Problem(status, "no_such_device", "There is no such device."),
+        StatusCode::NOT_FOUND => NO_DEVICE,
         StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED => DENIED,
         StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => BAD,
         StatusCode::CONFLICT => match code {
