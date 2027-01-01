@@ -1,6 +1,6 @@
 //! What a parent's own Claude proposed, until a parent adds it or puts it away.
 //!
-//! **A proposal is no change.** It is a row of its own, never changes after it was made, and all that it can become is a
+//! **A proposal is no change.** It is a row of its own, what it proposes stays as it was made, and all that it can become is a
 //! meal or a chore, entry by entry, by a parent's tap in the app. That is then the app's own change, with all its rules,
 //! under that parent (`help_family::add`).
 //!
@@ -354,7 +354,10 @@ pub fn became(change: &Change, adult: Uuid) -> Result<Value, Fault> {
         told.push(json!({"on": on, "from": whose, "entries": entries}));
     }
     let (told, left_out) = Room(MOST_BYTES).take(told);
-    Ok(seen(json!({"proposals": told, "leftOut": left_out})))
+    Ok(seen(match left_out {
+        0 => json!({"proposals": told}),
+        _ => json!({"proposals": told, "leftOut": left_out}),
+    }))
 }
 
 /// What waits, for the pages.
