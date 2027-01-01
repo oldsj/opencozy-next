@@ -23,6 +23,34 @@ struct OpenWithoutTimeTests {
         #expect(lock.store.openUntil == nil)
     }
 
+    /// iOS takes the schedule that locks again, but doesn't call the monitor.
+    @Test func itStaysLockedUntilTheMonitorWasCalled() {
+        system.calls = false
+        #expect(lock.update(unlockedUntil: Self.at(20).wall, clock: Self.at(0)) == .shielded)
+        #expect(lock.reconcile(clock: Self.at(2)) == .shielded, "however often the app looks")
+        #expect(lock.waitsForMonitor(clock: Self.at(2)))
+        #expect(DeviceLockReport(lock, permitted: true, clock: Self.at(2)).openSeconds == 18 * 60, "it may open when the app can't say so")
+        // The call comes, with the app closed.
+        lock.monitorCalled()
+        #expect(lock.reconcile(clock: Self.at(3), context: .intervalStart) == .unlocked(until: Self.at(20).wall))
+        #expect(lock.store.openUntil == Self.at(20).wall)
+        #expect(lock.update(unlockedUntil: Self.at(40).wall, clock: Self.at(4)) == .unlocked(until: Self.at(40).wall), "it is open already")
+        #expect(lock.reconcile(clock: Self.at(40), context: .intervalEnd) == .shielded)
+        // The second schedule is missing: it is armed again, and the call still counts.
+        lock.update(unlockedUntil: Self.at(48).wall, clock: Self.at(41))
+        system.schedules[.backstop] = nil
+        lock.monitorCalled()
+        #expect(lock.reconcile(clock: Self.at(42)) == .unlocked(until: Self.at(48).wall))
+        #expect(system.activities.contains(.backstop))
+        lock.reconcile(clock: Self.at(48))
+        // A call that comes after the time was ended opens nothing, and one for the last time doesn't count for the next.
+        #expect(lock.update(unlockedUntil: Self.at(90).wall, clock: Self.at(50)) == .shielded)
+        lock.update(unlockedUntil: nil, clock: Self.at(51))
+        lock.monitorCalled()
+        #expect(lock.reconcile(clock: Self.at(51), context: .intervalStart) == .shielded)
+        #expect(lock.update(unlockedUntil: Self.at(95).wall, clock: Self.at(52)) == .shielded)
+    }
+
     @Test func theRoundsCallEveryHourOfEveryDay() {
         lock.reconcile(clock: Self.at(0))
         let rounds = DeviceActivityName.rounds.compactMap { system.schedules[$0] }

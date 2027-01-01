@@ -333,8 +333,11 @@ public struct ScreenTimeLock {
             return .shielded
         case .unchanged:
             let left = LockDecision.remaining(state: state, bonus: store.oneMoreMinute, parent: store.openedByParent, clock: clock)
-            return .unlocked(until: clock.wall.addingTimeInterval(left ?? 0))
+            let lockAt = clock.wall.addingTimeInterval(left ?? 0)
+            return store.openUntil != nil ? .unlocked(until: lockAt) : openAsCalled(until: lockAt, selection, clock: clock)
         case .keepArmed(let lockAt), .rearm(let lockAt):
+            // The end of a schedule that the app has just replaced. Nothing is open, and arming is the app's.
+            if context == .intervalEnd, store.openUntil == nil { return openAsCalled(until: lockAt, selection, clock: clock) }
             // Only lift the shield while a schedule exists that will put it back. If the
             // system refuses one, forget the window so every process agrees it's locked
             // (fail closed); the next server sync tries again.
@@ -350,12 +353,48 @@ public struct ScreenTimeLock {
                 shieldAfterWindow(selection)
                 return .shielded
             }
-            if UnlockPolicy.remaining(state, clock: clock) != nil { OneMoreMinute.serverWindowOpened(store: store) }
-            store.openUntil = lockAt
-            unshield()
-            return .unlocked(until: lockAt)
+            // A schedule that iOS accepts but never calls would leave the apps open. What is open already stays open.
+            if store.openUntil == nil, !store.monitorCalled {
+                shield(selection)
+                // Called just now, the monitor may have opened it before this locked it.
+                if store.openUntil == nil, !store.monitorCalled { return .shielded }
+            }
+            return open(until: lockAt, selection, clock: clock)
         }
     }
+
+    /// In the monitor: the app has armed the schedule and waits for this call. It may be closed by now, so it opens here.
+    private func openAsCalled(until lockAt: Date, _ selection: FamilyActivitySelection, clock: ClockReading) -> Outcome {
+        guard store.monitorCalled, isArmed(lockAt: lockAt, clock: clock) else { return .shielded }
+        return open(until: lockAt, selection, clock: clock)
+    }
+
+    private func open(until lockAt: Date, _ selection: FamilyActivitySelection, clock: ClockReading) -> Outcome {
+        if UnlockPolicy.remaining(store.unlockState, clock: clock) != nil { OneMoreMinute.serverWindowOpened(store: store) }
+        store.openUntil = lockAt
+        unshield()
+        // The app and the monitor can be here at once. If one of them ended the time meanwhile, it stays locked.
+        guard LockDecision.remaining(state: store.unlockState, bonus: store.oneMoreMinute, parent: store.openedByParent, clock: clock) != nil else {
+            shieldAfterWindow(selection)
+            return .shielded
+        }
+        return .unlocked(until: lockAt)
+    }
+
+    /// iOS has called the monitor, whatever for: so it will be there to lock again.
+    public func monitorCalled() {
+        if !store.monitorCalled { store.monitorCalled = true }
+    }
+
+    /// Time runs and its schedule is armed, but iOS hasn't called the monitor yet, so it is still locked.
+    /// The schedule starts at once, so that takes a moment. Then the monitor opens it, or the app at its next look.
+    public func waitsForMonitor(clock: ClockReading = .now()) -> Bool {
+        store.openUntil == nil && !store.monitorCalled && selection?.isEmpty == false
+            && LockDecision.remaining(state: store.unlockState, bonus: store.oneMoreMinute, parent: store.openedByParent, clock: clock) != nil
+    }
+
+    /// How long a call may take before the schedule is armed anew, which asks for another.
+    static let monitorPatience: TimeInterval = 60
 
     /// Shields, and counts a fresh lock when a server window just ended: that is
     /// what makes "One more minute" available again.
@@ -432,12 +471,15 @@ public struct ScreenTimeLock {
         store.unlockState = nil
         store.oneMoreMinute = nil
         store.openedByParent = nil
-        let center = schedules()
-        let ours = center.activities.filter { $0 == .grant || $0 == .backstop }
-        if !ours.isEmpty { center.stopMonitoring(ours) }
+        stopWindow(schedules())
         store.scheduledLockAt = nil
         store.scheduledEnd = nil
         return reconcile()
+    }
+
+    private func stopWindow(_ center: any LockSchedules) {
+        let ours = center.activities.filter { $0 == .grant || $0 == .backstop }
+        if !ours.isEmpty { center.stopMonitoring(ours) }
     }
 
     private func shield(_ selection: FamilyActivitySelection) {
@@ -474,39 +516,50 @@ public struct ScreenTimeLock {
     /// Arms the grant schedule for `lockAt` and its backstop, unless the same ones
     /// are already armed.
     ///
-    /// No `stopMonitoring` first: `startMonitoring` overwrites an existing schedule,
-    /// whereas stopping an ongoing interval fires `intervalDidEnd` in the extension.
+    /// No `stopMonitoring` first while the apps are open: `startMonitoring` overwrites an existing
+    /// schedule, whereas stopping an ongoing interval fires `intervalDidEnd` in the extension.
     /// Skipping unchanged schedules avoids the "too tightly scheduled" error Apple
     /// warns about when an app restarts monitoring repeatedly. "Unchanged" is checked
     /// against the system's own record (`schedule(for:)`), not just what was stored.
     private func ensureMonitoring(lockAt: Date, clock: ClockReading, force: Bool) -> Bool {
         let center = schedules()
-        if !force, let armed = store.scheduledLockAt, abs(armed.timeIntervalSince(lockAt)) < 2,
-           let end = store.scheduledEnd, end > clock.wall, Self.isArmed(center, .grant, end: end),
-           center.activities.contains(.backstop) {
-            return true
-        }
+        // Negative after a restart: then nothing from before counts.
+        let since = clock.monotonic - (store.armedAtMonotonic ?? .infinity)
+        let unanswered = store.openUntil == nil && !store.monitorCalled && !(0..<Self.monitorPatience).contains(since)
+        let isSame = since >= 0 && isArmed(lockAt: lockAt, clock: clock)
+        if !force, !unanswered, isSame, center.activities.contains(.backstop) { return true }
         guard let plan = MonitorPlan.make(now: clock.wall, lockAt: lockAt) else { return false }
         let backstop = MonitorPlan.backstop(now: clock.wall, lockAt: lockAt)
         // Recorded before arming: overwriting a schedule may fire the old one's end
         // callback straight away, in the extension, while this call is still running,
         // and the extension must recognise both the callback and the new schedule.
-        let previous = (store.scheduledLockAt, store.scheduledEnd, store.armedAtMonotonic)
+        let previous = (store.scheduledLockAt, store.scheduledEnd, store.armedAtMonotonic, store.monitorCalled)
+        // A call for this schedule still counts when only its backstop was missing.
+        if !isSame { store.monitorCalled = false }
         store.armedAtMonotonic = clock.monotonic
         store.scheduledLockAt = lockAt
         store.scheduledEnd = plan.end
+        // Developers report that a replaced schedule isn't always called at its start. Nothing is open: a clean start.
+        if store.openUntil == nil { stopWindow(center) }
         do {
             try center.startMonitoring(.grant, during: DeviceActivitySchedule(
                 intervalStart: plan.startComponents(), intervalEnd: plan.endComponents(), repeats: false, warningTime: plan.warningComponents), events: [:])
         } catch {
             // The system may still hold the schedule before. Whether it does is asked each time (`isArmed`).
-            (store.scheduledLockAt, store.scheduledEnd, store.armedAtMonotonic) = previous
+            (store.scheduledLockAt, store.scheduledEnd, store.armedAtMonotonic, store.monitorCalled) = previous
             return false
         }
         // The backstop is best effort: the grant schedule alone is enough to lift.
         try? center.startMonitoring(.backstop, during: DeviceActivitySchedule(
             intervalStart: backstop.startComponents(), intervalEnd: backstop.endComponents(), repeats: false), events: [:])
         return true
+    }
+
+    /// Whether the system still holds the grant schedule that locks at `lockAt`.
+    private func isArmed(lockAt: Date, clock: ClockReading) -> Bool {
+        guard let armed = store.scheduledLockAt, abs(armed.timeIntervalSince(lockAt)) < 2,
+              let end = store.scheduledEnd, end > clock.wall else { return false }
+        return Self.isArmed(schedules(), .grant, end: end)
     }
 
     /// Whether the system still holds a schedule for `activity` ending at `end`.
