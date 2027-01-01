@@ -143,7 +143,7 @@ test("a key that let a program act as a parent opens nothing, where it was made 
   const program = caller(world, { kind: "service", secret });
   // The tables as they were, with such a key, a TV that it opened, and its door at the Directory.
   await home.rows(`ALTER TABLE tv_opening ADD COLUMN assistant INTEGER NOT NULL DEFAULT 0 CHECK (assistant IN (0, 1));
-    INSERT INTO tv_opening (id, tv, action, at, until, adult, assistant) VALUES ('opened', '${tv}', 'open', 1, 2, '${home.adults[0]}', 1);
+    INSERT INTO tv_opening (id, tv, action, at, until, adult, assistant) VALUES ('${crypto.randomUUID()}', '${tv}', 'open', 1, 2, '${home.adults[0]}', 1);
     INSERT INTO credential (id, kind, door, adult, scopes, name, created) VALUES ('${crypto.randomUUID()}', 'assistant', '${door}', '${home.adults[0]}', '["children:read"]', 'Old', 1);
     DELETE FROM step WHERE (area, number) IN (VALUES ('keys', 0), ('tvs', 3))`);
   assert.equal((await operator(home.store, "OpenDoors")).status, 204);
