@@ -34,8 +34,9 @@ impl Store {
     /// without anything stored, and asking it something mustn't bring it back.
     pub fn open_filled(state: &State, areas: &[Area]) -> Self {
         let mut store = Self::new(state);
+        // `step` is made before all the others. With the limit the search ends there and doesn't read them all.
         let there: Result<Option<bool>, Fault> = store.one(
-            "SELECT 'true' AS json FROM sqlite_schema WHERE name = 'step'",
+            "SELECT 'true' AS json FROM sqlite_schema WHERE name = 'step' LIMIT 1",
             json!({}),
         );
         match there {
@@ -148,8 +149,9 @@ impl Store {
                 json!({}),
             )?;
             for (area, steps) in areas {
+                // They are numbered from 0 without a gap. The last one is one row to read, each time an object wakes up.
                 let done: Option<usize> = self.one(
-                    "SELECT CAST(count(*) AS TEXT) AS json FROM step WHERE area = ?1->>'area'",
+                    "SELECT CAST(number + 1 AS TEXT) AS json FROM step WHERE area = ?1->>'area' ORDER BY number DESC LIMIT 1",
                     json!({"area": area}),
                 )?;
                 for (number, step) in steps.iter().enumerate().skip(done.unwrap_or(0)) {
