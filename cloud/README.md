@@ -560,6 +560,12 @@ there, the day isn't over, and there is no such chore yet. At most five wait, fo
 an answer, and a million rows a day for each family: Cloudflare's free plan reads five million a day for the whole account. The log
 has the tool's name, how it went, the time and the sizes. A backup has none of this, and a restore asks everybody again.
 
+**What these limits don't stop:** a message that is refused still costs a request to the Worker, and one to an object once Access's
+token was good. So a Claude that is stuck in a loop and asks 1.2 times a second all day uses up the 100,000 requests a day that the
+free plan has for the whole account, and then the app is out until midnight UTC. Only a rate limit at Cloudflare, in front of
+`/mcp`, can hold that back (below). The free plan also has 100,000 rows written a day. Each message that counts takes at least one
+of them, which alone is up to 14,400 a day for each parent; one over a limit takes none.
+
 **What the owner sets at Cloudflare one day.** This comes from Cloudflare's and Claude's documentation, and **none of it has been
 tried**:
 
@@ -568,7 +574,11 @@ tried**:
 2. Who may be sent back to: `https://claude.ai/api/mcp/auth_callback` for Claude on the web and the phone, and the addresses of this
    computer (localhost and loopback) for Claude Code.
 3. An access token lasts 15 minutes, and the sign-in is renewed for up to 14 days.
-4. That application's audience tag as `ACCESS_CLAUDE_AUDIENCE`. If it is the same as `ACCESS_AUDIENCE`, `/mcp` stays closed.
+4. A rate limit for `/mcp`, before the next step turns it on. The free plan has
+   [one rule](https://developers.cloudflare.com/waf/rate-limiting-rules/#availability) for the whole domain, so the one that the app has
+   already ([Cost](../docs/cloudflare-plan.md#cost)) has to cover `/mcp` too. It counts for 10 seconds and then blocks for 10: with 10
+   messages in 10 seconds, the loop from above comes to about 47,000 a day.
+5. That application's audience tag as `ACCESS_CLAUDE_AUDIENCE`. If it is the same as `ACCESS_AUDIENCE`, `/mcp` stays closed.
 
 This comes after the app is online. `first/up.mjs` stops when it finds another application on the same host, also for `move`: remove
 this one first, and make it again for the new address.
