@@ -162,6 +162,7 @@ check-e2e-build: ## The Go e2e tag opens 127.0.0.1 to two clients only, and the 
 .PHONY: security
 security: ## pnpm audit, and osv-scanner on the lockfiles of the web, the server and the house agent
 	$(PNPM) audit --audit-level=moderate
+	$(GOTOOL) osv-scanner scan source -L house-agent/calendars/Cargo.lock
 	$(GOTOOL) osv-scanner scan source -L web/pnpm-lock.yaml -L cloud/Cargo.lock -L cloud/package-lock.json \
 		-L house-agent/Cargo.lock -L house-agent/plans/Cargo.lock -L house-agent/cameras/package-lock.json
 
@@ -197,6 +198,13 @@ chart: ## helm lint, kubeconform -strict on every ci/ values file, chart version
 			-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'; \
 	done
 	scripts/check-chart-version.sh $(CHART)
+
+.PHONY: house-calendars
+house-agent: house-calendars
+house-calendars: ## What sends the iCloud calendars from home (part of `make house-agent`): format, clippy, and its tests on 127.0.0.1
+	cd house-agent/calendars && cargo fmt --check
+	cd house-agent/calendars && cargo clippy --locked --all-targets -- -D warnings
+	cd house-agent/calendars && cargo test --locked
 
 .PHONY: cloud
 cloud: ## The server in cloud/ (not in `make ci`, its own workflow runs it; needs rustup, Node and worker-build): generated code, format, clippy, tests, then the built Worker's tests

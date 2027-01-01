@@ -17,6 +17,10 @@ extension DeviceActivityName {
     /// A second, independent schedule ending a minute after the window, so one
     /// lost callback can't leave the shield off (see `ScreenTimeLock.ensureMonitoring`).
     static var backstop: Self { Self("org.opencozy.backstop") }
+    /// Calls the monitor while the chosen apps are used, also after the window (`MonitorPlan.useSteps`): for when
+    /// iOS forgets both ends, and the apps would stay open until the next round. It outlives its window by a day, so
+    /// a call for it says nothing about the schedule of the next one.
+    static var play: Self { Self("org.opencozy.play") }
     /// Hourly rounds: they lock when every callback of a window was lost, for example because the device was
     /// off or restarting at its end. Apple's callbacks do get lost, and nothing else runs while the app is closed.
     static var rounds: [Self] { MonitorPlan.roundHours.map { Self("org.opencozy.round.\($0)") } }
@@ -50,11 +54,13 @@ public enum LockDecision: Equatable, Sendable {
     public enum Context: Equatable, Sendable {
         /// The app, or the shield-action extension.
         case ordinary
-        /// `intervalDidStart` in the extension, and an hourly round. It shields an expired window but
+        /// `intervalDidStart` in the extension, an hourly round, and use of the apps. It shields an expired window but
         /// never arms: arming from here raced the app, which records the schedule as it arms it.
         case intervalStart
         /// `intervalWillEndWarning` / `intervalDidEnd` in the extension.
         case intervalEnd
+        /// The notification extension. It shields an expired window, and never arms or opens.
+        case notice
     }
 
     /// An end callback with this little left shields outright, so minute rounding
@@ -76,7 +82,7 @@ public enum LockDecision: Equatable, Sendable {
         let lockAt = clock.wall.addingTimeInterval(remaining)
         switch context {
         case .ordinary: return .keepArmed(lockAt: lockAt)
-        case .intervalStart: return .unchanged
+        case .intervalStart, .notice: return .unchanged
         case .intervalEnd: break
         }
         // Arming overwrites the previous schedule, whose end may fire at once. That
@@ -150,7 +156,8 @@ public enum OpenedByParent {
 }
 
 /// Applies or lifts the shield and keeps the DeviceActivity schedule in step with
-/// the stored unlock window. Used by the app and the DeviceActivityMonitor extension.
+/// the stored unlock window. Used by the app, the DeviceActivityMonitor extension, the shield's button and the
+/// notification extension, which may all be here at once.
 public struct ScreenTimeLock {
     public enum Outcome: Equatable, Sendable {
         case shielded
@@ -160,16 +167,18 @@ public struct ScreenTimeLock {
 
     public let store: SharedStore
     private let schedules: () -> any LockSchedules
+    private let shields: any LockShield
     private let settings = ManagedSettingsStore(named: .openCozy)
     private let webFilter = ManagedSettingsStore(named: .webFilter)
 
     public init(store: SharedStore = SharedStore()) {
-        self.init(store: store, schedules: { DeviceActivityCenter() })
+        self.init(store: store, schedules: { DeviceActivityCenter() }, shields: SystemShield(store: store))
     }
 
-    init(store: SharedStore, schedules: @escaping () -> any LockSchedules) {
+    init(store: SharedStore, schedules: @escaping () -> any LockSchedules, shields: any LockShield) {
         self.store = store
         self.schedules = schedules
+        self.shields = shields
     }
 
     /// Whether the App Group container is reachable. If not, nothing can be shared
@@ -203,7 +212,7 @@ public struct ScreenTimeLock {
         guard store.isAvailable else { throw SelectionError.sharedStorageUnavailable }
         guard selection.applicationTokens.count <= ShieldPlan<ApplicationToken, ActivityCategoryToken>.limit else { throw SelectionError.tooManyAllowed }
         store.alwaysAllowedData = try JSONEncoder().encode(selection.applicationTokens)
-        if settings.shield.applications != nil || settings.shield.applicationCategories != nil, let current = self.selection {
+        if shields.isUp, let current = self.selection {
             shield(current)
         }
     }
@@ -213,15 +222,7 @@ public struct ScreenTimeLock {
     public func exemptCommunicationApp(_ token: ApplicationToken) {
         var detected = store.detectedCommunicationData.flatMap { try? JSONDecoder().decode(Set<ApplicationToken>.self, from: $0) } ?? []
         if detected.insert(token).inserted { store.detectedCommunicationData = try? JSONEncoder().encode(detected) }
-        for settings in shieldStores(store.shieldStores) {
-            if var apps = settings.shield.applications, apps.remove(token) != nil {
-                settings.shield.applications = apps.isEmpty ? nil : apps
-            }
-        }
-        if case .specific(let categories, let except) = settings.shield.applicationCategories, !except.contains(token),
-           except.count < ShieldPlan<ApplicationToken, ActivityCategoryToken>.limit {
-            settings.shield.applicationCategories = .specific(categories, except: except.union([token]))
-        }
+        SystemShield(store: store).exempt(token)
     }
 
     public enum SelectionError: LocalizedError, Equatable {
@@ -248,6 +249,9 @@ public struct ScreenTimeLock {
         guard !selection.isEmpty else { throw SelectionError.empty }
         store.selectionData = try JSONEncoder().encode(selection)
         store.tokensVoid = false
+        // It watches the apps from before. The next reconcile sets it anew.
+        let center = schedules()
+        if center.activities.contains(.play) { center.stopMonitoring([.play]) }
     }
 
     /// Whether a parent has to choose the apps on this device before anything is locked for sure: none are
@@ -271,6 +275,17 @@ public struct ScreenTimeLock {
 
     static let lateMargin: TimeInterval = 5 * 60
 
+    /// Whether the notification extension's try to lock has worked. For the app, before it looks at anything else. If
+    /// nothing is shielded, all goes on as if there had been no try: the device is still open, perhaps since too long.
+    public func checkTriedLock(clock: ClockReading = .now()) {
+        guard let until = store.triedLock, let selection, !selection.isEmpty else { return }
+        store.triedLock = nil
+        // There is time again. It opens like any other, and never because the device counts as open already.
+        guard LockDecision.remaining(state: store.unlockState, bonus: store.oneMoreMinute, parent: store.openedByParent, clock: clock) == nil else { return }
+        let plan = plan(selection), hasNothingToShield = plan.applications == nil && plan.categories == nil
+        store.openUntil = shields.isUp || hasNothingToShield ? nil : store.openUntil ?? until
+    }
+
     /// Re-derives the shield from the stored window. Called on app launch,
     /// foreground, after each server sync, from every monitor callback and from the
     /// shield's "One more minute" button.
@@ -278,11 +293,32 @@ public struct ScreenTimeLock {
     /// The web filter follows the outcome: games are open only while unlocked.
     /// Without a selection it fails closed (portals and games blocked).
     @discardableResult
-    public func reconcile(clock: ClockReading = .now(), context: LockDecision.Context = .ordinary) -> Outcome {
-        let outcome = reconcileShield(clock: clock, context: context)
-        let open = if case .unlocked = outcome { true } else { false }
-        applyWebFilter(windowOpen: open)
+    public func reconcile(clock: ClockReading = .now(), context: LockDecision.Context = .ordinary,
+                          by caller: LockNote.Caller = .app, call: Call? = nil) -> Outcome {
+        let wasOpen = store.openUntil != nil, wasTried = store.triedLock != nil
+        var outcome = reconcileShield(clock: clock, context: context)
+        if case .unlocked = outcome {
+            if context != .notice { applyWebFilter(windowOpen: true) }
+            // Another process may have locked it in the meantime.
+            if store.openUntil == nil { outcome = .shielded }
+        }
+        let isOpen = if case .unlocked = outcome { true } else { false }
+        if !isOpen { applyWebFilter(windowOpen: false) }
+        if outcome != .noSelection, let did = did(isOpen: isOpen, wasOpen: wasOpen, wasTried: wasTried, clock: clock, context: context) {
+            store.add(LockNote(at: clock.wall, by: caller, call: call, did: did))
+        }
         return outcome
+    }
+
+    /// For the record. Nil if there is nothing to say.
+    private func did(isOpen: Bool, wasOpen: Bool, wasTried: Bool, clock: ClockReading, context: LockDecision.Context) -> LockNote.Did? {
+        if isOpen { return wasOpen ? .leftOpen : .opened }
+        guard context == .notice else { return wasOpen || wasTried ? .locked : .alreadyLocked }
+        // Time that began in this very moment. If this has shielded it, the app or the monitor lifts that at its next look.
+        if LockDecision.remaining(state: store.unlockState, bonus: store.oneMoreMinute, parent: store.openedByParent, clock: clock) != nil { return nil }
+        // Nobody can tell yet whether this has locked. The same try again is no news.
+        guard store.triedLock != nil else { return .alreadyLocked }
+        return wasOpen ? .tried : nil
     }
 
     /// Blocks the household's websites in every browser (WebKit, so Safari and
@@ -329,12 +365,13 @@ public struct ScreenTimeLock {
                                            context: context, armedAtMonotonic: store.armedAtMonotonic)
         switch decision {
         case .shield:
-            shieldAfterWindow(selection)
+            shieldAfterWindow(selection, isTry: context == .notice)
             return .shielded
         case .unchanged:
             let left = LockDecision.remaining(state: state, bonus: store.oneMoreMinute, parent: store.openedByParent, clock: clock)
             let lockAt = clock.wall.addingTimeInterval(left ?? 0)
-            return store.openUntil != nil ? .unlocked(until: lockAt) : openAsCalled(until: lockAt, selection, clock: clock)
+            if store.openUntil != nil { return .unlocked(until: lockAt) }
+            return context == .notice ? .shielded : openAsCalled(until: lockAt, selection, clock: clock)
         case .keepArmed(let lockAt), .rearm(let lockAt):
             // The end of a schedule that the app has just replaced. Nothing is open, and arming is the app's.
             if context == .intervalEnd, store.openUntil == nil { return openAsCalled(until: lockAt, selection, clock: clock) }
@@ -348,14 +385,17 @@ public struct ScreenTimeLock {
                     store.openedByParent = nil
                     return reconcileShield(clock: clock, context: context)
                 }
-                if let state { store.unlockState = UnlockState(unlockedUntil: nil, synced: state.synced) }
+                if let state { store.unlockState = state.ended }
                 store.oneMoreMinute = nil
                 shieldAfterWindow(selection)
                 return .shielded
             }
+            // Not from the monitor, which iOS gives little memory. The one from before still holds there.
+            if context == .ordinary { watchUse(of: selection, clock: clock) }
             // A schedule that iOS accepts but never calls would leave the apps open. What is open already stays open.
             if store.openUntil == nil, !store.monitorCalled {
                 shield(selection)
+                store.triedLock = nil
                 // Called just now, the monitor may have opened it before this locked it.
                 if store.openUntil == nil, !store.monitorCalled { return .shielded }
             }
@@ -372,8 +412,10 @@ public struct ScreenTimeLock {
     private func open(until lockAt: Date, _ selection: FamilyActivitySelection, clock: ClockReading) -> Outcome {
         if UnlockPolicy.remaining(store.unlockState, clock: clock) != nil { OneMoreMinute.serverWindowOpened(store: store) }
         store.openUntil = lockAt
-        unshield()
-        // The app and the monitor can be here at once. If one of them ended the time meanwhile, it stays locked.
+        store.triedLock = nil
+        shields.lift()
+        // The app and its extensions can be here at once. If one of them ended the time meanwhile, it stays locked. The
+        // notification extension first writes that it is over and then shields, so either it is seen here or it shields after this.
         guard LockDecision.remaining(state: store.unlockState, bonus: store.oneMoreMinute, parent: store.openedByParent, clock: clock) != nil else {
             shieldAfterWindow(selection)
             return .shielded
@@ -381,9 +423,60 @@ public struct ScreenTimeLock {
         return .unlocked(until: lockAt)
     }
 
-    /// iOS has called the monitor, whatever for: so it will be there to lock again.
+    /// iOS has called the monitor, for anything but `.play`: so it will be there to lock again. The end of an old
+    /// `.grant` or `.backstop`, which comes when arming stops them, counts on purpose: it shows that iOS starts our monitor
+    /// right then, `isArmed` asks iOS whether it holds the new schedule, and developers report that iOS sometimes
+    /// loses the start of a schedule that replaces another, which would lock a child out.
     public func monitorCalled() {
         if !store.monitorCalled { store.monitorCalled = true }
+    }
+
+    /// What iOS calls the monitor for.
+    public enum Call: String, Codable, Sendable {
+        case start, warning, end
+        /// The chosen apps were used up to one of the steps of `.play`. It can come right after arming, late, or not at all.
+        case use
+    }
+
+    /// The monitor was called. Which call it is never decides whether the device locks, only whether a new schedule may be
+    /// needed: after the end of one that belongs to a window. Everything else only shields what is over, and opens what
+    /// waited for a call. What is said about `.play` isn't such a call: arming a window stops the one from the window
+    /// before, iOS then says that it ended, and the new schedule may still be one that iOS never calls.
+    @discardableResult
+    public func called(_ call: Call, for activity: DeviceActivityName, clock: ClockReading = .now()) -> Outcome? {
+        if activity != .play { monitorCalled() }
+        if activity == .selfTest {
+            if call == .start { answerSelfTest() }
+            return nil
+        }
+        let isRound = DeviceActivityName.rounds.contains(activity)
+        let endsWindow = (call == .warning || call == .end) && activity != .play && !isRound
+        let caller: LockNote.Caller = switch activity {
+        case _ where isRound: .round
+        case .backstop: .backstop
+        case .play: .use
+        default: .window
+        }
+        return reconcile(clock: clock, context: endsWindow ? .intervalEnd : .intervalStart, by: caller, call: call)
+    }
+
+    /// A notification says that the child's time was over at `over`, by the server's clock. Tries to shield whatever is over
+    /// now. iOS may not allow that here, and doesn't say so: `checkTriedLock`.
+    /// Time that was given since, what a parent opened behind the PIN and "one more minute" run on, and where no apps are
+    /// chosen, as on a parent's phone, nothing happens.
+    @discardableResult
+    public func heard(over: Date, clock: ClockReading = .now()) -> Outcome? {
+        guard selection?.isEmpty == false else { return nil }
+        // A time far ahead would void what is given later. A minute is for clocks that aren't quite the same.
+        let over = min(over, (store.unlockState?.serverTime(at: clock) ?? clock.wall).addingTimeInterval(60))
+        if over > store.timeOver ?? .distantPast { store.timeOver = over }
+        return reconcile(clock: clock, context: .notice, by: .notice)
+    }
+
+    /// How many of the lock's schedules the system still holds: the hourly rounds, and those of a window.
+    public var held: (rounds: Int, window: Int) {
+        let there = Set(schedules().activities)
+        return (there.intersection(DeviceActivityName.rounds).count, there.intersection([.grant, .backstop, .play]).count)
     }
 
     /// Time runs and its schedule is armed, but iOS hasn't called the monitor yet, so it is still locked.
@@ -398,10 +491,15 @@ public struct ScreenTimeLock {
 
     /// Shields, and counts a fresh lock when a server window just ended: that is
     /// what makes "One more minute" available again.
-    private func shieldAfterWindow(_ selection: FamilyActivitySelection) {
+    ///
+    /// The notification extension can only try. It writes that down first, and the device no longer counts as open,
+    /// or new time would open without a call from iOS.
+    private func shieldAfterWindow(_ selection: FamilyActivitySelection, isTry: Bool = false) {
         OneMoreMinute.shielded(store: store)
+        if isTry, let openUntil = store.openUntil { store.triedLock = openUntil }
         shield(selection)
         store.openUntil = nil
+        if !isTry { store.triedLock = nil }
     }
 
     /// Has the monitor called every hour. The system keeps these schedules, so most of the time there is
@@ -421,7 +519,7 @@ public struct ScreenTimeLock {
     public func useOneMoreMinute(clock: ClockReading = .now()) -> Outcome? {
         guard OneMoreMinute.isAvailable(store: store, clock: clock) else { return nil }
         OneMoreMinute.start(store: store, clock: clock)
-        return reconcile(clock: clock)
+        return reconcile(clock: clock, by: .shieldButton)
     }
 
     /// Lifts the shield for 30 minutes, for a parent beside the device: only the page behind the PIN
@@ -457,10 +555,10 @@ public struct ScreenTimeLock {
         LockDecision.remaining(state: store.unlockState, bonus: store.oneMoreMinute, clock: clock).map(clock.wall.addingTimeInterval)
     }
 
-    /// Records a fresh server window (already in local time) and reconciles.
+    /// Records a fresh server window (already in local time) and reconciles. `said`: the server's time of its answer.
     @discardableResult
-    public func update(unlockedUntil: Date?, clock: ClockReading = .now()) -> Outcome {
-        store.unlockState = UnlockState(unlockedUntil: unlockedUntil, synced: clock)
+    public func update(unlockedUntil: Date?, said: Date? = nil, clock: ClockReading = .now()) -> Outcome {
+        store.unlockState = UnlockState(unlockedUntil: unlockedUntil, synced: clock, said: said)
         return reconcile(clock: clock)
     }
 
@@ -478,39 +576,20 @@ public struct ScreenTimeLock {
     }
 
     private func stopWindow(_ center: any LockSchedules) {
-        let ours = center.activities.filter { $0 == .grant || $0 == .backstop }
+        let ours = center.activities.filter { [.grant, .backstop, .play].contains($0) }
         if !ours.isEmpty { center.stopMonitoring(ours) }
     }
 
-    private func shield(_ selection: FamilyActivitySelection) {
+    private func plan(_ selection: FamilyActivitySelection) -> ShieldPlan<ApplicationToken, ActivityCategoryToken> {
         // Communication and other always-allowed apps are taken out of the app
         // list and exempted from the category shield.
-        let plan = ShieldPlan.make(applications: selection.applicationTokens, categories: selection.categoryTokens, alwaysAllowed: alwaysAllowed)
-        let groups = plan.groups { (try? JSONEncoder().encode($0))?.base64EncodedString() ?? "" }
-        let before = store.shieldStores, stores = shieldStores(max(before, groups.count))
-        if groups.count > before { store.shieldStores = stores.count } // first, or a lost count would keep some locked
-        for (index, settings) in stores.enumerated() {
-            settings.shield.applications = index < groups.count ? groups[index] : nil
-        }
-        if groups.count < before { store.shieldStores = max(1, groups.count) }
-        settings.shield.applicationCategories = plan.categories.map { .specific($0, except: plan.categoryExceptions) }
-        // Websites are never shielded: browsers stay open (Wikipedia, school sites).
-        // Picked categories would otherwise block every site in them, in every
-        // browser. Cleared explicitly so an earlier version's web shields go away.
-        settings.shield.webDomains = nil
-        settings.shield.webDomainCategories = nil
+        ShieldPlan.make(applications: selection.applicationTokens, categories: selection.categoryTokens, alwaysAllowed: alwaysAllowed)
     }
 
-    /// The stores that hold the single apps: the lock's own, and more of them when there are many apps.
-    private func shieldStores(_ count: Int) -> [ManagedSettingsStore] {
-        [settings] + (1..<max(1, count)).map { ManagedSettingsStore(named: .init("org.opencozy.screen-time.\($0 + 1)")) }
-    }
-
-    private func unshield() {
-        for settings in shieldStores(store.shieldStores) { settings.shield.applications = nil }
-        settings.shield.applicationCategories = nil
-        settings.shield.webDomains = nil
-        settings.shield.webDomainCategories = nil
+    private func shield(_ selection: FamilyActivitySelection) {
+        let plan = plan(selection)
+        shields.put(plan.groups { (try? JSONEncoder().encode($0))?.base64EncodedString() ?? "" },
+                    categories: plan.categories.map { .specific($0, except: plan.categoryExceptions) })
     }
 
     /// Arms the grant schedule for `lockAt` and its backstop, unless the same ones
@@ -553,6 +632,21 @@ public struct ScreenTimeLock {
         try? center.startMonitoring(.backstop, during: DeviceActivitySchedule(
             intervalStart: backstop.startComponents(), intervalEnd: backstop.endComponents(), repeats: false), events: [:])
         return true
+    }
+
+    /// Has the monitor called while the chosen apps are used, until well after the window that was just armed. Best effort,
+    /// like the backstop: refused, it is tried again at the next reconcile.
+    private func watchUse(of selection: FamilyActivitySelection, clock: ClockReading) {
+        let center = schedules()
+        guard let lockAt = store.scheduledLockAt, let plan = MonitorPlan.use(now: clock.wall, lockAt: lockAt),
+              !Self.isArmed(center, .play, end: plan.end) else { return }
+        let steps = MonitorPlan.useSteps(window: lockAt.timeIntervalSince(clock.wall)).map { minutes in
+            (DeviceActivityEvent.Name("\(DeviceActivityName.play.rawValue).\(minutes)"),
+             DeviceActivityEvent(applications: selection.applicationTokens, categories: selection.categoryTokens,
+                                 threshold: DateComponents(hour: minutes / 60, minute: minutes % 60), includesPastActivity: false))
+        }
+        try? center.startMonitoring(.play, during: DeviceActivitySchedule(
+            intervalStart: plan.startComponents(), intervalEnd: plan.endComponents(), repeats: false), events: Dictionary(uniqueKeysWithValues: steps))
     }
 
     /// Whether the system still holds the grant schedule that locks at `lockAt`.

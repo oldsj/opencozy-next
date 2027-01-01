@@ -308,6 +308,7 @@ final class AppModel {
     /// unlocked behind another app. One that lay asleep was open for nobody.
     private func noteLateLock() {
         let clock = clockNow()
+        lock.checkTriedLock(clock: clock)
         guard UIApplication.shared.isProtectedDataAvailable, let since = lock.openTooLongSince(clock: clock) else { return }
         lock.store.lateLock = LateLock(over: since, locked: clock.wall)
     }
@@ -472,7 +473,7 @@ final class AppModel {
         // A parent ended time: "one more minute" ends with it, or the device would stay open for it.
         // What a parent opened on the device itself runs on: none of it is the child's.
         if screen.ending != nil { lock.store.oneMoreMinute = nil }
-        let outcome = lock.update(unlockedUntil: local)
+        let outcome = lock.update(unlockedUntil: local, said: screen.serverTime)
         apply(outcome)
         storeShieldContent(screen, receivedAt: receivedAt)
         // Without a readable selection nothing is locked, whatever was stored.

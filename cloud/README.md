@@ -5,6 +5,7 @@ way: [docs/cloudflare-plan.md](../docs/cloudflare-plan.md).
 
 ```text
 crates/rules     Points and time: plain functions, no Cloudflare
+crates/mcp       The protocol of Claude's own apps, as a copy: its first lines say of what
 crates/api       The contract in Rust: types, limits, who may call what. src/generated is made by `cargo xtask gen`
 crates/worker    The Worker (src/*.rs) and the household (src/household/*.rs)
 crates/xtask     The generator
@@ -67,8 +68,11 @@ example. The shared files get one line each, in alphabetical order.
    `Household::answer`, hold nothing while they wait, and then look at everything again. Rows with an end get a `clean`, called from `clean_up`. What a child did gets thinner with age in
    `thin.rs`: after 30 days only the day is left of a time (`day_only`), after a year no words. Nothing that is open, and
    nothing that keeps something from being paid twice, goes with it.
-7. **Notifications.** `push::parents(change, What::…)` tells the parents, `push::device(change, id)` wakes a child's
-   device. Both only write a job. An `Asked` is sent only while its item is in the inbox. When one leaves it other than
+7. **Notifications.** `push::parents(change, What::…)` tells the parents, `push::child(change, child, ForChild::…)` a child
+   on their own devices, and `push::device(change, id)` wakes a child's device without a word. All three only write a job.
+   Apple can read what we send, so it names nobody and nothing. A parent's phone asks for the real words and the buttons
+   before it shows them: `notices.rs` has them. A new kind goes into the test in `test/push.test.mjs` that looks for names.
+   An `Asked` is sent only while its item is in the inbox. When one leaves it other than
    by a parent's answer, say `Answered`. News that is told only once and that a parent must not miss is an alarm (`is_alarm`):
    it waits for the end of a mute and for a parent's first phone, and `still_true` says when it has no use any more. What ends by itself, a phone's sign-in or an
    installed app, is told a week before and on the last day (`ending.rs`), in spite of a mute that lasts longer. `local/outside/apple.mjs` stands in for Apple in tests and keeps what was sent.
@@ -529,3 +533,62 @@ of time can't be counted. One request counts for 100,000 tokens in and out at mo
 
 `local/outside/ai.mjs` plays the services in tests and in `make dev`: it takes any key that begins with `made-up-`, and is
 no AI. In `make dev` Maple House has it set up, and Harbor House can be. No real service has been asked yet.
+
+## A parent's own Claude
+
+The other way round: a parent adds this app to their own Claude as a connector, with the address `/mcp`, and asks there.
+`connector.rs` takes the messages, `household/claude.rs` has the yes and the limits, `household/claude_tools.rs` everything that
+Claude can see, and `household/claude_proposals.rs` what it proposes. It needs no AI help and no key. It is off until:
+
+- This server has an application for it at Access, `ACCESS_CLAUDE_AUDIENCE` in `wrangler.jsonc`. As shipped it is empty, and then
+  `/mcp` is a 404 and the pages don't show any of this.
+- Every parent has said yes to these terms (`TERMS`), another yes than for AI help. It is looked at with every message. One no, or a
+  new parent, turns it off for all, and a no deletes what waits.
+
+**Who it is:** Access signs in whoever connects Claude, and adds its token to each message. The address in it finds the parent, as
+at `/signin`. The tokens of the two applications open nothing of each other, and an assistant's key (`oca_`) doesn't open `/mcp`.
+Somebody who is no parent here gets a 403, because a 401 would make Claude ask them to sign in again and again. A message with an
+`Origin` comes from a web page and is refused.
+
+**What it sees** are the parts of AI help, from the same code, and `time`: each child's saved minutes for the iPad and for TV, what
+runs until when, and their allowed hours. Never the name of a parent, a device, a TV or a room. What Claude read stays in that
+parent's chats, and we can't delete it there. **Something new that a tool answers is one more thing that leaves this server:** change the
+words that parents say yes to, and raise both numbers, `TERMS` in `web/src/routes/claude/terms.ts` and in `claude.rs`.
+
+**What it can do** is propose meals and chores. A proposal is a row of its own and changes nothing. Each entry becomes a meal or a
+chore only when a parent adds it in the app, and then everything is looked at once more: the slot is still empty, the child is still
+there, the day isn't over, and there is no such chore yet. At most five wait, for seven days.
+
+**Limits:** 60 messages a minute and 600 an hour for each parent, 30 proposals an hour, 64 KB for a message, 48 KB of the family in
+an answer, and a million rows a day for each family: Cloudflare's free plan reads five million a day for the whole account. The log
+has the tool's name, how it went, the time and the sizes. A backup has none of this, and a restore asks everybody again.
+
+**What these limits don't stop:** a message that is refused still costs a request to the Worker, and one to an object once Access's
+token was good. So a Claude that is stuck in a loop and asks 1.2 times a second all day uses up the 100,000 requests a day that the
+free plan has for the whole account, and then the app is out until midnight UTC. Only a rate limit at Cloudflare, in front of
+`/mcp`, can hold that back (below). The free plan also has 100,000 rows written a day. Each message that counts takes at least one
+of them, which alone is up to 14,400 a day for each parent; one over a limit takes none.
+
+**What the owner sets at Cloudflare one day.** This comes from Cloudflare's and Claude's documentation, and **none of it has been
+tried**:
+
+1. In Access a second application for the path `/mcp` on the app's own host, with the same exact addresses as the first, and with
+   **managed OAuth** on. Claude then finds the sign-in by itself.
+2. Who may be sent back to: `https://claude.ai/api/mcp/auth_callback` for Claude on the web and the phone, and the addresses of this
+   computer (localhost and loopback) for Claude Code.
+3. An access token lasts 15 minutes, and the sign-in is renewed for up to 14 days.
+4. A rate limit for `/mcp`, before the next step turns it on. The free plan has
+   [one rule](https://developers.cloudflare.com/waf/rate-limiting-rules/#availability) for the whole domain, so the one that the app has
+   already ([Cost](../docs/cloudflare-plan.md#cost)) has to cover `/mcp` too. It counts for 10 seconds and then blocks for 10: with 10
+   messages in 10 seconds, the loop from above comes to about 47,000 a day.
+5. That application's audience tag as `ACCESS_CLAUDE_AUDIENCE`. If it is the same as `ACCESS_AUDIENCE`, `/mcp` stays closed.
+
+This comes after the app is online. `first/up.mjs` stops when it finds another application on the same host, also for `move`: remove
+this one first, and make it again for the new address.
+
+Not known before then: whether Access shows Claude the way to the sign-in (`/.well-known/oauth-authorization-server`) when its
+application covers only `/mcp`. This Worker answers 404 under `/.well-known/`. And whether Claude on the web and the phone gets
+through: there are reports that it doesn't, while Claude Code does.
+
+In `make dev` Maple House has it on. There a parent's address is the token:
+`claude mcp add --transport http cozy http://localhost:5173/mcp --header "Authorization: Bearer olive@example.test"`.

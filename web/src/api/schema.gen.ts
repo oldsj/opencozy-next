@@ -533,6 +533,115 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/claude": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether a parent's own Claude may read and propose, and who said yes
+         * @description It has nothing to do with AI help: neither needs the other, and each has a yes of its own.
+         *     `available` is false on a server that has no sign-in for Claude. Then nobody's Claude gets in, and the pages
+         *     don't show any of this.
+         *     In Claude, a parent adds a connector with the address `/mcp` on this host.
+         */
+        get: operations["getClaude"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/claude/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say yes or no to it, for oneself
+         * @description It is on while every parent's last answer is yes to these terms, so one parent's no turns it off for the whole
+         *     family, from Claude's next message on, and puts away every proposal that waits. A no always counts. For a yes,
+         *     `terms` is what the page showed: 409 `other_terms` if other terms count now. 422 `not_available` for a yes
+         *     while `available` is false.
+         */
+        put: operations["answerClaude"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/claude/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What waits for a parent's yes
+         * @description For every parent, whoever's Claude it was. At most five wait at a time. One is gone from here once all of it is
+         *     added, a parent has put it away, seven days are over, or its last day is. Empty while it is off.
+         */
+        get: operations["listClaudeProposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/claude/proposals/{proposalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Put a proposal away, for every parent
+         * @description What was added from it stays. 404 when it doesn't wait any more.
+         */
+        delete: operations["putAwayClaudeProposal"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/claude/proposals/{proposalId}/entries/{entryId}/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add one entry, exactly as it was shown
+         * @description Plans the meal or makes the chore as the caller, with the rules of setMeal and createChore. Everything is looked
+         *     at once more at that moment: 409 `already_added` the second time, and 409 with the entry's `problem` as its code
+         *     if it can't be added now. 404 when the proposal doesn't wait any more.
+         */
+        post: operations["addClaudeEntry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/views": {
         parameters: {
             query?: never;
@@ -869,6 +978,34 @@ export interface paths {
         post?: never;
         /** Stop pushes to this phone (it stays signed in) */
         delete: operations["unregisterPhonePush"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/phone/notifications/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `itemId` that the notification carries */
+                itemId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What a notification to this phone really says, and the buttons that answer it
+         * @description Apple can read what a notification carries, so it says only what kind of thing it is about, and an
+         *     `itemId`: an inbox item, a TV's question or a child's TV time. Before the phone shows it, the app
+         *     asks here, puts these words in place of those, and adds these buttons.
+         *
+         *     404 once there is nothing to say any more: it was answered or withdrawn, or is over. Then, and
+         *     after every other error, the notification keeps its own words and gets no buttons.
+         */
+        get: operations["getPhoneNotification"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2572,26 +2709,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/mcp": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Model Context Protocol (Streamable HTTP, stateless, JSON answers)
-         * @description One JSON-RPC message per request: `initialize`, `tools/list`, `tools/call`, `ping`, or a notification (answered 202 with no body). Only an assistant credential (`oca_` bearer) may call it; cookies never do. `tools/list` shows only the tools the credential's scopes allow. Each tool runs one operation of this API as the credential's adult, with that operation's rules: a tool that changes something takes a `requestId` (a UUID, sent as its Idempotency-Key), so a retry with the same `requestId` and arguments gets the recorded answer. A tool's error is a result with `isError` and `structuredContent.error {code, status, message}`. There are no sessions and no event stream; GET and DELETE are 405. Rate limited per address and per credential.
-         */
-        post: operations["callMcp"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2935,6 +3052,83 @@ export interface components {
         NewHelpQuestion: {
             text: string;
         };
+        /** @description When a parent's Claude last used one of its tools here. Missing when none did in the last 30 days. */
+        ClaudeLastAsked: {
+            /** Format: date-time */
+            at: string;
+            /** @description The parent whose Claude it was */
+            name: string;
+        };
+        Claude: {
+            available: boolean;
+            /** @description Every parent said yes to these terms, and it is available */
+            on: boolean;
+            /** @description Which words on the page count now */
+            terms: number;
+            /**
+             * @description The caller's own answer. `old` is a yes to other terms, which doesn't count. Missing when they never answered.
+             * @enum {string}
+             */
+            yours?: "yes" | "no" | "old";
+            /** @description The names of the parents whose yes is missing */
+            waitsFor: string[];
+            /**
+             * Format: date-time
+             * @description When the last yes came that turned it on. Missing while it is off.
+             */
+            since?: string;
+            lastAsked?: components["schemas"]["ClaudeLastAsked"];
+        };
+        ClaudeAnswer: {
+            yes: boolean;
+            terms: number;
+        };
+        /**
+         * @description Why it can't be added as things are now. Missing when it can. `slot_taken`: that day has a meal there by now.
+         *     `already_there`: this child has a chore with that title on that day, or on one of those weekdays.
+         *     `child_gone`: the child was archived or deleted. `day_over`: its day is.
+         * @enum {string}
+         */
+        ClaudeEntryProblem: "slot_taken" | "already_there" | "child_gone" | "day_over";
+        /**
+         * @description One thing to add with one tap. It has the fields of HelpSuggestion, so both are drawn the same way: `meal` has a
+         *     `date` and a `slot`; `chore` has a `childId`, `points`, and either `days` or a `date`. This server checked them.
+         *
+         *     `title` is the only text in here that Claude wrote, and what it wrote can come from an invitation or a page that
+         *     it read. Show it as plain text, in quotes, as Claude's words. Never in a heading, in a button or in a sentence of the
+         *     app's own.
+         */
+        ClaudeEntry: {
+            id: components["schemas"]["Id"];
+            /** @enum {string} */
+            kind: "meal" | "chore";
+            /** @description Claude's words, not the app's */
+            title: string;
+            /** Format: date */
+            date?: string;
+            slot?: components["schemas"]["MealSlot"];
+            childId?: components["schemas"]["Id"];
+            points?: number;
+            days?: components["schemas"]["Days"];
+            added: boolean;
+            problem?: components["schemas"]["ClaudeEntryProblem"];
+        };
+        ClaudeProposal: {
+            id: components["schemas"]["Id"];
+            /** Format: date-time */
+            at: string;
+            /**
+             * Format: date-time
+             * @description When it goes away by itself
+             */
+            until: string;
+            /** @description The parent whose Claude proposed it */
+            name: string;
+            entries: components["schemas"]["ClaudeEntry"][];
+        };
+        ClaudeProposalList: {
+            proposals: components["schemas"]["ClaudeProposal"][];
+        };
         /** @description From top to bottom */
         ViewCards: components["schemas"]["ViewCard"][];
         View: {
@@ -3125,6 +3319,22 @@ export interface components {
              * @description While in the future, this adult's phones get no alerts (silent updates still arrive)
              */
             pushMutedUntil: string | null;
+        };
+        PhoneNotificationButton: {
+            /**
+             * @description `approve` and `send_back` answer with approveInboxItem and rejectInboxItem, `time_…` with answerInboxItem, and `watch_…` with answerTvPrompt. An app leaves out one that it doesn't know.
+             * @enum {string}
+             */
+            does: "approve" | "send_back" | "time_30min" | "time_1h" | "time_all_day" | "time_no" | "watch_parents" | "watch_child" | "watch_not_now";
+            /** @description Who watches, with `watch_child` only */
+            childId?: components["schemas"]["Id"];
+            title: string;
+        };
+        PhoneNotification: {
+            title: string;
+            text: string;
+            /** @description In this order. None when there is nothing to answer, or only in the app */
+            buttons: components["schemas"]["PhoneNotificationButton"][];
         };
         PushMute: {
             /**
@@ -4312,6 +4522,7 @@ export interface components {
          *     `replaceHouseEvents` for an hour) instead of doing it again.
          */
         IdempotencyKey: string;
+        ProposalId: components["schemas"]["Id"];
         ItemId: components["schemas"]["Id"];
         ChildId: components["schemas"]["Id"];
         ConnectionId: components["schemas"]["Id"];
@@ -5537,6 +5748,163 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getClaude: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How it stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Claude"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Error"];
+        };
+    };
+    answerClaude: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "yes": true,
+                 *       "terms": 1
+                 *     }
+                 */
+                "application/json": components["schemas"]["ClaudeAnswer"];
+            };
+        };
+        responses: {
+            /** @description Noted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Claude"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listClaudeProposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaudeProposalList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Error"];
+        };
+    };
+    putAwayClaudeProposal: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                proposalId: components["parameters"]["ProposalId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Put away */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    addClaudeEntry: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Required on every state change. A retry with the same key, from the same caller with the
+                 *     same body, gets the first answer (for 7 days, for `reportHomeTiles` and
+                 *     `replaceHouseEvents` for an hour) instead of doing it again.
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                proposalId: components["parameters"]["ProposalId"];
+                entryId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Added */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
     listViews: {
         parameters: {
             query?: never;
@@ -6300,6 +6668,33 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            default: components["responses"]["Error"];
+        };
+    };
+    getPhoneNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `itemId` that the notification carries */
+                itemId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The words and the buttons */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhoneNotification"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             default: components["responses"]["Error"];
         };
     };
@@ -10317,56 +10712,6 @@ export interface operations {
             };
             413: components["responses"]["TooLarge"];
             422: components["responses"]["UnprocessableEntity"];
-            default: components["responses"]["Error"];
-        };
-    };
-    callMcp: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "jsonrpc": "2.0",
-                 *       "id": 1,
-                 *       "method": "tools/list"
-                 *     }
-                 */
-                "application/json": {
-                    /** @constant */
-                    jsonrpc: "2.0";
-                    id?: string | number;
-                    method: string;
-                    params?: Record<string, never>;
-                };
-            };
-        };
-        responses: {
-            /** @description The JSON-RPC response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": Record<string, never>;
-                };
-            };
-            /** @description A notification, accepted */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            413: components["responses"]["TooLarge"];
-            429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };
     };

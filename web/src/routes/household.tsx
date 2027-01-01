@@ -8,6 +8,7 @@ import { $api, errorMessage, useAttempts } from '../api/client';
 import { useDraft } from '../edits';
 import type { components } from '../api/schema.gen';
 import { RouterButtonLink } from '../link';
+import { ClaudePanel } from './claude/settings';
 import { EditError } from './edit-error';
 import { HelpPanel } from './help/start';
 import { useReauth } from './reauth';
@@ -37,7 +38,7 @@ export function HouseholdPage() {
   };
 
   return (
-    <TwoColumns secondary={<><HelpPanel /><Export /><SinceSwitch /></>}>
+    <TwoColumns keepPlace secondary={<><HelpPanel /><ClaudePanel /><Export /><SinceSwitch /></>}>
       <PageHeader title="Household" description="The name everyone sees, and the time zone the household’s day follows." />
       {household.data && (
         <HouseholdForm key={household.data.version} household={household.data} pending={save.isPending} onSave={(body) => { submit(household.data, body); }}>

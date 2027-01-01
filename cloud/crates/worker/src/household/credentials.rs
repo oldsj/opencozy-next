@@ -102,6 +102,22 @@ pub struct Caller {
 }
 
 impl Caller {
+    /// A parent's own Claude, which has no credential here. Only for looking: nothing is ever done as this one.
+    pub const fn for_claude(adult: Uuid) -> Self {
+        Self {
+            id: Uuid::nil(),
+            kind: Kind::Assistant,
+            adult: Some(adult),
+            device: None,
+            scopes: Vec::new(),
+            children: None,
+            signed_in: None,
+            until: None,
+            used: None,
+            wall: None,
+        }
+    }
+
     pub fn may_act_for(&self, child: Uuid) -> bool {
         self.children
             .as_ref()

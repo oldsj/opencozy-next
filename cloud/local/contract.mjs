@@ -43,5 +43,5 @@ export const SCOPES = [...new Set(operations.flatMap((one) => [...one.scopes, ..
 
 /** What nobody has written yet, as the household lists it. */
 const source = readFileSync(new URL("../crates/worker/src/household/mod.rs", import.meta.url), "utf8");
-const list = /pub const NOT_READY: &\[Operation\] = &\[(.*?)\n\];/s.exec(source)[1];
+const list = /pub const NOT_READY: &\[Operation\] = &\[(.*?)\];/s.exec(source)[1];
 export const notReady = new Set([...list.matchAll(/Operation::(\w)(\w+),/g)].map(([, first, rest]) => first.toLowerCase() + rest));

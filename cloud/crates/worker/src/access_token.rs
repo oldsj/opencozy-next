@@ -1,6 +1,9 @@
 //! Who is signing in: the token that Cloudflare Access adds to a request for `/signin`, checked again
 //! here. So a wrong route or a missing rule in Access lets nobody in, instead of everybody.
 //!
+//! A parent's own Claude brings one with every message to `/mcp`. It is from another application at Access, so neither
+//! opens what is behind the other.
+//!
 //! The check is the `jsonwebtoken` crate's: signature, issuer, audience and times. Ours are only the
 //! rules that this app adds (`Claims::fit`) and the keeping of Access's keys.
 //!
@@ -53,11 +56,10 @@ struct Claims {
 
 impl Claims {
     /// What this app asks beyond the crate's check. The crate takes a token that is for others too, or
-    /// from others too. And how fresh a sign-in has to be is this app's own rule.
+    /// from others too.
     fn fit(&self, issuer: &str, audience: &str, now: i64) -> bool {
         let ours_alone = self.iss == issuer && self.aud == [audience];
-        let just_made = self.iat <= now + i64::from(SKEW_S) && self.until() >= now;
-        ours_alone && just_made && !self.email.is_empty()
+        ours_alone && self.iat <= now + i64::from(SKEW_S) && !self.email.is_empty()
     }
 
     fn until(&self) -> i64 {
@@ -84,12 +86,38 @@ thread_local! {
     static KNOWN: RefCell<Known> = const { RefCell::new(Known { keys: Vec::new(), fetched: 0, asked: 0 }) };
 }
 
-/// `None` for anything but a token made for this app less than two minutes ago. The signature comes
-/// last, so nonsense never makes us ask Access for its keys.
+/// `None` for anything but a token made for `/signin` less than two minutes ago.
 pub async fn check(request: &Request, env: &Env) -> Result<Option<Checked>, Fault> {
+    let audience = settings::access_audience(env);
+    let just_made = |claims: &Claims, now| claims.until() >= now;
+    let proven = proven(request, env, audience, just_made).await?;
+    Ok(proven.map(|(claims, signed)| Checked {
+        token: hash(signed),
+        until: claims.until(),
+        address: claims.email,
+    }))
+}
+
+/// The address of whoever signed in for their own Claude, which is all that is known of them. The same token comes with
+/// each message until it runs out, so it is good more than once and until the time that Access wrote into it. Whether
+/// they are still a parent, and whether every parent said yes, is asked with each message (`household/claude.rs`).
+pub async fn check_for_claude(request: &Request, env: &Env) -> Result<Option<String>, Fault> {
+    let audience = settings::claude_audience(env);
+    let proven = proven(request, env, audience, |_, _| true).await?;
+    Ok(proven.map(|(claims, _)| claims.email))
+}
+
+/// What Access signed for this application, and the signed text. The signature comes last, so nonsense never makes us
+/// ask Access for its keys.
+async fn proven(
+    request: &Request,
+    env: &Env,
+    audience: Option<String>,
+    fits: impl Fn(&Claims, i64) -> bool,
+) -> Result<Option<(Claims, String)>, Fault> {
     let (Some(issuer), Some(audience), Some(token)) = (
         settings::access_issuer(env),
-        settings::access_audience(env),
+        audience,
         request.headers().get("Cf-Access-Jwt-Assertion")?,
     ) else {
         return Ok(None);
@@ -99,7 +127,8 @@ pub async fn check(request: &Request, env: &Env) -> Result<Option<Checked>, Faul
         return Ok(None);
     };
     let now_ms = now_ms();
-    let fits = claimed.claims.fit(&issuer, &audience, now_ms / 1000);
+    let now = now_ms / 1000;
+    let fits = claimed.claims.fit(&issuer, &audience, now) && fits(&claimed.claims, now);
     let (true, Algorithm::RS256, Some(id)) = (fits, claimed.header.alg, claimed.header.kid) else {
         return Ok(None);
     };
@@ -120,11 +149,7 @@ pub async fn check(request: &Request, env: &Env) -> Result<Option<Checked>, Faul
     ) else {
         return Ok(None);
     };
-    Ok(Some(Checked {
-        token: hash(signed),
-        until: proven.claims.until(),
-        address: proven.claims.email,
-    }))
+    Ok(Some((proven.claims, signed.to_owned())))
 }
 
 async fn key(id: &str, issuer: &str, now: i64) -> Result<Option<DecodingKey>, Fault> {

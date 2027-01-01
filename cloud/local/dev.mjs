@@ -3,6 +3,7 @@
 //
 // /signin asks who you want to be, as Cloudflare Access would ask who you are. For a parent the Worker then
 // gets a token as from Access. The wall and the children's pages come already paired.
+// /mcp is for a parent's own Claude, with that parent's address as its token.
 import { spawn } from "node:child_process";
 import { createServer, request } from "node:http";
 import { connect } from "node:net";
@@ -12,7 +13,7 @@ import { APP_NAME } from "./name.mjs";
 import { SCOPES } from "./contract.mjs";
 import { consent } from "./outside/google.mjs";
 import { somebody } from "./things/google.mjs";
-import { here, start, token } from "./world.mjs";
+import { claudeToken, here, start, token } from "./world.mjs";
 
 const { WEB_PORT, API_PORT } = process.env;
 const site = `http://localhost:${WEB_PORT}`;
@@ -89,6 +90,12 @@ const front = createServer((asked, answer) => {
   if (pathname === "/o/oauth2/v2/auth") {
     const back = consent(`https://accounts.google.com${asked.url}`, somebody);
     return answer.writeHead(303, { Location: `${site}${back.pathname}${back.search}` }).end();
+  }
+  if (pathname === "/mcp") {
+    // Access takes a token that it gave to Claude. Here a parent's address is that token.
+    const email = /^Bearer (\S+@\S+)$/.exec(asked.headers.authorization ?? "")?.[1];
+    if (!people.some((one) => email && one.email === email)) return answer.writeHead(401, { "WWW-Authenticate": "Bearer" }).end();
+    return pass(asked, answer, { "cf-access-jwt-assertion": claudeToken(email) });
   }
   if (pathname !== "/signin") return pass(asked, answer);
   const one = people[searchParams.get("as")];

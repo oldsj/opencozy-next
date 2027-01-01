@@ -51,7 +51,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': { target: `http://127.0.0.1:${process.env.API_PORT ?? '8080'}`, changeOrigin: true, ws: true },
-      '^/(signin|device/session)(\\?|$)': `http://127.0.0.1:${process.env.API_PORT ?? '8080'}`,
+      '^/(mcp|signin|device/session)(\\?|$)': `http://127.0.0.1:${process.env.API_PORT ?? '8080'}`,
     },
   },
   build: {

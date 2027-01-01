@@ -11,9 +11,12 @@
 @media (min-width: 761px) and (min-height: 901px) {
   :root[data-surface='kiosk'] .oc-app-frame { height: calc(100dvh - 3rem - env(safe-area-inset-top)); min-height: 0; }
 }
-@media (max-width: 27rem) {
+/* A larger reading size can leave less room than the viewport suggests. */
+.demo-strip { container-type: inline-size; }
+@container (max-width: 26rem) {
   .demo-strip > span:first-child:not(.demo-strip__must) { display: none; }
   .demo-strip > span:first-child:not(.demo-strip__must) ~ .demo-strip__actions { width: 100%; justify-content: space-around; gap: var(--space-xs); }
+  .demo-strip__actions button { white-space: normal; line-height: 1.2; }
 }
 .demo-strip ~ .oc-manage-shell { height: calc(100dvh - 3rem - env(safe-area-inset-top)); }
 .demo-options .oc-sheet__surface { width: min(100%, 28rem); }
