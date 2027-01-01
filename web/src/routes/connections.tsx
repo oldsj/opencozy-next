@@ -78,7 +78,7 @@ export function ConnectionsPage() {
   const reauth = useReauth();
 
   const [adding, setAdding] = useState(false);
-  // Not offered: an assistant. The server doesn't answer one yet (/mcp says 501).
+  // Not offered: an assistant. No program that would use its key exists yet, and a parent's own Claude doesn't need one.
   const kind = 'service' as Kind;
   const [name, setName] = useState('');
   const [scopes, setScopes] = useState<string[]>([]);

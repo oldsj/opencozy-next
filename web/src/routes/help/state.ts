@@ -1,6 +1,6 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 
-import { $api, errorCode, errorMessage, useAttempts } from '../../api/client';
+import { $api, errorCode, errorMessage, idempotencyKey } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 import { APP_NAME } from '../../app-name';
 import { retentionWarning, TERMS } from './terms';
@@ -71,7 +71,6 @@ export function useHelpUpdates() {
 
 export function useAnswerHelp() {
   const updates = useHelpUpdates();
-  const attempts = useAttempts();
   const answer = $api.useMutation('put', '/help/answer', {
     onSuccess: updates.replace,
     onError: updates.refresh,
@@ -80,8 +79,8 @@ export function useAnswerHelp() {
     if (!help.setup || answer.isPending) return;
     // The words that this page showed, which aren't always those that the server counts now.
     const body = { yes, terms: TERMS, service: help.setup.service, version: help.setup.version };
-    const attempt = JSON.stringify(body);
-    answer.mutate({ params: attempts.params(attempt), body }, { onSuccess: done, onSettled: attempts.settleIfAnswered(attempt) });
+    // A new key for every tap: to an old one the server only repeats what it said then, and a no would change nothing.
+    answer.mutate({ params: idempotencyKey(), body }, { onSuccess: done });
   };
   return { ...answer, decide };
 }

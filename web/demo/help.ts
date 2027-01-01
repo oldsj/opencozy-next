@@ -6,7 +6,7 @@ import { gone, must, ok, on, refuse } from './api';
 
 type S = components['schemas'];
 type Question = S['HelpQuestion'];
-type Family = {
+export type Family = {
   parents: () => S['Adult'][];
   children: () => S['Child'][];
   balance: (child: string) => number;
@@ -20,6 +20,20 @@ const id = () => crypto.randomUUID();
 const dateOf = (date: Date) => date.toLocaleDateString('en-CA');
 const dinner = (date: string, title: string): S['HelpSuggestion'] => ({ id: id(), kind: 'meal', date, slot: 'dinner', title, added: false });
 
+export function saturdayChores(kids: S['Child'][], now: Date) {
+  const date = addDays(dateOf(now), 6 - now.getDay());
+  const tasks = ['Fold the towels', 'Sweep the porch', 'Match the socks'];
+  return kids.slice(0, tasks.length).map((kid, i): S['HelpSuggestion'] => ({
+    id: id(), kind: 'chore', childId: kid.id, date, points: 5 - i, title: must(tasks[i]), added: false,
+  }));
+}
+
+export function nextDinners(family: Family, start: string) {
+  const titles = ['Lemon chicken and rice', 'Black bean tacos', 'Pasta with peas', 'Tomato soup and toast', 'Make-your-own pizzas', 'Baked potatoes and broccoli', 'Pancakes with berries'];
+  return family.mealWeek(addDays(start, 7)).days.flatMap(({ date, meals }, i) =>
+    meals.some((m) => m.slot === 'dinner') ? [] : [dinner(date, must(titles[i]))]);
+}
+
 function reply(family: Family, text: string): Pick<Question, 'answer' | 'state' | 'lookedAt' | 'suggestions' | 'problem'> {
   const answered = (answer: string, lookedAt: Question['lookedAt'], suggestions: Question['suggestions'] = []) =>
     ({ state: 'answered' as const, answer, lookedAt, suggestions });
@@ -32,11 +46,7 @@ function reply(family: Family, text: string): Pick<Question, 'answer' | 'state' 
     return answered(kids.map((k) => `${k.name} has ${String(family.balance(k.id))} points.`).join('\n') || 'There are no children on the list.', ['points']);
   }
   if (/chore|saturday/i.test(text)) {
-    const date = addDays(today, 6 - now.getDay());
-    const tasks = ['Fold the towels', 'Sweep the porch', 'Match the socks'];
-    const suggestions = kids.slice(0, tasks.length).map((kid, i): S['HelpSuggestion'] => ({
-      id: id(), kind: 'chore', childId: kid.id, date, points: 5 - i, title: must(tasks[i]), added: false,
-    }));
+    const suggestions = saturdayChores(kids, now);
     return answered(suggestions.length ? 'Here’s one small job for each child on Saturday.' : 'There are no children on the list.', ['day'], suggestions);
   }
   if (/tonight|today.*dinner|dinner.*today/i.test(text)) {
@@ -45,9 +55,7 @@ function reply(family: Family, text: string): Pick<Question, 'answer' | 'state' 
       : answered('How about a quick dinner with a pot of soup and warm sandwiches?', ['meals'], [dinner(today, 'Tomato soup and grilled cheese')]);
   }
   if (/next week|dinners|plan.*meal/i.test(text)) {
-    const titles = ['Lemon chicken and rice', 'Black bean tacos', 'Pasta with peas', 'Tomato soup and toast', 'Make-your-own pizzas', 'Baked potatoes and broccoli', 'Pancakes with berries'];
-    const suggestions = family.mealWeek(addDays(week.weekStart, 7)).days.flatMap(({ date, meals }, i) =>
-      meals.some((m) => m.slot === 'dinner') ? [] : [dinner(date, must(titles[i]))]);
+    const suggestions = nextDinners(family, week.weekStart);
     return answered(suggestions.length ? 'Here’s a dinner for each open night next week. I’ve kept the weeknights simple.' : 'You already have dinner planned for every night next week.', ['meals'], suggestions);
   }
   if (/tomorrow|this week|calendar/i.test(text)) {

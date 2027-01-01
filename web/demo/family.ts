@@ -3,8 +3,10 @@
 import type { components } from '../src/api/schema.gen';
 import { pagesFor } from './pages';
 import { creditsNow } from '../src/routes/tv';
+import { houseIds } from './house-ids';
 import { created, gone, must, ok, on, refuse } from './api';
-import { registerHelp } from './help';
+import { registerClaude } from './claude';
+import { registerHelp, type Family } from './help';
 
 type S = components['schemas'];
 type Credit = { id: string; source: 'redemption' | 'grant' | 'time_request'; redemptionId?: string; rewardTitle?: string; grantedBy?: string; minutes: number; seconds: number; usedSeconds: number; createdAt: string };
@@ -348,10 +350,12 @@ const event = (title: string, days: number, hour: number, children: string[]): S
 });
 const events = [event('Swimming', 0, 16, ['abby']), event('Dentist', 1, 9, ['ezra']), event('Dinner with friends', 2, 18, []), event('Library', 3, 15, ['noor'])];
 
-registerHelp({
+const family: Family = {
   parents: () => parents, children: live, balance, events, mealWeek, mealsFor,
   addChore: (item) => { chores.push(item); },
-});
+};
+registerHelp(family);
+export const claude = registerClaude({ ...family, chores: () => chores });
 
 on('get', '/auth/me', () => ok(me()));
 on('post', '/auth/logout', gone);
@@ -455,14 +459,14 @@ on('get', '/credentials', () => ok({ items: keys }));
 on('get', '/learning/rules', () => ok({ rules: [{ id: 'rule-1', activityKey: 'reading', points: 3, dailyLimit: 12, version: 1, archived: false }] }));
 on('get', '/learning/links', () => ok({ links: [] }));
 const kitchenView: S['View'] = { id: id(), name: 'Kitchen', mine: false, version: 1, cards: [{ kind: 'today', size: 'full' }, { kind: 'calendar', size: 'half' }, { kind: 'meals', size: 'half' }, { kind: 'home', size: 'full' }, { kind: 'tvs', size: 'full' }] };
-const houseCard = (houseCardId: string): S['ViewCard'] => ({ kind: 'house', houseCardId, size: 'half' });
+const houseCard = (card: keyof typeof houseIds): S['ViewCard'] => ({ kind: 'house', houseCardId: houseIds[card], size: 'half' });
 const deskView: S['View'] = {
   id: id(), name: 'Office', version: 1, mine: true, cards: [
-    houseCard('h2'), houseCard('h1'), houseCard('h13'), houseCard('h14'),
+    houseCard('cameras'), houseCard('bolt'), houseCard('garage'), houseCard('alarm'),
     { kind: 'tasks', size: 'half' }, { kind: 'hours', size: 'half' }, { kind: 'training', size: 'full' },
   ],
 };
-let views: S['View'][] = [kitchenView, deskView, { id: id(), name: 'Hallway', mine: false, version: 1, cards: [{ kind: 'calendar', size: 'full' }] }];
+let views: S['View'][] = [kitchenView, deskView, { id: id(), name: 'Hallway', mine: false, version: 1, cards: [{ kind: 'calendar', size: 'full' }, houseCard('lamps')] }];
 const wall: S['Display'] = { id: 'wall', name: 'Kitchen wall', scopes: ['today', 'tv', 'calendar', 'meals', 'home'], viewIds: [], madeBy: { id: 'adult-1', name: parent }, createdAt: iso(Date.now() - 30 * day), expiresAt: iso(Date.now() + 370 * day) };
 const desk: S['Display'] = {
   ...wall, id: 'desk', name: 'Office screen', owner: { id: me().adult.id, name: parent }, viewIds: [deskView.id],

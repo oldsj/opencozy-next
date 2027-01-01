@@ -352,8 +352,8 @@ function AllowedHoursSheet({ child, hours, onClose, onSaved }: { child: Child; h
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     const body = { allowedHours: limited ? h : null };
-    const attempt = `hours:${child.id}:${JSON.stringify(body)}`;
-    save.mutate({ params: { ...attempts.params(attempt), path: { childId: child.id } }, body }, { onSettled: attempts.settleIfAnswered(attempt) });
+    const attempt = `hours:${child.id}`;
+    save.mutate({ params: { ...attempts.setting(attempt, body), path: { childId: child.id } }, body }, { onSettled: attempts.settleIfAnswered(attempt) });
   };
   return (
     <EditSheet
@@ -434,7 +434,7 @@ function WebFilterForm({
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     const body = { gamePortals: domainsFromText(portals), games: domainsFromText(games) };
-    onSave(body, attempts.params(`web-filter:${JSON.stringify(body)}`));
+    onSave(body, attempts.setting('web-filter', body));
   };
   return (
     <form onSubmit={submit} className="grid max-w-xl gap-5" aria-label="Blocked websites">

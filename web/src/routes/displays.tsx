@@ -167,11 +167,9 @@ function ChooseViews({ display, views, me, onClose, onUnpair }: { onUnpair: () =
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     // With one that isn't in the list here yet, which another parent may just have added.
-    const body = { viewIds };
-    const attempt = JSON.stringify(body);
     save.mutate(
-      { params: { ...attempts.params(attempt), path: { displayId: display.id } }, body },
-      { onSettled: attempts.settleIfAnswered(attempt), onSuccess: onClose },
+      { params: { ...attempts.setting('views', viewIds), path: { displayId: display.id } }, body: { viewIds } },
+      { onSettled: attempts.settleIfAnswered('views'), onSuccess: onClose },
     );
   };
   return (

@@ -1,8 +1,8 @@
 //! What a household does by itself at a certain time. It has one alarm, set to the job that is due
 //! next, and sleeps until then.
 use super::{
-    Household, backup, calendar, commands, credentials, devices, ending, google, help, house,
-    locks, push, restore, screen_time, sessions, thin, tvs, wakes,
+    Household, backup, calendar, claude, commands, credentials, devices, ending, google, help,
+    house, locks, push, restore, screen_time, sessions, thin, tvs, wakes,
     work::{Change, Look},
 };
 use crate::fault::Fault;
@@ -174,6 +174,7 @@ pub fn clean_up_daily(change: &Change) -> Result<(), Fault> {
 /// Throws away what has ended. One line per area that has such rows.
 fn clean_up(change: &Change) -> Result<(), Fault> {
     calendar::clean(change)?;
+    claude::clean(change)?;
     commands::clean(change)?;
     credentials::clean(change)?;
     devices::clean(change)?;

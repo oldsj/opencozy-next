@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/api", "crates/rules", "crates/worker", "crates/xtask"]
+members = ["crates/api", "crates/mcp", "crates/rules", "crates/worker", "crates/xtask"]
 
 # Debug information fills the disk, and a panic says its file and line without it.
 [profile.dev]

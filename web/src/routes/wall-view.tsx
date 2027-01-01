@@ -1,6 +1,7 @@
+import { House } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-import { EmptyState, Notice } from '@app/design';
+import { EmptyState, Notice, Widget } from '@app/design';
 
 import type { Child } from '../api/client';
 import type { components } from '../api/schema.gen';
@@ -36,15 +37,21 @@ export function WallView({ session, page, atHome, at, kids = [], day }: {
   const cards = atHome ? [] : page?.cards ?? standard();
   const slots: Slot[] = [];
   const here = new Set<KnownKind>();
+  // Without a house, or while it is silent, nobody can tell whether a card is gone.
+  // With one the text is the same for a card that is gone and one that isn't for this screen.
+  const missing = !local && checking ? 'Checking the house…'
+    : local?.view.house === 'connected' ? 'This card isn’t available here. A parent can take it off this page.'
+    : 'Can’t reach the house.';
   let hasLocal = false;
   for (const card of cards) {
     const { kind, size, childId } = card;
     const id = cardKey(card);
     if (kind === 'house') {
-      const item = localCard(card, session?.scopes ?? [], local?.catalog);
-      if (!local || !item) continue;
+      if (!session?.scopes.includes('home')) continue;
+      const item = localCard(card, session.scopes, local?.catalog);
       hasLocal = true;
-      slots.push({ id, size, content: <local.HouseCard item={item} wall /> });
+      slots.push({ id, size, content: local && item ? <local.HouseCard item={item} wall />
+        : <Widget title={cardLabels.house.title} icon={House}><p>{missing}</p></Widget> });
     } else if (isKnown(kind) && allowed(kind)) {
       here.add(kind);
       slots.push({

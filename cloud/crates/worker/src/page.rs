@@ -11,6 +11,7 @@ pub fn is_one(path: &str) -> bool {
         "/signin",
         "/device/session",
         "/assets/",
+        "/mcp",
         "/.well-known/",
     ];
     let mut parts = path.rsplit('/');

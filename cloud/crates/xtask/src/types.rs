@@ -27,8 +27,6 @@ pub enum Shape {
     },
     /// An object that may hold anything.
     Open,
-    /// One of a few plain kinds.
-    Either(Vec<Shape>),
     OrNull(Box<Shape>),
 }
 
@@ -37,7 +35,6 @@ pub struct Text {
     least: Option<u64>,
     most: Option<u64>,
     pattern: Option<String>,
-    exactly: Option<String>,
 }
 
 impl Shape {
@@ -51,8 +48,7 @@ impl Shape {
             Self::Whole { .. } => "i64".into(),
             Self::Named(name) => name.clone(),
             Self::List { of, .. } => format!("Vec<{}>", of.rust()),
-            Self::Open => "Map<String, Value>".into(),
-            Self::Either(_) => "Value".into(),
+            Self::Open => "serde_json::Map<String, serde_json::Value>".into(),
             Self::OrNull(of) => format!("Option<{}>", of.rust()),
         }
     }
@@ -69,9 +65,6 @@ impl Shape {
                 }
                 if let Some(pattern) = &text.pattern {
                     code += &format!("pattern({name:?}, {it}, {pattern:?})?;\n");
-                }
-                if let Some(word) = &text.exactly {
-                    code += &format!("exactly({name:?}, {it}, {word:?})?;\n");
                 }
             }
             Self::Whole { least, most } if least.is_some() || most.is_some() => {
@@ -95,16 +88,6 @@ impl Shape {
                 if !each.is_empty() {
                     code += &format!("for one in {it} {{ {each} }}\n");
                 }
-            }
-            Self::Either(kinds) => {
-                let kinds: Vec<String> = kinds
-                    .iter()
-                    .map(|kind| match kind {
-                        Self::Text(text) => format!("Kind::Text({})", most(text.most)),
-                        _ => "Kind::Whole".into(),
-                    })
-                    .collect();
-                code = format!("either({name:?}, {it}, &[{}])?;\n", kinds.join(", "));
             }
             Self::OrNull(of) => {
                 let (mut of, mut pattern) = (of, "Some(one)".to_owned());
@@ -147,7 +130,7 @@ impl<'a> Types<'a> {
 
     pub fn write(&self) -> String {
         let mut all = String::from(
-            "use crate::limits::*;\nuse jiff::{Timestamp, civil::Date};\nuse serde::{Deserialize, Serialize};\nuse serde_json::{Map, Value};\nuse uuid::Uuid;\n\n",
+            "use crate::limits::*;\nuse jiff::{Timestamp, civil::Date};\nuse serde::{Deserialize, Serialize};\nuse uuid::Uuid;\n\n",
         );
         all.extend(self.made.values().map(|(_, code)| code.as_str()));
         all
@@ -225,13 +208,12 @@ impl<'a> Types<'a> {
                 self.choice(of, name)
             }
             "string" => {
-                only(&["minLength", "maxLength", "pattern", "format", "const"])?;
+                only(&["minLength", "maxLength", "pattern", "format"])?;
                 let word = |key: &str| of.get(key).and_then(Value::as_str).map(str::to_owned);
                 let text = Text {
                     least: whole("minLength")?,
                     most: whole("maxLength")?,
                     pattern: word("pattern"),
-                    exactly: word("const"),
                 };
                 let plain = text == Text::default();
                 match word("format").as_deref() {
@@ -259,7 +241,7 @@ impl<'a> Types<'a> {
         }
     }
 
-    /// Something or null, or one of a few plain kinds.
+    /// Something or null.
     fn one_of(&mut self, all: &[Value], name: &str) -> Fallible<Shape> {
         let null = json!({"type": "null"});
         if let [one, other] = all
@@ -268,28 +250,7 @@ impl<'a> Types<'a> {
             let one = if *one == null { other } else { one };
             return Ok(Shape::OrNull(Box::new(self.shape(one, name)?)));
         }
-        let kinds: Vec<Shape> = all
-            .iter()
-            .map(|one| self.shape(one, name))
-            .collect::<Fallible<_>>()?;
-        let plain = |kind: &Shape| match kind {
-            Shape::Text(text) => {
-                *text
-                    == Text {
-                        most: text.most,
-                        ..Text::default()
-                    }
-            }
-            Shape::Whole {
-                least: None,
-                most: None,
-            } => true,
-            _ => false,
-        };
-        match kinds.iter().all(plain) {
-            true => Ok(Shape::Either(kinds)),
-            false => Err("oneOf is only something or null, or plain text or a number".into()),
-        }
+        Err("oneOf is only something or null".into())
     }
 
     /// One object with everything that these have.
