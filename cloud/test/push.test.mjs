@@ -332,6 +332,17 @@ test("an iPad is woken until it has locked, and nobody wakes one that did", asyn
   await until(async () => (await home.rows("SELECT json_quote(key) AS json FROM job WHERE kind IN ('wake_ipads', 'send_push')")).length === 0);
   assert.equal(silent(slow), woken);
   assert.equal((await apple.to(slow)).length, woken + 1);
+
+  // Two parents end it before an iPad has locked: both times the child reads the same.
+  assert.equal((await home.adult.post(`${time}/grant`, { minutes: 30, startNow: true })).status, 200);
+  assert.ok((await sleeps.get(time)).body.unlockedUntil);
+  for (const _ of ["Olive", "Ash"]) {
+    assert.equal((await home.adult.post(`${time}/end`, { scope: "now", refund: true })).status, 200);
+    await home.pass(1);
+    await home.quiet();
+  }
+  const titles = apple.sent.filter(({ to, type }) => to === slow && type === "alert").map(({ payload }) => payload.aps.alert.title);
+  assert.deepEqual(titles, Array(3).fill("iPad time is over"));
 });
 
 test("a warning that is sent once waits for the end of a mute and for a parent's first phone, while it is true", async () => {

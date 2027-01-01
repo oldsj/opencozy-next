@@ -397,7 +397,9 @@ fn end(
         EndScreenTimeBodyScope::Queued => (End::Queued, EndResultScope::Queued),
     };
     let (windows, cut, back, kept, ran) = changed(change, caller, child, |ipad| {
-        let ran = ipad.unlocked_until(now).is_some();
+        // Also when another parent has ended it and the iPad hasn't locked yet.
+        let runs = |w: &Unlock| w.starts <= now.at && w.ends > now.at;
+        let ran = ipad.windows.iter().any(runs);
         let back = ipad.end_early(what, wanted.refund, now)?.put_back;
         let ending = ipad.windows.iter().filter(|w| w.ending.is_some());
         let unused: Vec<_> = ending.map(|w| w.ends - w.starts.max(now.at)).collect();
