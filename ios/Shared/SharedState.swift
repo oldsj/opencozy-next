@@ -69,10 +69,23 @@ public struct UnlockState: Codable, Equatable, Sendable {
     public var unlockedUntil: Date?
     /// Clocks at the sync that produced this window.
     public var synced: ClockReading
+    /// The server's own time when it said so. Nil for a window that no server gave.
+    public var said: Date?
 
-    public init(unlockedUntil: Date?, synced: ClockReading) {
+    public init(unlockedUntil: Date?, synced: ClockReading, said: Date? = nil) {
         self.unlockedUntil = unlockedUntil
         self.synced = synced
+        self.said = said
+    }
+
+    /// The same without its window.
+    var ended: UnlockState { UnlockState(unlockedUntil: nil, synced: synced, said: said) }
+
+    /// What the server's clock shows by now, at the latest: also if somebody has set this device's clock back since.
+    func serverTime(at clock: ClockReading) -> Date {
+        let sameBoot = synced.bootSession != nil && synced.bootSession == clock.bootSession
+        let passed = max(clock.wall.timeIntervalSince(synced.wall), sameBoot ? clock.monotonic - synced.monotonic : 0)
+        return (said ?? synced.wall).addingTimeInterval(passed)
     }
 
     /// Wall-clock time the window was synced; kept for display.
@@ -191,6 +204,7 @@ public struct SharedStore: Sendable {
     private static let tokensVoidKey = "tokensVoid.v1"
     private static let shieldStoresKey = "shieldStores.v1"
     private static let monitorCalledKey = "monitorCalled.v1"
+    private static let timeOverKey = "timeOver.v1"
 
     private let suiteName: String?
 
@@ -229,9 +243,22 @@ public struct SharedStore: Sendable {
         nonmutating set { defaults?.set(newValue, forKey: Self.detectedCommunicationKey) }
     }
 
+    /// The server's window. It is gone once a notification has said that time was over after the server gave it (`timeOver`).
     public var unlockState: UnlockState? {
-        get { decode(UnlockState.self, Self.unlockKey) }
+        get {
+            guard let state = decode(UnlockState.self, Self.unlockKey) else { return nil }
+            if let timeOver, state.said ?? state.synced.wall <= timeOver { return state.ended }
+            return state
+        }
         nonmutating set { encode(newValue, Self.unlockKey) }
+    }
+
+    /// When the child's time was last over, by the server's clock, as a notification said. Only the notification extension
+    /// writes it, and it never writes the window itself. So an answer from before, which the app is just storing,
+    /// can't open the device again, and time that was given since stays.
+    public var timeOver: Date? {
+        get { decode(Date.self, Self.timeOverKey) }
+        nonmutating set { encode(newValue, Self.timeOverKey) }
     }
 
     /// The child `unlockState` and what the shield queued belong to. Kept when the device locks. Missing until

@@ -58,6 +58,8 @@ public enum LockDecision: Equatable, Sendable {
         case intervalStart
         /// `intervalWillEndWarning` / `intervalDidEnd` in the extension.
         case intervalEnd
+        /// The notification extension. It shields an expired window, and never arms or opens.
+        case notice
     }
 
     /// An end callback with this little left shields outright, so minute rounding
@@ -79,7 +81,7 @@ public enum LockDecision: Equatable, Sendable {
         let lockAt = clock.wall.addingTimeInterval(remaining)
         switch context {
         case .ordinary: return .keepArmed(lockAt: lockAt)
-        case .intervalStart: return .unchanged
+        case .intervalStart, .notice: return .unchanged
         case .intervalEnd: break
         }
         // Arming overwrites the previous schedule, whose end may fire at once. That
@@ -153,7 +155,8 @@ public enum OpenedByParent {
 }
 
 /// Applies or lifts the shield and keeps the DeviceActivity schedule in step with
-/// the stored unlock window. Used by the app and the DeviceActivityMonitor extension.
+/// the stored unlock window. Used by the app, the DeviceActivityMonitor extension, the shield's button and the
+/// notification extension, which may all be here at once.
 public struct ScreenTimeLock {
     public enum Outcome: Equatable, Sendable {
         case shielded
@@ -285,9 +288,14 @@ public struct ScreenTimeLock {
     /// Without a selection it fails closed (portals and games blocked).
     @discardableResult
     public func reconcile(clock: ClockReading = .now(), context: LockDecision.Context = .ordinary) -> Outcome {
-        let outcome = reconcileShield(clock: clock, context: context)
-        let open = if case .unlocked = outcome { true } else { false }
-        applyWebFilter(windowOpen: open)
+        var outcome = reconcileShield(clock: clock, context: context)
+        if case .unlocked = outcome {
+            if context != .notice { applyWebFilter(windowOpen: true) }
+            // Another process may have locked it in the meantime.
+            if store.openUntil == nil { outcome = .shielded }
+        }
+        let isOpen = if case .unlocked = outcome { true } else { false }
+        if !isOpen { applyWebFilter(windowOpen: false) }
         return outcome
     }
 
@@ -340,7 +348,8 @@ public struct ScreenTimeLock {
         case .unchanged:
             let left = LockDecision.remaining(state: state, bonus: store.oneMoreMinute, parent: store.openedByParent, clock: clock)
             let lockAt = clock.wall.addingTimeInterval(left ?? 0)
-            return store.openUntil != nil ? .unlocked(until: lockAt) : openAsCalled(until: lockAt, selection, clock: clock)
+            if store.openUntil != nil { return .unlocked(until: lockAt) }
+            return context == .notice ? .shielded : openAsCalled(until: lockAt, selection, clock: clock)
         case .keepArmed(let lockAt), .rearm(let lockAt):
             // The end of a schedule that the app has just replaced. Nothing is open, and arming is the app's.
             if context == .intervalEnd, store.openUntil == nil { return openAsCalled(until: lockAt, selection, clock: clock) }
@@ -354,7 +363,7 @@ public struct ScreenTimeLock {
                     store.openedByParent = nil
                     return reconcileShield(clock: clock, context: context)
                 }
-                if let state { store.unlockState = UnlockState(unlockedUntil: nil, synced: state.synced) }
+                if let state { store.unlockState = state.ended }
                 store.oneMoreMinute = nil
                 shieldAfterWindow(selection)
                 return .shielded
@@ -381,7 +390,8 @@ public struct ScreenTimeLock {
         if UnlockPolicy.remaining(store.unlockState, clock: clock) != nil { OneMoreMinute.serverWindowOpened(store: store) }
         store.openUntil = lockAt
         unshield()
-        // The app and the monitor can be here at once. If one of them ended the time meanwhile, it stays locked.
+        // The app and its extensions can be here at once. If one of them ended the time meanwhile, it stays locked. The
+        // notification extension first writes that it is over and then shields, so either it is seen here or it shields after this.
         guard LockDecision.remaining(state: store.unlockState, bonus: store.oneMoreMinute, parent: store.openedByParent, clock: clock) != nil else {
             shieldAfterWindow(selection)
             return .shielded
@@ -414,6 +424,18 @@ public struct ScreenTimeLock {
         let isRound = DeviceActivityName.rounds.contains(activity)
         let endsWindow = (call == .warning || call == .end) && activity != .play && !isRound
         return reconcile(clock: clock, context: endsWindow ? .intervalEnd : .intervalStart)
+    }
+
+    /// A notification says that the child's time was over at `over`, by the server's clock. Shields whatever is over now.
+    /// Time that was given since, what a parent opened behind the PIN and "one more minute" run on, and where no apps are
+    /// chosen, as on a parent's phone, nothing happens.
+    @discardableResult
+    public func heard(over: Date, clock: ClockReading = .now()) -> Outcome? {
+        guard selection?.isEmpty == false else { return nil }
+        // A time far ahead would void what is given later. A minute is for clocks that aren't quite the same.
+        let over = min(over, (store.unlockState?.serverTime(at: clock) ?? clock.wall).addingTimeInterval(60))
+        if over > store.timeOver ?? .distantPast { store.timeOver = over }
+        return reconcile(clock: clock, context: .notice)
     }
 
     /// Time runs and its schedule is armed, but iOS hasn't called the monitor yet, so it is still locked.
@@ -487,10 +509,10 @@ public struct ScreenTimeLock {
         LockDecision.remaining(state: store.unlockState, bonus: store.oneMoreMinute, clock: clock).map(clock.wall.addingTimeInterval)
     }
 
-    /// Records a fresh server window (already in local time) and reconciles.
+    /// Records a fresh server window (already in local time) and reconciles. `said`: the server's time of its answer.
     @discardableResult
-    public func update(unlockedUntil: Date?, clock: ClockReading = .now()) -> Outcome {
-        store.unlockState = UnlockState(unlockedUntil: unlockedUntil, synced: clock)
+    public func update(unlockedUntil: Date?, said: Date? = nil, clock: ClockReading = .now()) -> Outcome {
+        store.unlockState = UnlockState(unlockedUntil: unlockedUntil, synced: clock, said: said)
         return reconcile(clock: clock)
     }
 

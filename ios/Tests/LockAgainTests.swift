@@ -3,12 +3,14 @@ import Foundation
 import Testing
 @testable import OpenCozy
 
-/// The ways to lock again when iOS forgets the end of a window: calls while the apps are used. None of
+/// The ways to lock again when iOS forgets the end of a window: calls while the apps are used, and a notification. None of
 /// them may open anything, or change what is right.
 struct LockAgainTests {
     private static let start = ClockReading(wall: Date(timeIntervalSince1970: 1_800_000_000), monotonic: 5_000, bootSession: "boot-a", timeZone: "UTC")
     private static func at(_ minutes: Double) -> ClockReading { start.advanced(by: minutes * 60) }
     private static func until(_ minutes: Double) -> ScreenTimeLock.Outcome { .unlocked(until: at(minutes).wall) }
+    /// This device's clock is two minutes ahead of the server's.
+    private static func server(_ minutes: Double) -> Date { at(minutes - 2).wall }
 
     private let system = StandInSystem()
     private let lock: ScreenTimeLock
@@ -18,7 +20,7 @@ struct LockAgainTests {
 
     /// The child has time from minute 0.
     private func open(for minutes: Double) {
-        #expect(lock.update(unlockedUntil: Self.at(minutes).wall, clock: Self.at(0)) == Self.until(minutes))
+        #expect(lock.update(unlockedUntil: Self.at(minutes).wall, said: Self.server(0), clock: Self.at(0)) == Self.until(minutes))
     }
 
     // MARK: Use of the apps
@@ -42,7 +44,7 @@ struct LockAgainTests {
         lock.called(.use, for: .play, clock: Self.at(2))
         #expect(system.started == started)
         // More time: the steps reach past the new end.
-        lock.update(unlockedUntil: Self.at(90).wall, clock: Self.at(3))
+        lock.update(unlockedUntil: Self.at(90).wall, said: Self.server(3), clock: Self.at(3))
         #expect(system.end(of: .play) == Self.at(90 + 24 * 60).wall)
         #expect(system.steps[.play] == MonitorPlan.useSteps(window: 87 * 60))
         lock.lockNow()
@@ -81,5 +83,75 @@ struct LockAgainTests {
         #expect(lock.called(call, for: .play, clock: Self.at(20)) == Self.until(30))
         lock.closeForParent(clock: Self.at(21))
         #expect(lock.called(call, for: .play, clock: Self.at(22)) == .shielded)
+    }
+
+    // MARK: The notification
+
+    @Test func aNoticeLocksTheWindowFromBeforeIt() {
+        open(for: 60)
+        #expect(lock.heard(over: Self.server(10), clock: Self.at(10)) == .shielded)
+        #expect(store.openUntil == nil && lock.childsTime(clock: Self.at(10)) == nil)
+        // An answer from before, which the app is only now storing, and a call for the old schedule.
+        #expect(lock.update(unlockedUntil: Self.at(60).wall, said: Self.server(9), clock: Self.at(10.1)) == .shielded)
+        #expect(lock.called(.start, for: .grant, clock: Self.at(11)) == .shielded)
+    }
+
+    /// Setting the clock locks by itself. Setting it right again must not bring back what was over in the meantime.
+    @Test func aNoticeCountsAlsoWhileTheClockIsSetBack() {
+        open(for: 60)
+        var back = Self.at(10)
+        back.wall.addTimeInterval(-3600)
+        #expect(lock.heard(over: Self.server(10), clock: back) == .shielded)
+        #expect(lock.reconcile(clock: Self.at(11)) == .shielded)
+    }
+
+    @Test func aNoticeLeavesTimeThatWasGivenSince() {
+        open(for: 60)
+        lock.heard(over: Self.server(10), clock: Self.at(10))
+        #expect(lock.update(unlockedUntil: Self.at(50).wall, said: Self.server(11), clock: Self.at(11)) == Self.until(50))
+        let started = system.started
+        // The same again, an older one, and one that names a time to come.
+        for over in [10.0, 5] { #expect(lock.heard(over: Self.server(over), clock: Self.at(12)) == Self.until(50)) }
+        #expect(system.started == started)
+        #expect(lock.heard(over: Self.server(900), clock: Self.at(13)) == .shielded)
+        #expect(lock.update(unlockedUntil: Self.at(50).wall, said: Self.server(15), clock: Self.at(15)) == Self.until(50))
+        #expect(lock.heard(over: Self.server(50), clock: Self.at(50.1)) == .shielded, "the natural end, which nothing else has called for")
+    }
+
+    @Test func aNoticeLeavesAParentsThirtyMinutes() {
+        open(for: 60)
+        lock.openForParent(clock: Self.at(40))
+        #expect(lock.heard(over: Self.server(45), clock: Self.at(45)) == Self.until(70))
+        #expect(lock.openedByParent(clock: Self.at(45)) == Self.at(70).wall)
+        #expect(lock.called(.end, for: .grant, clock: Self.at(70)) == .shielded)
+    }
+
+    @Test func aNoticeOfTheEndLeavesTheMinuteThatWasJustPressed() {
+        open(for: 20)
+        lock.called(.end, for: .grant, clock: Self.at(20))
+        #expect(lock.useOneMoreMinute(clock: Self.at(20.05)) == Self.until(21.05))
+        #expect(lock.heard(over: Self.server(20), clock: Self.at(20.1)) == Self.until(21.05))
+        #expect(lock.called(.use, for: .play, clock: Self.at(21.1)) == .shielded)
+    }
+
+    /// It waits for iOS to call the monitor. A notification isn't that call.
+    @Test func aNoticeOpensNothing() {
+        system.calls = false
+        lock.update(unlockedUntil: Self.at(60).wall, said: Self.server(0), clock: Self.at(0))
+        #expect(lock.heard(over: Self.server(-5), clock: Self.at(1)) == .shielded)
+        lock.monitorCalled()
+        #expect(lock.heard(over: Self.server(-5), clock: Self.at(1)) == .shielded)
+        #expect(lock.called(.start, for: .grant, clock: Self.at(1)) == Self.until(60))
+    }
+
+    @Test func withoutChosenAppsANoticeDoesNothing() {
+        store.selectionData = nil
+        #expect(lock.heard(over: Self.server(0), clock: Self.at(0)) == nil)
+        #expect(store.timeOver == nil)
+    }
+
+    @Test func onlyANoticeThatTimeIsOverNamesAnEnd() {
+        #expect(Notice.over(in: ["aps": [:], "opencozy": ["type": "sync", "over": 1_800_000_000]]) == Self.at(0).wall)
+        #expect(Notice.over(in: ["opencozy": ["type": "approval.pending", "itemId": NoticeTests.item]]) == nil)
     }
 }

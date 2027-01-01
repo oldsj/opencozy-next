@@ -472,7 +472,7 @@ final class AppModel {
         // A parent ended time: "one more minute" ends with it, or the device would stay open for it.
         // What a parent opened on the device itself runs on: none of it is the child's.
         if screen.ending != nil { lock.store.oneMoreMinute = nil }
-        let outcome = lock.update(unlockedUntil: local)
+        let outcome = lock.update(unlockedUntil: local, said: screen.serverTime)
         apply(outcome)
         storeShieldContent(screen, receivedAt: receivedAt)
         // Without a readable selection nothing is locked, whatever was stored.
