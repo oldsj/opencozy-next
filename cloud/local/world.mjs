@@ -125,7 +125,7 @@ export async function start({ config, secrets, site = SITE, beside = [] } = here
     const answer = await server.fetch(`${site}/api${path}`, { headers: { Upgrade: "websocket", ...headers } });
     const { status, webSocket } = answer;
     if (status !== 101) throw new Error(`${path}: ${status} ${(await answer.json()).error.code}`);
-    const socket = { said: [], closed: undefined, send: (text) => webSocket.send(text) };
+    const socket = { said: [], closed: undefined, send: (text) => webSocket.send(text), close: () => webSocket.close() };
     const until = async (done) => {
       for (const end = Date.now() + 5_000; !done(); await wait(5)) if (Date.now() > end) throw new Error("nothing came");
     };

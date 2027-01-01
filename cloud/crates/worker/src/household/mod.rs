@@ -457,12 +457,13 @@ impl Household {
     }
 
     async fn listen(&self, asked: &Asked) -> Result<Response, Fault> {
+        // First for every one of them: `admit` notes that a device was seen.
+        if !credentials::signature_fits(&self.store, asked, self.at()?).await? {
+            return Err(sign_in_first());
+        }
         if let Found::Operation(Operation::OpenHouseLine, _) = api::find(&asked.method, &asked.path)
         {
             return line::open(self, asked).await;
-        }
-        if !credentials::signature_fits(&self.store, asked, self.at()?).await? {
-            return Err(sign_in_first());
         }
         // Nothing waits between the check and the open socket, or the credential could end unnoticed.
         let now = self.now()?;

@@ -35,6 +35,8 @@ const RENEW: &str = "renew";
 const RENEW_EVERY_S: i64 = 5;
 /// For one household. A house needs one for each of its keys.
 const MOST: usize = 8;
+/// The same with those that are closed here but not yet at the other end. The runtime keeps them until then.
+const MOST_KEPT: usize = 32;
 /// How long the line goes by what the Directory said: the first `renew` after that has it asked again. The Worker
 /// remembers it for a minute (`front.rs`), and with a `renew` every 25 seconds this is less.
 const ASK_DIRECTORY_S: i64 = 30;
@@ -64,9 +66,14 @@ pub fn is_one(tags: &[String]) -> bool {
     tags.iter().any(|tag| tag == TAG)
 }
 
-/// Also those that are closing already. Nothing that is sent to one of them arrives.
-fn lines(state: &State) -> Vec<WebSocket> {
-    state.get_websockets_with_tag(TAG)
+/// Whether it is still open on this side. What a closed one says doesn't count, and it hears nothing.
+fn is_open(line: &WebSocket) -> bool {
+    line.as_ref().ready_state() == web_sys::WebSocket::OPEN
+}
+
+fn lines(state: &State) -> impl Iterator<Item = WebSocket> {
+    let all = state.get_websockets_with_tag(TAG);
+    all.into_iter().filter(is_open)
 }
 
 pub async fn open(household: &Household, asked: &Asked) -> Result<Response, Fault> {
@@ -79,11 +86,11 @@ pub async fn open(household: &Household, asked: &Asked) -> Result<Response, Faul
     let first = words(&look, &caller, || house::tvs_now(&look))?;
 
     let whose = caller.id.to_string();
-    let others = |line: &&WebSocket| {
-        line.as_ref().ready_state() == web_sys::WebSocket::OPEN
-            && !household.state.get_tags(line).contains(&whose)
-    };
-    if lines(&household.state).iter().filter(others).count() >= MOST {
+    let others = lines(&household.state)
+        .filter(|line| !household.state.get_tags(line).contains(&whose))
+        .count();
+    let kept = household.state.get_websockets_with_tag(TAG).len();
+    if others >= MOST || kept >= MOST_KEPT {
         let words = format!("A household can have {MOST} lines at a time.");
         return refuse(429, "too_many_lines", words);
     }
@@ -103,6 +110,9 @@ pub async fn open(household: &Household, asked: &Asked) -> Result<Response, Faul
 
 /// The house says something, or somebody who has its key.
 pub async fn heard(household: &Household, line: &WebSocket, message: &WebSocketIncomingMessage) {
+    if !is_open(line) {
+        return;
+    }
     let renews = matches!(message, WebSocketIncomingMessage::String(text) if text == RENEW);
     if !renews || renew(household, line).await.is_err() {
         live::hang_up(line);
@@ -121,6 +131,9 @@ async fn renew(household: &Household, line: &WebSocket) -> Result<(), Fault> {
     line.serialize_attachment(&itself)?;
     if at - itself.checked >= ASK_DIRECTORY_S {
         let checked = at_home(household, &itself.door).await?;
+        if !is_open(line) {
+            return Ok(()); // it was closed meanwhile
+        }
         itself = attached(line)?;
         itself.checked = checked;
         line.serialize_attachment(&itself)?;
@@ -169,7 +182,7 @@ pub fn tell(household: &Household, told: &[Told]) {
 pub fn close_all(household: &Household) {
     let before = household.lines_closed.get();
     household.lines_closed.set(before.wrapping_add(1));
-    lines(&household.state).iter().for_each(live::hang_up);
+    lines(&household.state).for_each(|line| live::hang_up(&line));
 }
 
 /// Whether the Directory says that the family is here and has started, and when it was asked. This object can't

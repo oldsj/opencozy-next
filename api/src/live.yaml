@@ -53,7 +53,8 @@ houseLine:
       `tvs` holds the `allowances` of the first operation and is there only with `tv:gate`, `games` those of the
       second and only with `games:gate`. The numbers are the ones that the operation would answer at
       that moment, and what isn't in its list may not go through. A state comes when the line opens, after
-      each `renew`, and by itself whenever something changed that could make it another one. No names.
+      each `renew`, and by itself whenever something changed that could make it another one. What only the
+      time of day brings, such as open hours that begin, comes with the next `renew`. No names.
 
       **The house** sends the text `renew` right after the line has opened and then about every 25 seconds. With
       `tv:gate` that counts as asking `GET /tv/allowances` does, so it keeps a child's session going. What the
@@ -62,10 +63,10 @@ houseLine:
 
       **An old state never gives more time.** The house counts a state's seconds down from its `serverTime`, not from
       when it arrives, because a connection can hold messages back. If its own clock may be wrong, it compares with
-      the first state on this line. After 60 seconds without a new state nothing may go through any more,
-      whatever the last one said. A state with an earlier `serverTime` than the last one is thrown away, and while the
+      the first state on this line. A state with an earlier `serverTime` than the last one is thrown away, and while the
       line is open so is every answer of the two operations. A house whose `renew` isn't answered within 10 seconds
-      closes the line.
+      closes the line and asks. When nothing answers any more, the last state counts down like an answer of the
+      two operations does, and what the house does in a longer outage is its own rule, the same as without a line.
 
       **The line closes** with 1008 when its credential is removed, when the same credential opens another one, when
       the household goes back to the time before its start, when the server can't tell the state, and when the house
@@ -75,7 +76,7 @@ houseLine:
 
       It doesn't open for a request with an `Origin` or a cookie (403 `cross_origin`), because no page has
       business here, before the household's start (409 `not_started`), and while the household has 8 lines of
-      other credentials (429 `too_many_lines`).
+      other credentials, or many that it has closed and that haven't ended at the other end (429 `too_many_lines`).
     tags: [live]
     x-actors: [service]
     # These are all needed, and this needs one of two. So the server looks at the rules of the two operations.

@@ -1,10 +1,12 @@
 // The line of the house: who gets one, that it says at once what somebody ended, and that it never gives more
 // than the house would get by asking.
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { connect } from "node:net";
 import { after, test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { anHour } from "../local/things/tvs.mjs";
-import { SITE, start } from "../local/world.mjs";
+import { SITE, signature, start } from "../local/world.mjs";
 
 const world = await start();
 after(() => world.close());
@@ -27,6 +29,20 @@ const renew = async (open) => {
   await until("nobody answers", () => open.said.length > 0);
   return [...before, ...(await open.heard())];
 };
+/** A house that never ends a line: it takes no notice when the server closes it, like one that fell off the network. */
+const deaf = async ({ secret }) => {
+  const { hostname, port } = new URL(world.url);
+  const socket = connect(Number(port), hostname);
+  after(() => socket.destroy());
+  let heard = "";
+  socket.setEncoding("latin1").on("data", (data) => (heard += data)).on("error", () => {});
+  const lines = ["GET /api/house/line HTTP/1.1", `Host: ${new URL(SITE).host}`, "Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Version: 13", `Sec-WebSocket-Key: ${randomBytes(16).toString("base64")}`, `Authorization: Bearer ${secret}`];
+  socket.write(`${lines.join("\r\n")}\r\n\r\n`);
+  await until("no line opens", () => heard.includes('"tvs"') || / (4|5)\d\d /.test(heard.split("\r\n")[0]));
+  const text = Buffer.from("renew");
+  // One short text frame, masked with zeros.
+  return { opened: heard.startsWith("HTTP/1.1 101"), heard: () => heard, renew: () => socket.write(Buffer.concat([Buffer.of(0x81, 0x80 | text.length, 0, 0, 0, 0), text])) };
+};
 /** When each of them would be over. What is at the most stays there from one second to the next. */
 const ends = (serverTime, list) => list.map(({ secondsRemaining, ...whose }) => ({ ...whose, until: secondsRemaining === 300 ? "most" : Date.parse(serverTime) / 1000 + secondsRemaining }));
 
@@ -43,6 +59,15 @@ test("no line for a wrong key, a page, or a family that isn't here", async () =>
   // No page may open one, whatever it has: not with a cookie, and not from our own address.
   await assert.rejects(line(wall), /403 cross_origin/);
   for (const more of [{ Cookie: wall.cookie }, { Origin: SITE }, { Origin: "https://another.example" }]) await assert.rejects(open({ ...shows, ...more }), /403 cross_origin/);
+
+  // Somebody who knows a child's device, but doesn't have its key, leaves no trace: parents hear when it is silent.
+  const ipad = await home.as("device");
+  const seen = () => home.rows(`SELECT json_array(used, (SELECT count(*) FROM nonce)) AS json FROM credential WHERE id = '${ipad.id}'`);
+  const before = await seen();
+  const forged = { ...signature(ipad.id, ipad.key, "GET", "/api/house/line"), "X-OpenCozy-Signature": randomBytes(64).toString("base64url") };
+  await assert.rejects(open(forged), /401/);
+  assert.deepEqual(await seen(), before);
+  await assert.rejects(line(ipad), /403 forbidden/);
 
   const parent = await home.as("adult");
   assert.equal((await parent.send("DELETE", `/credentials/${router.id}`)).status, 204);
@@ -176,6 +201,11 @@ test("whatever takes time away is on the line at once, with the numbers that the
   await told("its open hours are now", ["tv-2"]);
   await hours({ start: clock(2), end: clock(4) });
   await told("they are later", []);
+  const zone = async (timeZone) => done(parent.send("PATCH", "/household", { timeZone, expectedVersion: (await parent.get("/household")).body.version }));
+  await zone("America/Noronha"); // two or three hours ahead
+  await told("where the family lives now, they have begun", ["tv-2"]);
+  await zone("America/New_York");
+  await told("and back home they haven't", []);
 
   // The last minutes, where every second counts.
   const left = (seconds) => home.rows(`UPDATE credit SET used = seconds - ${seconds} WHERE closed = 0 RETURNING 'true' AS json`);
@@ -191,6 +221,13 @@ test("whatever takes time away is on the line at once, with the numbers that the
   await told("a child watches with what they were given", ["tv-1"]);
   await done(parent.post(`/children/${robin}/tv/credits/${given}/forfeit`));
   await told("it is taken back", []);
+
+  const hub = await home.as("service", { scopes: ["tv:report"] });
+  await gift();
+  await watch();
+  await told("a child watches what is left", ["tv-1"]);
+  await done(hub.post("/tv/power", { key: "tv-1", state: "off" }));
+  await told("the TV is turned off", []);
 
   // Nobody does anything: a job ends what ran while the house was silent.
   await gift();
@@ -258,6 +295,17 @@ test("only `renew` counts as asking, and anything else ends the line", async () 
     assert.equal(await open.end(), 1008);
   }
   assert.equal((await router.get("/tv/allowances")).status, 200, "and asking still works");
+
+  // What a line says that was closed here doesn't count, also when its other end goes on. Many of those are too many.
+  const gone = await deaf(router);
+  const next = await line(router);
+  await home.pass(70);
+  gone.renew();
+  await next.heard();
+  assert.equal(await watch(), "house_silent");
+  let most = 0;
+  while ((await deaf(router)).opened) assert.ok(++most < 40, "no end to them");
+  await assert.rejects(line(router), /429 too_many_lines/);
 });
 
 test("a line goes on after the household has slept, and is still the same key's", async () => {

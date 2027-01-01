@@ -466,7 +466,8 @@ long the house may go by the last thing it heard, is in the contract under `open
   a key that is looked up again. Only `renew` is noted as the house asking.
 - **Whatever can take time away tells its topic:** `Tv`, `Children` or `Household` for TVs, `Today` or `Children` for
   games. That goes for a parent's tap and for a job. `Household::settle` tells the line before anything waits.
-- **In doubt it closes without a word.** The house then has at most a minute left of what it heard, and asks.
+- **In doubt it closes without a word.** The house then counts down what it heard last, five minutes at most, and asks at
+  once. A line that is closed here counts for nothing, whatever its other end still sends.
 - **It sleeps with the household.** What has to outlast that is kept with the socket: the door of its key, and two times.
 - **Whether the family is still here** only the Directory knows, for example after an object was given up as lost. The
   household asks it when a line opens, and again with every second `renew`. A family that rests, moves or goes back to
