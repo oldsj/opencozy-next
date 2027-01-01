@@ -2,7 +2,7 @@
 //! after Access has said whose address it is.
 use super::{
     credentials::{self, Caller, New},
-    jobs, people, push, sign_in_first,
+    jobs, notices, people, push, sign_in_first,
     work::{Change, Look},
 };
 use crate::{
@@ -200,6 +200,7 @@ pub fn read(look: &Look, caller: &Caller, wanted: PhonesRead) -> Result<Answer, 
             items: phones(look, None, caller.same_as_before())?,
         }),
         PhonesRead::GetPushMute => ok(&push::muted(look, caller)?),
+        PhonesRead::GetPhoneNotification { item_id } => notices::read(look, caller, item_id),
     }
 }
 

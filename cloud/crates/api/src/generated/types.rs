@@ -3,7 +3,6 @@
 use crate::limits::*;
 use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -376,38 +375,6 @@ pub enum CalendarSourceStatus {
     NeedsReauth,
 }
 
-/// A JSON-RPC 2.0 request or notification
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
-pub struct CallMcpBody {
-    #[serde(
-        default,
-        deserialize_with = "there",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub id: Option<Value>,
-    pub jsonrpc: String,
-    pub method: String,
-    #[serde(
-        default,
-        deserialize_with = "there",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub params: Option<Map<String, Value>>,
-}
-
-limited!(CallMcpBody);
-impl Limits for CallMcpBody {
-    fn check(&self) -> Result<(), Invalid> {
-        if let Some(one) = &self.id {
-            either("id", one, &[Kind::Text(128), Kind::Whole])?;
-        }
-        exactly("jsonrpc", &self.jsonrpc, "2.0")?;
-        length("method", &self.method, 0, 64)?;
-        Ok(())
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct CancelRedemptionBody {
@@ -614,6 +581,206 @@ impl Limits for ChosenTvs {
         }
         Ok(())
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct Claude {
+    pub available: bool,
+    #[serde(
+        rename = "lastAsked",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub last_asked: Option<ClaudeLastAsked>,
+    /// Every parent said yes to these terms, and it is available
+    pub on: bool,
+    /// When the last yes came that turned it on. Missing while it is off.
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub since: Option<Timestamp>,
+    /// Which words on the page count now
+    pub terms: i64,
+    /// The names of the parents whose yes is missing
+    #[serde(rename = "waitsFor")]
+    pub waits_for: Vec<String>,
+    /// The caller's own answer. `old` is a yes to other terms, which doesn't count. Missing when they never answered.
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub yours: Option<ClaudeYours>,
+}
+
+limited!(Claude);
+impl Limits for Claude {
+    fn check(&self) -> Result<(), Invalid> {
+        count("waitsFor", &self.waits_for, 0, 20)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ClaudeAnswer {
+    pub terms: i64,
+    pub yes: bool,
+}
+
+limited!(ClaudeAnswer);
+impl Limits for ClaudeAnswer {
+    fn check(&self) -> Result<(), Invalid> {
+        whole("terms", &self.terms, 1, 1000)?;
+        Ok(())
+    }
+}
+
+/// One thing to add with one tap. It has the fields of HelpSuggestion, so both are drawn the same way: `meal` has a
+/// `date` and a `slot`; `chore` has a `childId`, `points`, and either `days` or a `date`. This server checked them.
+///
+/// `title` is the only text in here that Claude wrote, and what it wrote can come from an invitation or a page that
+/// it read. Show it as plain text, in quotes, as Claude's words. Never in a heading, in a button or in a sentence of the
+/// app's own.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct ClaudeEntry {
+    pub added: bool,
+    #[serde(
+        rename = "childId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub child_id: Option<Uuid>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub date: Option<Date>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub days: Option<Vec<i64>>,
+    pub id: Uuid,
+    pub kind: ClaudeEntryKind,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub points: Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub problem: Option<ClaudeEntryProblem>,
+    #[serde(
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub slot: Option<MealSlot>,
+    /// Claude's words, not the app's
+    pub title: String,
+}
+
+limited!(ClaudeEntry);
+impl Limits for ClaudeEntry {
+    fn check(&self) -> Result<(), Invalid> {
+        if let Some(one) = &self.days {
+            count("days", one, 0, 7)?;
+            unique("days", one)?;
+            for one in one {
+                whole("days", one, 0, 6)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClaudeEntryKind {
+    #[serde(rename = "meal")]
+    Meal,
+    #[serde(rename = "chore")]
+    Chore,
+}
+
+/// Why it can't be added as things are now. Missing when it can. `slot_taken`: that day has a meal there by now.
+/// `already_there`: this child has a chore with that title on that day, or on one of those weekdays.
+/// `child_gone`: the child was archived or deleted. `day_over`: its day is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClaudeEntryProblem {
+    #[serde(rename = "slot_taken")]
+    SlotTaken,
+    #[serde(rename = "already_there")]
+    AlreadyThere,
+    #[serde(rename = "child_gone")]
+    ChildGone,
+    #[serde(rename = "day_over")]
+    DayOver,
+}
+
+/// When a parent's Claude last used one of its tools here. Missing when none did in the last 30 days.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ClaudeLastAsked {
+    pub at: Timestamp,
+    /// The parent whose Claude it was
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct ClaudeProposal {
+    pub at: Timestamp,
+    pub entries: Vec<ClaudeEntry>,
+    pub id: Uuid,
+    /// The parent whose Claude proposed it
+    pub name: String,
+    /// When it goes away by itself
+    pub until: Timestamp,
+}
+
+limited!(ClaudeProposal);
+impl Limits for ClaudeProposal {
+    fn check(&self) -> Result<(), Invalid> {
+        count("entries", &self.entries, 0, 21)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
+pub struct ClaudeProposalList {
+    pub proposals: Vec<ClaudeProposal>,
+}
+
+limited!(ClaudeProposalList);
+impl Limits for ClaudeProposalList {
+    fn check(&self) -> Result<(), Invalid> {
+        count("proposals", &self.proposals, 0, 5)?;
+        Ok(())
+    }
+}
+
+/// The caller's own answer. `old` is a yes to other terms, which doesn't count. Missing when they never answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClaudeYours {
+    #[serde(rename = "yes")]
+    Yes,
+    #[serde(rename = "no")]
+    No,
+    #[serde(rename = "old")]
+    Old,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -3158,6 +3325,52 @@ pub struct PairingWait {
 pub enum PairingWaitStatus {
     #[serde(rename = "waiting")]
     Waiting,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PhoneNotification {
+    /// In this order. None when there is nothing to answer, or only in the app
+    pub buttons: Vec<PhoneNotificationButton>,
+    pub text: String,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PhoneNotificationButton {
+    /// Who watches, with `watch_child` only
+    #[serde(
+        rename = "childId",
+        default,
+        deserialize_with = "there",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub child_id: Option<Uuid>,
+    /// `approve` and `send_back` answer with approveInboxItem and rejectInboxItem, `time_…` with answerInboxItem, and `watch_…` with answerTvPrompt. An app leaves out one that it doesn't know.
+    pub does: PhoneNotificationButtonDoes,
+    pub title: String,
+}
+
+/// `approve` and `send_back` answer with approveInboxItem and rejectInboxItem, `time_…` with answerInboxItem, and `watch_…` with answerTvPrompt. An app leaves out one that it doesn't know.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PhoneNotificationButtonDoes {
+    #[serde(rename = "approve")]
+    Approve,
+    #[serde(rename = "send_back")]
+    SendBack,
+    #[serde(rename = "time_30min")]
+    Time30min,
+    #[serde(rename = "time_1h")]
+    Time1h,
+    #[serde(rename = "time_all_day")]
+    TimeAllDay,
+    #[serde(rename = "time_no")]
+    TimeNo,
+    #[serde(rename = "watch_parents")]
+    WatchParents,
+    #[serde(rename = "watch_child")]
+    WatchChild,
+    #[serde(rename = "watch_not_now")]
+    WatchNotNow,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

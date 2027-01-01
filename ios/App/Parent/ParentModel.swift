@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 /// Parent device settings for one server: its origin (not secret) and the parent session token
-/// (Keychain only).
+/// (Keychain only). The new server's token is where the notification extension can read it too (`PhoneAccess`).
 struct ParentStore: Sendable {
     /// Whose settings these are. The old server's keep the names they have always had, so they survive
     /// the update. The new server's sit beside them (`on(_:)`).
@@ -16,10 +16,13 @@ struct ParentStore: Sendable {
     private static let phoneNameKey = "parent.phoneName.v1"
 
     var keychain = Keychain()
+    /// Shared with the notification extension.
+    var shared: Keychain
     var defaultsSuite: String?
 
-    init(keychain: Keychain = Keychain(), defaultsSuite: String? = nil) {
+    init(keychain: Keychain = Keychain(), shared: Keychain? = nil, defaultsSuite: String? = nil) {
         self.keychain = keychain
+        self.shared = shared ?? PhoneAccess.place(beside: keychain)
         self.defaultsSuite = defaultsSuite
     }
 
@@ -64,8 +67,38 @@ struct ParentStore: Sendable {
     }
 
     var token: String? {
-        get { keychain.string(for: tokenAccount).flatMap { $0.isEmpty ? nil : $0 } }
-        nonmutating set { keychain.set(newValue, for: tokenAccount) }
+        get {
+            guard side == .new else { return ownToken }
+            return switch PhoneAccess.find(in: shared) {
+            case .access(let access): access.token
+            case .nothing: moveToken()
+            case .unreadable: ownToken
+            }
+        }
+        nonmutating set {
+            if side == .new {
+                if let newValue, share(newValue) { return }
+                PhoneAccess.forget(in: shared)
+            }
+            keychain.set(newValue, for: tokenAccount)
+        }
+    }
+
+    /// Where only the app can read it: the old server's, and the new one's from an app before the extension.
+    private var ownToken: String? { keychain.string(for: tokenAccount).flatMap { $0.isEmpty ? nil : $0 } }
+
+    /// The first time after the update. If it can't be shared it stays where it is, and the phone signed in.
+    private func moveToken() -> String? {
+        guard let token = ownToken else { return nil }
+        _ = share(token)
+        return token
+    }
+
+    /// The app's own copy goes only once the shared one can be read.
+    private func share(_ token: String) -> Bool {
+        guard let origin = baseURL, PhoneAccess(origin: origin, token: token).save(in: shared) else { return false }
+        keychain.set(nil as String?, for: tokenAccount)
+        return true
     }
 }
 
@@ -385,7 +418,7 @@ final class ParentModel {
         approvals = []
         pendingCount = 0
         registeredPushToken = nil
-        Task { await notifier.sync([], 0) }
+        notifier.clear()
     }
 
     // MARK: Inbox
@@ -445,10 +478,23 @@ final class ParentModel {
     enum Outcome: Equatable {
         /// The server recorded (or had already recorded) this decision.
         case done
-        /// 404/409: another parent acted (`already_decided`), the child withdrew it, or
-        /// the child was archived.
+        /// Another parent acted (`already_decided`), the child withdrew it, or the child was archived.
         case alreadyHandled
+        /// Nothing changed.
         case failed
+        /// No answer, or none of the server's own: it may have recorded this.
+        case unsure
+    }
+
+    /// For a tap on a notification, with its retries. iOS gives the app about 30 seconds in the background, and then
+    /// stops it without a word.
+    private static let patience = Duration.seconds(20)
+
+    /// Whether a refusal means that nothing waits any more. The new server has others that are about this answer
+    /// only, such as a child without TV time: then the item, and its notification, still wait for one.
+    nonisolated private static func isSettled(_ status: Int, _ code: String, on side: ServerSide) -> Bool {
+        let settled: Set = ["already_decided", "already_answered", "tv_on", "tv_open", "not_asking", "child_archived"]
+        return status == 404 || (status == 409 && (side == .old || settled.contains(code)))
     }
 
     /// The idempotency key is stable per phone session, item and decision, so a
@@ -462,13 +508,19 @@ final class ParentModel {
     nonisolated static func idempotencyKey(session: String, _ id: String, _ decision: ApprovalDecision, reason: String? = nil) -> String {
         let base = "\(session.lowercased()):\(id.lowercased()):\(decision == .approve ? "approve" : "reject")"
         guard decision == .reject, let sent = RejectRequest(reason: reason).sentReason else { return base }
-        let digest = SHA256.hash(data: Data(sent.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
-        return "\(base):\(digest)"
+        return "\(base):\(shortHash(sent))"
     }
 
-    /// A time request's answer: one key per phone session, item and choice.
-    nonisolated static func answerKey(session: String, _ id: String, _ choice: TimeChoice) -> String {
-        "\(session.lowercased()):\(id.lowercased()):answer:\(choice.wire)"
+    /// An answer to a request for more time or to a TV, tapped on a notification that came at `shown`. The server
+    /// keeps a no such as "The iPad hasn't said yet that it locked" under its key for days, while the child can ask
+    /// again about the same item. So each notification has keys of its own, and a retry of one tap has the same.
+    nonisolated static func answerKey(session: String, _ id: String, _ answer: NoticeAnswer, shown: Date) -> String {
+        let tap = "\(answer.action)@\(Int(shown.timeIntervalSince1970))"
+        return "\(session.lowercased()):\(id.lowercased()):answer:\(shortHash(tap))"
+    }
+
+    nonisolated private static func shortHash(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
     }
 
     /// The session id for the key: stored, else asked of the server.
@@ -479,8 +531,8 @@ final class ParentModel {
         return info.session.id
     }
 
-    private func decide(_ id: String, version: Int?, decision: ApprovalDecision, reason: String? = nil, choice: TimeChoice? = nil,
-                        retries: Int) async -> Outcome {
+    /// `shown` is when the notification came that was tapped.
+    private func send(_ answer: NoticeAnswer, to id: String, version: Int?, shown: Date) async -> Outcome {
         guard let api, !busy.contains(id) else { return .failed }
         busy.insert(id)
         defer { busy.remove(id) }
@@ -492,7 +544,11 @@ final class ParentModel {
                 key = UUID().uuidString.lowercased()
             } else {
                 let session = try await sessionIdForKey(api)
-                key = choice.map { Self.answerKey(session: session, id, $0) } ?? Self.idempotencyKey(session: session, id, decision, reason: reason)
+                key = if case .decide(let decision) = answer {
+                    Self.idempotencyKey(session: session, id, decision)
+                } else {
+                    Self.answerKey(session: session, id, answer, shown: shown)
+                }
             }
         } catch {
             if asked == credential { handle(error) }
@@ -501,35 +557,37 @@ final class ParentModel {
         var attempt = 0
         while true {
             do {
-                switch (choice, decision) {
-                case (let choice?, _):
+                switch answer {
+                case .watch(let who):
+                    try await api.answerTV(question: id, TVAnswerRequest(who, version: version ?? 1), idempotencyKey: key)
+                case .time(let choice):
                     _ = try await api.answer(id: id, version: version, TimeAnswerRequest(choice: choice.wire), idempotencyKey: key)
-                case (nil, .approve):
+                case .decide(.approve):
                     _ = try await api.approve(id: id, version: version, idempotencyKey: key)
-                case (nil, .reject):
-                    _ = try await api.reject(id: id, version: version, RejectRequest(reason: reason), idempotencyKey: key)
+                case .decide(.reject):
+                    _ = try await api.reject(id: id, version: version, RejectRequest(reason: nil), idempotencyKey: key)
                 }
                 removeLocally(id)
                 errorMessage = nil
                 isUnreachable = false
                 await refresh()
                 return .done
-            } catch let error as APIError where error.isRetryable && attempt < retries {
+            } catch let error as APIError where error.isRetryable && attempt < 2 && !Task.isCancelled {
                 attempt += 1
                 try? await Task.sleep(for: .seconds(2))
             } catch {
-                guard asked == credential else { return .failed }
+                guard asked == credential else { return .unsure }
                 handle(error)
-                // 404/409: someone else acted or it was withdrawn; show the truth.
-                if case APIError.server(let status, _, _?) = error, status == 404 || status == 409 {
-                    removeLocally(id)
-                    let explanation = errorMessage
-                    await refresh()
-                    // Keep saying why the item went, unless the refresh hit a new problem.
-                    if errorMessage == nil { errorMessage = explanation }
-                    return .alreadyHandled
-                }
-                return .failed
+                // Only its own no says for certain that the server didn't do it.
+                guard case APIError.server(let status, _, let code?) = error, status < 500 else { return .unsure }
+                guard Self.isSettled(status, code, on: side) else { return .failed }
+                // Someone else acted or it was withdrawn; show the truth.
+                removeLocally(id)
+                let explanation = errorMessage
+                await refresh()
+                // Keep saying why the item went, unless the refresh hit a new problem.
+                if errorMessage == nil || Task.isCancelled { errorMessage = explanation }
+                return .alreadyHandled
             }
         }
     }
@@ -541,42 +599,43 @@ final class ParentModel {
         }
     }
 
-    /// A notification action. The system has already required Face ID or the
-    /// passcode. Transport failures are retried a few times with the same request ID.
-    /// The notification is removed once the item is settled either way.
+    /// Approve or send back, tapped on a notification.
     @discardableResult
-    func handleAction(_ decision: ApprovalDecision, push: ApprovalPush) async -> Outcome {
-        // A stale push is fine: the server's 409 already_decided says so.
-        guard push.event == .pending, !push.isTimeRequest else { return .failed }
-        guard push.side == side else { return await refuseOtherSide(push, title: Self.notSentTitle) }
-        guard isSignedIn else {
-            await notifier.post(Self.notSentTitle, Self.signInFirst)
-            return .failed
-        }
-        let outcome = await decide(push.approvalId, version: push.version, decision: decision, retries: 2)
-        switch outcome {
-        case .done:
-            await notifier.remove(push.approvalId)
-        case .alreadyHandled:
-            await notifier.remove(push.approvalId)
-            await notifier.post(Self.alreadyHandledTitle, errorMessage ?? "Someone already dealt with this one.")
-        case .failed:
-            await notifier.post(Self.notSentTitle, errorMessage ?? "Try again in \(AppName.text).")
-        }
-        return outcome
+    func handleAction(_ decision: ApprovalDecision, push: ApprovalPush, shown: Date) async -> Outcome {
+        guard !push.isTimeRequest, !push.isTV else { return .failed }
+        return await tapped(.decide(decision), on: push, shown: shown, notSent: Self.notSentTitle)
     }
 
-    /// A TIME_REQUEST action: answers once (`POST /api/inbox/{id}/answer`), retrying a lost
-    /// response with the same key, and says what happened.
+    /// An answer to a child's "Ask for more time" (`POST /api/inbox/{id}/answer`).
     @discardableResult
-    func handleTimeAction(_ choice: TimeChoice, push: ApprovalPush) async -> Outcome {
-        guard push.event == .pending, push.isTimeRequest else { return .failed }
-        guard push.side == side else { return await refuseOtherSide(push, title: Self.timeNotSentTitle) }
+    func handleTimeAction(_ choice: TimeChoice, push: ApprovalPush, shown: Date) async -> Outcome {
+        guard push.isTimeRequest else { return .failed }
+        return await tapped(.time(choice), on: push, shown: shown, notSent: Self.timeNotSentTitle)
+    }
+
+    /// An answer to "Who's watching?".
+    @discardableResult
+    func handleTVAction(_ answer: TVAnswer, push: ApprovalPush, shown: Date) async -> Outcome {
+        guard push.isTV else { return .failed }
+        return await tapped(.watch(answer), on: push, shown: shown, notSent: Self.timeNotSentTitle)
+    }
+
+    /// A tap on a button of a notification: answers, and says what became of it unless it worked. The
+    /// notification goes once the item is settled either way. An old one is fine: the server says so.
+    private func tapped(_ answer: NoticeAnswer, on push: ApprovalPush, shown: Date, notSent: String) async -> Outcome {
+        guard push.event == .pending else { return .failed }
+        guard push.side == side else { return await refuseOtherSide(push, title: notSent) }
         guard isSignedIn else {
-            await notifier.post(Self.timeNotSentTitle, Self.signInFirst)
+            await notifier.post(notSent, Self.signInFirst)
             return .failed
         }
-        let outcome = await decide(push.approvalId, version: push.version, decision: choice == .no ? .reject : .approve, choice: choice, retries: 2)
+        let sending = Task { await send(answer, to: push.approvalId, version: push.version, shown: shown) }
+        let clock = Task {
+            try await Task.sleep(for: Self.patience)
+            sending.cancel()
+        }
+        let outcome = await sending.value
+        clock.cancel()
         switch outcome {
         case .done:
             await notifier.remove(push.approvalId)
@@ -584,7 +643,9 @@ final class ParentModel {
             await notifier.remove(push.approvalId)
             await notifier.post(Self.alreadyHandledTitle, errorMessage ?? "Someone already answered.")
         case .failed:
-            await notifier.post(Self.timeNotSentTitle, errorMessage ?? "Try again in \(AppName.text).")
+            await notifier.post(notSent, errorMessage ?? "Try again in \(AppName.text).")
+        case .unsure:
+            await notifier.post(Self.unsureTitle, "Your answer may not have arrived. Open \(AppName.text) to see if this still waits.")
         }
         return outcome
     }
@@ -600,6 +661,7 @@ final class ParentModel {
     private static let signInFirst = "Sign in to \(AppName.text) on this phone first."
     static let notSentTitle = "Approval not sent"
     static let alreadyHandledTitle = "Already handled"
+    static let unsureTitle = "No answer from \(AppName.text)"
 
     /// `approval.resolved`: the item left the inbox elsewhere. Drop its delivered
     /// notification (so a stale Approve/Reject can't be tapped later) and set the

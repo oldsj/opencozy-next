@@ -156,4 +156,20 @@ struct LockReportTests {
         #expect(abs(late.overSecondsAgo - late.lockedSecondsAgo - seconds) <= 2)
         #expect(!model.syncFailed)
     }
+
+    /// The notification extension says that it locked, and iOS may not have let it. The app finds out.
+    @Test(arguments: [true, false])
+    func aTryToLockIsHeardAsLateOnlyIfItFailed(works: Bool) async throws {
+        let heard = Heard(), system = StandInSystem(), lock = try system.lock()
+        system.shield.refuses = !works
+        lock.store.openUntil = Date.now.addingTimeInterval(-3600)
+        for _ in 1...2 { lock.heard(over: Date.now.addingTimeInterval(-3600)) }
+        #expect(lock.store.openUntil == nil && lock.store.lockNotes.map(\.did) == [.tried])
+        system.shield.refuses = false
+        let model = AppModel(preview: API(heard: heard), lock: lock)
+        model.clockNow = { ClockReading(wall: .now, monotonic: 86_400, bootSession: "boot-a", timeZone: "UTC") }
+        await model.refresh()
+        #expect(await heard.reports.compactMap(\.late).count == (works ? 0 : 1))
+        #expect(lock.store.lockNotes.dropLast().last?.did == (works ? .alreadyLocked : .locked), "the app's first line tells which")
+    }
 }

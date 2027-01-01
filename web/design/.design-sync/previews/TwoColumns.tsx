@@ -8,3 +8,19 @@ export function Default() {
     </ManageShell>
   );
 }
+
+export function Reading() {
+  return (
+    <ManageShell nav={null}>
+      <TwoColumns keepPlace secondary={
+        <Section title="Dinners">
+          <List>{['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day) => (
+            <ListRow key={day} title={day} meta="Nothing planned" />
+          ))}</List>
+        </Section>
+      }>
+        <Section title="Meals"><p>Scroll to a day and change the width to keep your place.</p></Section>
+      </TwoColumns>
+    </ManageShell>
+  );
+}

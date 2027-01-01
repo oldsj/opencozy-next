@@ -1,8 +1,8 @@
 //! What a household does by itself at a certain time. It has one alarm, set to the job that is due
 //! next, and sleeps until then.
 use super::{
-    Household, backup, calendar, commands, credentials, devices, ending, google, help, house,
-    locks, push, restore, screen_time, sessions, thin, tvs, wakes,
+    Household, backup, calendar, claude, commands, credentials, devices, ending, google, help,
+    house, locks, push, restore, screen_time, sessions, thin, tvs, wakes,
     work::{Change, Look},
 };
 use crate::fault::Fault;
@@ -48,6 +48,8 @@ pub enum Kind {
     SendDoors,
     SendPush,
     Thin,
+    TimeUp,
+    TvTimeLeft,
     WakeIpads,
     WatchHouse,
     WatchLock,
@@ -74,6 +76,10 @@ async fn run(household: &Household, kind: Kind, key: &str) -> Result<(), Fault> 
         Kind::SendDoors => credentials::send_doors(household).await,
         Kind::SendPush => push::send(household, key).await,
         Kind::Thin => household.change(&household.now()?, thin::portion),
+        Kind::TimeUp => household.change(&household.now()?, |change| wakes::time_up(change, key)),
+        Kind::TvTimeLeft => {
+            household.change(&household.now()?, |change| tvs::time_left(change, key))
+        }
         Kind::WakeIpads => household.change(&household.now()?, |change| wakes::again(change, key)),
         Kind::WatchHouse => household.change(&household.now()?, house::watch),
         Kind::WatchLock => household.change(&household.now()?, |change| locks::watch(change, key)),
@@ -168,6 +174,7 @@ pub fn clean_up_daily(change: &Change) -> Result<(), Fault> {
 /// Throws away what has ended. One line per area that has such rows.
 fn clean_up(change: &Change) -> Result<(), Fault> {
     calendar::clean(change)?;
+    claude::clean(change)?;
     commands::clean(change)?;
     credentials::clean(change)?;
     devices::clean(change)?;

@@ -20,6 +20,7 @@ import { LoginPage } from './routes/login';
 import { NotFoundPage } from './routes/not-found';
 import { appPath, isSignInError, type SignInError } from './signin';
 import { HomePage, HousePage } from './routes/home';
+import { ClaudePage } from './routes/claude/settings';
 import { Questions } from './routes/help/questions';
 import { HelpGate, StartHelp } from './routes/help/start';
 import { SetupHelp } from './routes/help/setup';
@@ -122,6 +123,14 @@ const homeRoute = createRoute({
     if (offerHelp(help.data)) return <Navigate to="/help/start" replace />;
     return <HomePage me={me} />;
   },
+});
+
+const claudeRoute = createRoute({
+  getParentRoute: () => pageRoute,
+  path: '/claude',
+  staticData: { title: 'In the Claude app' },
+  beforeLoad: signedIn,
+  component: ClaudePage,
 });
 
 const helpRoute = createRoute({
@@ -424,7 +433,7 @@ const displayRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
-  pageRoute.addChildren([homeRoute, loginRoute, displaysRoute, viewsRoute, childrenRoute, choresRoute, routinesRoute, inboxRoute, pointsRoute, mealsRoute, recipesRoute.addChildren([recipeRoute]), rewardsRoute, calendarRoute, calendarEventRoute, calendarsRoute, connectionsRoute, learningRoute, devicesRoute, redemptionsRoute, screenTimeRoute, parentsRoute, householdRoute, sinceSwitchRoute, tvsRoute, houseRoute, homeTilesRoute, helpRoute, startHelpRoute, setupHelpRoute]),
+  pageRoute.addChildren([homeRoute, loginRoute, displaysRoute, viewsRoute, childrenRoute, choresRoute, routinesRoute, inboxRoute, pointsRoute, mealsRoute, recipesRoute.addChildren([recipeRoute]), rewardsRoute, calendarRoute, calendarEventRoute, calendarsRoute, connectionsRoute, learningRoute, devicesRoute, redemptionsRoute, screenTimeRoute, parentsRoute, householdRoute, sinceSwitchRoute, tvsRoute, houseRoute, homeTilesRoute, helpRoute, startHelpRoute, setupHelpRoute, claudeRoute]),
   displayRoute,
   kidRoute,
   deviceExpiredRoute,

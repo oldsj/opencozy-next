@@ -9,7 +9,7 @@ const [, name] = /^APP_NAME = (.+)$/m.exec(readFileSync('name.xcconfig', 'utf8')
 const places = [
   'web/index.html', 'web/src', 'web/demo', 'web/design/src', 'web/design/.design-sync/previews',
   'cloud/crates/*/src',
-  'ios/project.yml', 'ios/App', 'ios/Shared', 'ios/Monitor', 'ios/ShieldAction', 'ios/ShieldConfiguration',
+  'ios/project.yml', 'ios/App', 'ios/Shared', 'ios/Monitor', 'ios/ShieldAction', 'ios/ShieldConfiguration', 'ios/Phone', 'ios/NotificationService',
   'android/app/build.gradle', 'android/app/src/main',
   // Tests, and what is generated from the contract, show nobody anything.
   ':!*.test.ts', ':!*.test.tsx', ':!web/src/api/schema.gen.ts', ':!cloud/crates/api/src/generated',

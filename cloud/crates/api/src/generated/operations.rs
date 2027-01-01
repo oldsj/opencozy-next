@@ -52,6 +52,11 @@ pub enum Operation {
     CreateChore,
     UpdateChore,
     ArchiveChore,
+    GetClaude,
+    AnswerClaude,
+    ListClaudeProposals,
+    PutAwayClaudeProposal,
+    AddClaudeEntry,
     GetOwnCredential,
     ListCredentials,
     CreateCredential,
@@ -112,10 +117,10 @@ pub enum Operation {
     CreateAwardRule,
     UpdateAwardRule,
     OpenLive,
-    CallMcp,
     GetMealWeek,
     SetMeal,
     ClearMeal,
+    GetPhoneNotification,
     GetPhoneSession,
     PhoneSignOut,
     RegisterPhonePush,
@@ -213,6 +218,11 @@ impl Operation {
         Self::CreateChore,
         Self::UpdateChore,
         Self::ArchiveChore,
+        Self::GetClaude,
+        Self::AnswerClaude,
+        Self::ListClaudeProposals,
+        Self::PutAwayClaudeProposal,
+        Self::AddClaudeEntry,
         Self::GetOwnCredential,
         Self::ListCredentials,
         Self::CreateCredential,
@@ -273,10 +283,10 @@ impl Operation {
         Self::CreateAwardRule,
         Self::UpdateAwardRule,
         Self::OpenLive,
-        Self::CallMcp,
         Self::GetMealWeek,
         Self::SetMeal,
         Self::ClearMeal,
+        Self::GetPhoneNotification,
         Self::GetPhoneSession,
         Self::PhoneSignOut,
         Self::RegisterPhonePush,
@@ -897,6 +907,71 @@ impl Operation {
                 command: true,
                 recorded: true,
                 body_limit: 65536,
+            },
+            Self::GetClaude => &Rule {
+                id: "getClaude",
+                method: "GET",
+                path: "/claude",
+                actors: &[Kind::Adult, Kind::Phone],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: false,
+                recorded: false,
+                body_limit: 65536,
+            },
+            Self::AnswerClaude => &Rule {
+                id: "answerClaude",
+                method: "PUT",
+                path: "/claude/answer",
+                actors: &[Kind::Adult, Kind::Phone],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
+                body_limit: 256,
+            },
+            Self::ListClaudeProposals => &Rule {
+                id: "listClaudeProposals",
+                method: "GET",
+                path: "/claude/proposals",
+                actors: &[Kind::Adult, Kind::Phone],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: false,
+                recorded: false,
+                body_limit: 65536,
+            },
+            Self::PutAwayClaudeProposal => &Rule {
+                id: "putAwayClaudeProposal",
+                method: "DELETE",
+                path: "/claude/proposals/{proposalId}",
+                actors: &[Kind::Adult, Kind::Phone],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
+                body_limit: 65536,
+            },
+            Self::AddClaudeEntry => &Rule {
+                id: "addClaudeEntry",
+                method: "POST",
+                path: "/claude/proposals/{proposalId}/entries/{entryId}/add",
+                actors: &[Kind::Adult, Kind::Phone],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: true,
+                recorded: true,
+                body_limit: 1,
             },
             Self::GetOwnCredential => &Rule {
                 id: "getOwnCredential",
@@ -1684,19 +1759,6 @@ impl Operation {
                 recorded: false,
                 body_limit: 65536,
             },
-            Self::CallMcp => &Rule {
-                id: "callMcp",
-                method: "POST",
-                path: "/mcp",
-                actors: &[Kind::Assistant],
-                scopes: &[],
-                display_scopes: &[],
-                child: None,
-                recent_sign_in: false,
-                command: false,
-                recorded: false,
-                body_limit: 65536,
-            },
             Self::GetMealWeek => &Rule {
                 id: "getMealWeek",
                 method: "GET",
@@ -1734,6 +1796,19 @@ impl Operation {
                 recent_sign_in: false,
                 command: true,
                 recorded: true,
+                body_limit: 65536,
+            },
+            Self::GetPhoneNotification => &Rule {
+                id: "getPhoneNotification",
+                method: "GET",
+                path: "/phone/notifications/{itemId}",
+                actors: &[Kind::Phone],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: false,
+                recorded: false,
                 body_limit: 65536,
             },
             Self::GetPhoneSession => &Rule {
@@ -2455,6 +2530,8 @@ pub enum Request {
     ChildrenChange(ChildrenChange),
     ChoresRead(ChoresRead),
     ChoresChange(ChoresChange),
+    ClaudeRead(ClaudeRead),
+    ClaudeChange(ClaudeChange),
     CredentialsRead(CredentialsRead),
     CredentialsChange(CredentialsChange),
     DevicesRead(DevicesRead),
@@ -2470,7 +2547,6 @@ pub enum Request {
     LearningRead(LearningRead),
     LearningChange(LearningChange),
     LiveRead(LiveRead),
-    McpChange(McpChange),
     MealsRead(MealsRead),
     MealsChange(MealsChange),
     PhonesRead(PhonesRead),
@@ -2614,6 +2690,21 @@ pub enum ChoresChange {
     CreateRoutine { body: NewRoutine },
     UpdateRoutine { routine_id: Uuid, body: RoutineEdit },
     ArchiveRoutine { routine_id: Uuid },
+}
+
+/// `claude`, GET.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ClaudeRead {
+    GetClaude,
+    ListClaudeProposals,
+}
+
+/// `claude`, every other method.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ClaudeChange {
+    AnswerClaude { body: ClaudeAnswer },
+    PutAwayClaudeProposal { proposal_id: Uuid },
+    AddClaudeEntry { proposal_id: Uuid, entry_id: Uuid },
 }
 
 /// `credentials`, GET.
@@ -2771,12 +2862,6 @@ pub enum LiveRead {
     OpenLive,
 }
 
-/// `mcp`, every other method.
-#[derive(Clone, Debug, PartialEq)]
-pub enum McpChange {
-    CallMcp { body: CallMcpBody },
-}
-
 /// `meals`, GET.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MealsRead {
@@ -2810,6 +2895,7 @@ pub enum MealsChange {
 /// `phones`, GET.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PhonesRead {
+    GetPhoneNotification { item_id: Uuid },
     GetPhoneSession,
     ListPhoneSessions,
     GetPushMute,
@@ -3205,6 +3291,20 @@ pub fn read(
         Operation::ArchiveChore => Request::ChoresChange(ChoresChange::ArchiveChore {
             chore_id: parameters.read("choreId")?,
         }),
+        Operation::GetClaude => Request::ClaudeRead(ClaudeRead::GetClaude),
+        Operation::AnswerClaude => Request::ClaudeChange(ClaudeChange::AnswerClaude {
+            body: from_body(body)?,
+        }),
+        Operation::ListClaudeProposals => Request::ClaudeRead(ClaudeRead::ListClaudeProposals),
+        Operation::PutAwayClaudeProposal => {
+            Request::ClaudeChange(ClaudeChange::PutAwayClaudeProposal {
+                proposal_id: parameters.read("proposalId")?,
+            })
+        }
+        Operation::AddClaudeEntry => Request::ClaudeChange(ClaudeChange::AddClaudeEntry {
+            proposal_id: parameters.read("proposalId")?,
+            entry_id: parameters.read("entryId")?,
+        }),
         Operation::GetOwnCredential => Request::CredentialsRead(CredentialsRead::GetOwnCredential),
         Operation::ListCredentials => Request::CredentialsRead(CredentialsRead::ListCredentials),
         Operation::CreateCredential => {
@@ -3365,9 +3465,6 @@ pub fn read(
             body: from_body(body)?,
         }),
         Operation::OpenLive => Request::LiveRead(LiveRead::OpenLive),
-        Operation::CallMcp => Request::McpChange(McpChange::CallMcp {
-            body: from_body(body)?,
-        }),
         Operation::GetMealWeek => Request::MealsRead(MealsRead::GetMealWeek {
             query: from_query(query, &[("week", Written::Text)])?,
         }),
@@ -3380,6 +3477,9 @@ pub fn read(
             date: parameters.read("date")?,
             slot: parameters.read("slot")?,
             query: from_query(query, &[("expectedVersion", Written::Whole)])?,
+        }),
+        Operation::GetPhoneNotification => Request::PhonesRead(PhonesRead::GetPhoneNotification {
+            item_id: parameters.read("itemId")?,
         }),
         Operation::GetPhoneSession => Request::PhonesRead(PhonesRead::GetPhoneSession),
         Operation::PhoneSignOut => Request::PhonesChange(PhonesChange::PhoneSignOut),

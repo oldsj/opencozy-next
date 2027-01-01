@@ -72,6 +72,7 @@ test("a family comes back as it was, in one place only, and without those who we
 
   const { body: file } = await operator(home.store, "BackUp");
   const before = await tables(home.store);
+  const notKept = { claude_proposal: [], claude_use: [], claude_yes: [], help_question: [] };
   assert.ok(before.task.length > 5000 && before.entry.length > 0 && before.command.length > 0);
   // What happens after it isn't in it, but whoever is out stays out.
   assert.equal((await adult.post("/chores", { childId, title: "Too late", points: 1 })).status, 201);
@@ -83,8 +84,8 @@ test("a family comes back as it was, in one place only, and without those who we
   assert.equal((await operator(store, { Restore: file })).status, 200);
   const there = await tables(store);
   assert.deepEqual(JSON.parse(there.backup[0]).slice(0, 5), [1, 1, 0, 1, file], "it rests");
-  assert.ok(before.help_question.length > 0);
-  assert.deepEqual({ ...there, backup: before.backup }, { ...before, help_question: [] }, "what was asked an AI service isn't kept");
+  for (const name of Object.keys(notKept)) assert.ok(before[name].length > 0, name);
+  assert.deepEqual({ ...there, backup: before.backup }, { ...before, ...notKept }, "nor what was asked an AI service, nor the yes to Claude and what it proposed");
   await assert.rejects(world.object("HOUSEHOLD", store, { SignOut: "x" }), /410/);
   assert.equal((await phone.get("/children")).status, 200, "the old one still answers");
   assert.equal((await operator(store, { Restore: file })).code, "not_empty");

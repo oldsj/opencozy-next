@@ -28,6 +28,8 @@
 	<string>$(APP_NAME) uses the camera to scan the pairing code shown in $(APP_NAME) on another screen.</string>
 	<key>OpenCozyAppGroup</key>
 	<string>$(OPENCOZY_APP_GROUP)</string>
+	<key>OpenCozyPhoneGroup</key>
+	<string>$(AppIdentifierPrefix)$(OPENCOZY_BUNDLE_ID).phone</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

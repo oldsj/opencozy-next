@@ -69,10 +69,23 @@ public struct UnlockState: Codable, Equatable, Sendable {
     public var unlockedUntil: Date?
     /// Clocks at the sync that produced this window.
     public var synced: ClockReading
+    /// The server's own time when it said so. Nil for a window that no server gave.
+    public var said: Date?
 
-    public init(unlockedUntil: Date?, synced: ClockReading) {
+    public init(unlockedUntil: Date?, synced: ClockReading, said: Date? = nil) {
         self.unlockedUntil = unlockedUntil
         self.synced = synced
+        self.said = said
+    }
+
+    /// The same without its window.
+    var ended: UnlockState { UnlockState(unlockedUntil: nil, synced: synced, said: said) }
+
+    /// What the server's clock shows by now, at the latest: also if somebody has set this device's clock back since.
+    func serverTime(at clock: ClockReading) -> Date {
+        let sameBoot = synced.bootSession != nil && synced.bootSession == clock.bootSession
+        let passed = max(clock.wall.timeIntervalSince(synced.wall), sameBoot ? clock.monotonic - synced.monotonic : 0)
+        return (said ?? synced.wall).addingTimeInterval(passed)
     }
 
     /// Wall-clock time the window was synced; kept for display.
@@ -187,10 +200,13 @@ public struct SharedStore: Sendable {
     private static let timeRequestKey = "timeRequest.v1"
     private static let webFilterKey = "webFilter.v1"
     private static let openUntilKey = "openUntil.v1"
+    private static let triedLockKey = "triedLock.v1"
     private static let lateLockKey = "lateLock.v1"
     private static let tokensVoidKey = "tokensVoid.v1"
     private static let shieldStoresKey = "shieldStores.v1"
     private static let monitorCalledKey = "monitorCalled.v1"
+    private static let timeOverKey = "timeOver.v1"
+    private static let lockNotesKey = "lockNotes.v1"
 
     private let suiteName: String?
 
@@ -229,9 +245,22 @@ public struct SharedStore: Sendable {
         nonmutating set { defaults?.set(newValue, forKey: Self.detectedCommunicationKey) }
     }
 
+    /// The server's window. It is gone once a notification has said that time was over after the server gave it (`timeOver`).
     public var unlockState: UnlockState? {
-        get { decode(UnlockState.self, Self.unlockKey) }
+        get {
+            guard let state = decode(UnlockState.self, Self.unlockKey) else { return nil }
+            if let timeOver, state.said ?? state.synced.wall <= timeOver { return state.ended }
+            return state
+        }
         nonmutating set { encode(newValue, Self.unlockKey) }
+    }
+
+    /// When the child's time was last over, by the server's clock, as a notification said. Only the notification extension
+    /// writes it, and it never writes the window itself. So an answer from before, which the app is just storing,
+    /// can't open the device again, and time that was given since stays.
+    public var timeOver: Date? {
+        get { decode(Date.self, Self.timeOverKey) }
+        nonmutating set { encode(newValue, Self.timeOverKey) }
     }
 
     /// The child `unlockState` and what the shield queued belong to. Kept when the device locks. Missing until
@@ -253,7 +282,8 @@ public struct SharedStore: Sendable {
         nonmutating set { encode(newValue, Self.armedKey) }
     }
 
-    /// iOS has called the monitor since the grant schedule was last armed (`ScreenTimeLock.waitsForMonitor`).
+    /// iOS has called the monitor since the grant schedule was last armed (`ScreenTimeLock.waitsForMonitor`), not
+    /// counting calls for the use of the apps (`ScreenTimeLock.called`).
     public var monitorCalled: Bool {
         get { decode(Bool.self, Self.monitorCalledKey) ?? false }
         nonmutating set { encode(newValue ? true : nil, Self.monitorCalledKey) }
@@ -281,6 +311,13 @@ public struct SharedStore: Sendable {
     public var openUntil: Date? {
         get { decode(Date.self, Self.openUntilKey) }
         nonmutating set { encode(newValue, Self.openUntilKey) }
+    }
+
+    /// The notification extension has tried to lock, and nobody has seen yet whether that worked: what `openUntil` was
+    /// until then (`ScreenTimeLock.checkTriedLock`).
+    public var triedLock: Date? {
+        get { decode(Date.self, Self.triedLockKey) }
+        nonmutating set { encode(newValue, Self.triedLockKey) }
     }
 
     /// The device was open after its time, until a server that wants to know has heard it.
@@ -352,6 +389,25 @@ public struct SharedStore: Sendable {
     public var queuedTimeRequest: QueuedTimeRequest? {
         get { decode(QueuedTimeRequest.self, Self.timeRequestKey) }
         nonmutating set { encode(newValue, Self.timeRequestKey) }
+    }
+
+    /// What the lock did last, newest first.
+    public var lockNotes: [LockNote] {
+        let all = LockNote.Keeper.allCases.flatMap { notes(of: $0).reversed() }
+        return Array(all.sorted { $0.at > $1.at }.prefix(LockNote.most))
+    }
+
+    public func add(_ note: LockNote) {
+        // The app looks every minute, and a notification may come every five. "Still locked" is no news until somebody has
+        // said something else.
+        if note.did == .alreadyLocked || note.by == .app && note.did == .leftOpen,
+           lockNotes.prefix(while: { $0.did == note.did }).contains(where: { $0.by == note.by && $0.call == note.call }) { return }
+        let keeper = note.by.keeper, before = notes(of: keeper)
+        encode((before + [note]).suffix(LockNote.most), "\(Self.lockNotesKey).\(keeper.rawValue)")
+    }
+
+    private func notes(of keeper: LockNote.Keeper) -> [LockNote] {
+        decode([LockNote].self, "\(Self.lockNotesKey).\(keeper.rawValue)") ?? []
     }
 
     /// The household's blocked websites, from the last sync (`WebFilterPlan`).

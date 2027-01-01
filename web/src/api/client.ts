@@ -153,6 +153,16 @@ export function useAttempts(store?: string) {
       params(attempt: string): { header: { 'Idempotency-Key': string } } {
         return { header: { 'Idempotency-Key': begin(attempt).key } };
       },
+      /**
+       * For a setting, where the last value counts. Another value forgets the key of the one before: set back to that
+       * one, it is a new change, and with its old key the server would only repeat its old answer.
+       */
+      setting(attempt: string, value: unknown): { header: { 'Idempotency-Key': string } } {
+        const body = JSON.stringify(value);
+        const before = keys.current.get(attempt) ?? saved.get(attempt);
+        if (before && before.body !== body) forget(attempt);
+        return { header: { 'Idempotency-Key': begin(attempt, body).key } };
+      },
       /** The body that `request` keeps for an attempt that isn't settled. */
       open(attempt: string): unknown {
         return (keys.current.get(attempt) ?? saved.get(attempt))?.body;

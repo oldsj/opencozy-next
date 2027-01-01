@@ -36,7 +36,7 @@ async function family() {
     },
     lock: async () => (await adult.get("/devices")).body.devices.find(({ id }) => id === ipad.id).lock,
     heard: () => apple.sent.filter(({ to }) => to === tokens.phone).map(({ payload }) => payload.aps.alert.title),
-    asked: () => apple.sent.filter(({ to }) => to === tokens.ipad).length,
+    asked: () => apple.sent.filter(({ to, type }) => to === tokens.ipad && type === "background").length,
   });
 }
 

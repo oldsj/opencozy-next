@@ -10,7 +10,7 @@ use super::{
     jobs::Kind as Job,
     live::Topic,
     people,
-    push::{self, What},
+    push::{self, ForChild, What},
     work::{Change, Look, timestamp},
 };
 use crate::{
@@ -32,7 +32,7 @@ use api::{
 };
 use jiff::Timestamp;
 use rules::{
-    Asked, Moment, Refusal,
+    Asked, Moment, Now, Refusal,
     bank::Bank,
     day::{HoursNow, OpenHours, TimeOfDay, Weekdays},
     rewards::Screen,
@@ -48,6 +48,9 @@ const MOST_TVS: usize = 50;
 const SHOWN: usize = 50;
 /// How long a question that is over is still known, for whoever answers it late.
 const KEEP_QUESTIONS_S: i64 = 7 * 24 * 60 * 60;
+/// A child hears that their time is almost over this long before, or up to a minute later.
+const ENDS_SOON_S: i64 = 5 * 60;
+const LATE_S: i64 = 60;
 
 pub const STEPS: &[&str] = &["
     CREATE TABLE tv (
@@ -119,6 +122,9 @@ pub const STEPS: &[&str] = &["
 ", "
     -- The newest `lastChanged` that the house has reported.
     ALTER TABLE tv ADD COLUMN reported INTEGER;
+", "
+    -- Whether the child has heard that their time is almost over.
+    ALTER TABLE tv_session ADD COLUMN warned INTEGER NOT NULL DEFAULT 0 CHECK (warned IN (0, 1));
 "];
 
 /// A TV as it is stored.
@@ -157,6 +163,7 @@ struct SessionRow {
     hours_end: Option<i64>,
     tv_opens: Option<i64>,
     charged: i64,
+    warned: i64,
 }
 
 impl Row {
@@ -260,7 +267,8 @@ impl State {
                 'question', json(iif(question.id IS NULL, NULL, json_object('id', question.id, 'source', source,
                     'created', question.created, 'asked', asked))),
                 'session', json(iif(session.id IS NULL, NULL, json_object('id', session.id, 'child', child,
-                    'started', started, 'hours_end', hours_end, 'tv_opens', tv_opens, 'charged', charged)))) AS json
+                    'started', started, 'hours_end', hours_end, 'tv_opens', tv_opens, 'charged', charged,
+                    'warned', warned)))) AS json
              FROM tv LEFT JOIN tv_question AS question ON question.tv = tv.id AND over IS NULL
                 LEFT JOIN tv_session AS session ON session.tv = tv.id AND ended IS NULL
              WHERE removed IS NULL ORDER BY name, number",
@@ -286,6 +294,12 @@ impl State {
 
     pub fn all(&self) -> impl Iterator<Item = (&Row, &Tv)> {
         self.rows.iter().zip(&self.tvs.tvs)
+    }
+
+    /// The TV that asks this question.
+    fn asks(&self, question: Uuid) -> Option<(&Row, &Tv)> {
+        let asks = |tv: &Tv| tv.question.as_ref().is_some_and(|one| one.id == question);
+        self.all().find(|(_, tv)| asks(tv))
     }
 
     pub fn one(&self, tv: Uuid) -> Result<(&Row, &Tv), Fault> {
@@ -325,7 +339,7 @@ impl State {
             quiet(change, one.tv, one.at)?;
         }
         for (was, is) in before.tvs.iter().zip(&tvs.tvs) {
-            save_tv(change, was, is, source)?;
+            self.save_tv(change, was, is, source)?;
         }
         for (was, is) in before.viewers.iter().zip(&tvs.viewers) {
             if was.bank != is.bank {
@@ -336,70 +350,126 @@ impl State {
         self.wait(change)
     }
 
-    /// Has `settle` run when the next session can be over.
+    /// Has `settle` run when the next session can be over, and `time_left` before a child's is.
     fn wait(&self, change: &Change) -> Result<(), Fault> {
+        for (row, tv) in self.all() {
+            let Some((session, _, ends)) = self.ends(tv) else {
+                continue;
+            };
+            let warned = row.session.as_ref();
+            let warned = warned.is_some_and(|row| row.id == session.id && row.warned == 1);
+            let soon = ends + -ENDS_SOON_S;
+            if !warned && soon > change.now.at {
+                change.later(Job::TvTimeLeft, &session.id.to_string(), soon)?;
+            }
+        }
         match self.tvs.settle_at() {
             Some(at) => change.later(Job::EndTvTime, "", at),
             None => Ok(()),
         }
     }
-}
 
-fn save_tv(change: &Change, was: &Tv, is: &Tv, source: TvPromptSource) -> Result<(), Fault> {
-    let now = change.now.at.0;
-    if was.power != is.power {
-        change.run(
-            // One that is off isn't trying any more.
-            "UPDATE tv SET power = ?1->>'power', power_at = ?1->>'now',
-                tries_from = iif(?1->>'power' = 'off', NULL, tries_from), tried = iif(?1->>'power' = 'off', NULL, tried)
-             WHERE id = ?1->>'id'",
-            json!({"id": is.id, "power": power(is.power), "now": now}),
-        )?;
-    }
-    if was.open_until != is.open_until {
-        change.run(
-            "UPDATE tv SET open_until = ?1->>'until' WHERE id = ?1->>'id'",
-            json!({"id": is.id, "until": is.open_until.map(|at| at.0)}),
-        )?;
-    }
-    if was.question != is.question {
-        let id = |tv: &Tv| tv.question.as_ref().map(|question| question.id);
-        if let Some(gone) = id(was).filter(|gone| id(is) != Some(*gone)) {
-            change.run(
-                "UPDATE tv_question SET over = ?1->>'now' WHERE id = ?1->>'id'",
-                json!({"id": gone, "now": now}),
-            )?;
-            push::parents(change, What::Answered(gone))?;
-        }
-        if let Some(Question { id, asked }) = &is.question {
-            change.run(
-                "INSERT INTO tv_question (id, tv, source, created, asked)
-                 VALUES (?1->>'id', ?1->>'tv', ?1->>'source', ?1->>'asked', ?1->>'asked')
-                 ON CONFLICT (id) DO UPDATE SET asked = excluded.asked",
-                json!({"id": id, "tv": is.id, "source": source, "asked": asked.0}),
-            )?;
-            push::parents(change, What::Asked(*id))?;
+    /// The child who is watching with their own time, and when that is over. Nothing if the TV is open to
+    /// everybody by then: they can go on.
+    fn ends<'a>(&self, tv: &'a Tv) -> Option<(&'a Session, Uuid, Moment)> {
+        let session = tv.session.as_ref()?;
+        match (session.watcher, self.tvs.planned_end(session)) {
+            (Watcher::Child(child), (ends, Why::TimeUp)) => Some((session, child, ends)),
+            _ => None,
         }
     }
-    if was.session != is.session
-        && let Some(session) = &is.session
-    {
-        let child = match session.watcher {
-            Watcher::Parents => None,
-            Watcher::Child(child) => Some(child),
-        };
-        change.run(
-            "INSERT INTO tv_session (id, tv, child, started, hours_end, tv_opens, charged)
-             VALUES (?1->>'id', ?1->>'tv', ?1->>'child', ?1->>'started', ?1->>'hours_end', ?1->>'tv_opens', ?1->>'charged')
-             ON CONFLICT (id) DO UPDATE SET tv_opens = excluded.tv_opens, charged = excluded.charged",
-            json!({
-                "id": session.id, "tv": is.id, "child": child, "started": session.started.0,
-                "hours_end": session.hours_end.map(|at| at.0), "tv_opens": session.tv_opens.map(|at| at.0),
-                "charged": session.charged,
-            }),
-        )?;
+
+    /// Whether this child could start their own time on this TV now, as the rules see it.
+    fn could_start(&self, tv: Uuid, child: Uuid, now: &Now) -> bool {
+        let mut tvs = self.tvs.clone();
+        tvs.start_own(tv, child, Uuid::nil(), now).is_ok()
     }
-    Ok(())
+
+    /// Tells the children who could start their own time that this TV asks. Whether any of them gets it.
+    fn tell_children(&self, change: &Change, tv: Uuid, question: Uuid) -> Result<bool, Fault> {
+        let mut told = false;
+        for viewer in &self.tvs.viewers {
+            if self.could_start(tv, viewer.child, change.now) {
+                told |= push::child(change, viewer.child, ForChild::TvAsks(question))?;
+            }
+        }
+        Ok(told)
+    }
+
+    fn save_tv(
+        &self,
+        change: &Change,
+        was: &Tv,
+        is: &Tv,
+        source: TvPromptSource,
+    ) -> Result<(), Fault> {
+        let now = change.now.at.0;
+        if was.power != is.power {
+            change.run(
+                // One that is off isn't trying any more.
+                "UPDATE tv SET power = ?1->>'power', power_at = ?1->>'now',
+                    tries_from = iif(?1->>'power' = 'off', NULL, tries_from), tried = iif(?1->>'power' = 'off', NULL, tried)
+                 WHERE id = ?1->>'id'",
+                json!({"id": is.id, "power": power(is.power), "now": now}),
+            )?;
+        }
+        if was.open_until != is.open_until {
+            change.run(
+                "UPDATE tv SET open_until = ?1->>'until' WHERE id = ?1->>'id'",
+                json!({"id": is.id, "until": is.open_until.map(|at| at.0)}),
+            )?;
+        }
+        if was.question != is.question {
+            let id = |tv: &Tv| tv.question.as_ref().map(|question| question.id);
+            if let Some(gone) = id(was).filter(|gone| id(is) != Some(*gone)) {
+                change.run(
+                    "UPDATE tv_question SET over = ?1->>'now' WHERE id = ?1->>'id'",
+                    json!({"id": gone, "now": now}),
+                )?;
+                push::parents(change, What::Answered(gone))?;
+            }
+            if let Some(Question { id, asked }) = &is.question {
+                change.run(
+                    "INSERT INTO tv_question (id, tv, source, created, asked)
+                     VALUES (?1->>'id', ?1->>'tv', ?1->>'source', ?1->>'asked', ?1->>'asked')
+                     ON CONFLICT (id) DO UPDATE SET asked = excluded.asked",
+                    json!({"id": id, "tv": is.id, "source": source, "asked": asked.0}),
+                )?;
+                // It was turned on, and nobody asked for a parent. A child who can answer on their own device
+                // hears it with a sound, so the parents don't.
+                let turned_on = matches!(
+                    source,
+                    TvPromptSource::HomeAssistant | TvPromptSource::Router
+                );
+                let quietly = turned_on && self.tell_children(change, is.id, *id)?;
+                let what = if quietly {
+                    What::AskedQuietly
+                } else {
+                    What::Asked
+                };
+                push::parents(change, what(*id))?;
+            }
+        }
+        if was.session != is.session
+            && let Some(session) = &is.session
+        {
+            let child = match session.watcher {
+                Watcher::Parents => None,
+                Watcher::Child(child) => Some(child),
+            };
+            change.run(
+                "INSERT INTO tv_session (id, tv, child, started, hours_end, tv_opens, charged)
+                 VALUES (?1->>'id', ?1->>'tv', ?1->>'child', ?1->>'started', ?1->>'hours_end', ?1->>'tv_opens', ?1->>'charged')
+                 ON CONFLICT (id) DO UPDATE SET tv_opens = excluded.tv_opens, charged = excluded.charged",
+                json!({
+                    "id": session.id, "tv": is.id, "child": child, "started": session.started.0,
+                    "hours_end": session.hours_end.map(|at| at.0), "tv_opens": session.tv_opens.map(|at| at.0),
+                    "charged": session.charged,
+                }),
+            )?;
+        }
+        Ok(())
+    }
 }
 
 /// Nobody is asked about this TV again for a while (`house.rs`).
@@ -427,6 +497,77 @@ pub fn settle(change: &Change) -> Result<(), Fault> {
     let state = State::load(change, None)?;
     state.save(change, TvPromptSource::Adult)?;
     state.wait(change)
+}
+
+/// A job: tells a child, once for each session, that their time is almost over. It may have changed since
+/// this was planned.
+pub fn time_left(change: &Change, session: &str) -> Result<(), Fault> {
+    let state = State::load(change, None)?;
+    let mut all = state.all().filter_map(|(_, tv)| state.ends(tv));
+    let Some((session, child, ends)) = all.find(|(on, ..)| on.id.to_string() == session) else {
+        return Ok(());
+    };
+    let left = ends - change.now.at;
+    if left > ENDS_SOON_S {
+        return state.wait(change);
+    }
+    // Too late, or they never had more than this. If they get more, `wait` plans it again.
+    if left <= ENDS_SOON_S - LATE_S || ends - session.started <= ENDS_SOON_S {
+        return Ok(());
+    }
+    let first: Vec<bool> = change.returning(
+        "UPDATE tv_session SET warned = 1 WHERE id = ?1->>'id' AND warned = 0 RETURNING 'true' AS json",
+        json!({"id": session.id}),
+    )?;
+    if !first.is_empty() {
+        push::child(change, child, ForChild::TvEnding(session.id))?;
+    }
+    Ok(())
+}
+
+/// If this child's time with this session is over in five minutes: until when that can be said.
+pub fn ends_soon(look: &Look, session: Uuid, child: Uuid) -> Result<Option<Moment>, Fault> {
+    let state = State::load(look, None)?;
+    let mut all = state.all().filter_map(|(_, tv)| state.ends(tv));
+    let on = all.find(|(on, of, _)| on.id == session && *of == child);
+    let until = on.map(|(_, _, ends)| ends + (LATE_S - ENDS_SOON_S));
+    Ok(until.filter(|until| (1..=LATE_S).contains(&(*until - look.now.at))))
+}
+
+/// Whether the TV that asks this question still does, and this child could start their own time on it.
+pub fn may_start(look: &Look, question: Uuid, child: Uuid) -> Result<bool, Fault> {
+    let state = State::load(look, None)?;
+    let tv = state.asks(question).map(|(row, _)| row.id);
+    Ok(tv.is_some_and(|tv| state.could_start(tv, child, look.now)))
+}
+
+/// The name of the TV that asks this question, and the children who could watch on it now.
+pub fn asks(look: &Look, question: Uuid) -> Result<Option<(String, Vec<Child>)>, Fault> {
+    let mut state = State::load(look, None)?;
+    let Some(name) = state.asks(question).map(|(row, _)| row.name.clone()) else {
+        return Ok(None);
+    };
+    let tvs = &state.tvs;
+    state.children.retain(|child| {
+        let watcher = Some(Watcher::Child(child.id));
+        let mut tvs = tvs.clone();
+        tvs.answer(question, watcher, Uuid::nil(), look.now).is_ok()
+    });
+    Ok(Some((name, state.children)))
+}
+
+/// The TV and the child of a session that is running, and the minutes they have for it from now on.
+pub fn watching_own(look: &Look, session: Uuid) -> Result<Option<(String, Child, i64)>, Fault> {
+    let state = State::load(look, None)?;
+    let running = |(row, tv): (&Row, &Tv)| {
+        let on = tv.session.as_ref().filter(|on| on.id == session)?;
+        let theirs = |child: &&Child| on.watcher == Watcher::Child(child.id);
+        let child = state.children.iter().find(theirs)?.clone();
+        let left = state.tvs.planned_end(on).0 - look.now.at;
+        Some((row.name.clone(), child, (left + 59) / 60))
+    };
+    let mut all = state.all();
+    Ok(all.find_map(running))
 }
 
 /// `bank::changed` for TV time. A session that is running is charged up to now before `work` sees the
@@ -561,6 +702,7 @@ pub fn change(change: &Change, caller: &Caller, wanted: TvsChange) -> Result<Ans
             let (tv, id) = (body.tv_id, change.new_id()?);
             state.tvs.start_own(tv, child_id, id, change.now)?;
             state.save(change, TvPromptSource::Adult)?;
+            push::parents(change, What::WatchesOwn(id))?;
             ok(&running(change, tv)?)
         }
         TvsChange::AnswerTvPrompt { prompt_id, body } => answer(change, caller, prompt_id, &body),

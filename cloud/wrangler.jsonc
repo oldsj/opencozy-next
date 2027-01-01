@@ -16,7 +16,7 @@
     "directory": "../web/dist",
     "binding": "ASSETS",
     "not_found_handling": "none",
-    "run_worker_first": ["/api/*", "/signin", "/.well-known/*"]
+    "run_worker_first": ["/api/*", "/mcp", "/signin", "/.well-known/*"]
   },
   // Both stay off: the app has one address, on its own domain. Once sign-in is set up, add it under "routes" as a
   // custom domain, and the same name as HOST below. Sign-ins and paired devices belong to it, so choose it for good.
@@ -55,9 +55,11 @@
   // Notifications need Apple's key, the secret APNS_KEY (the text of the .p8 file), its ID, the team's ID and
   // the app's bundle ID. Without all four none is sent. Google calendars need a client of ours at Google: its
   // ID and the secret GOOGLE_CLIENT_SECRET. README.md says how to make one.
+  // ACCESS_CLAUDE_AUDIENCE is the same tag of a second application, in front of /mcp. Without it no parent's own
+  // Claude gets in. README.md, "A parent's own Claude".
   // AI help is off for everybody unless AI_HELP is "on". With AI_SERVICE, AI_MODEL and the secret AI_KEY this server
   // pays for it itself. README.md, "AI help".
-  "vars": { "HOST": "", "ACCESS_TEAM": "", "ACCESS_AUDIENCE": "", "APNS_KEY_ID": "", "APNS_TEAM_ID": "", "APNS_TOPIC": "", "GOOGLE_CLIENT_ID": "", "AI_HELP": "", "AI_SERVICE": "", "AI_MODEL": "" },
+  "vars": { "HOST": "", "ACCESS_TEAM": "", "ACCESS_AUDIENCE": "", "ACCESS_CLAUDE_AUDIENCE": "", "APNS_KEY_ID": "", "APNS_TEAM_ID": "", "APNS_TOPIC": "", "GOOGLE_CLIENT_ID": "", "AI_HELP": "", "AI_SERVICE": "", "AI_MODEL": "" },
   // Only our own log lines. Cloudflare's line for each request would keep the sender's address.
   "observability": {
     "enabled": true,
