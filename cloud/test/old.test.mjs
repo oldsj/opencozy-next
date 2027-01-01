@@ -2,13 +2,13 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID as id } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { start } from "../local/world.mjs";
 import { LEFT, move, TABLES, VERSION } from "../operator/old.mjs";
+import { temporary } from "../local/temp.mjs";
 
 const world = await start();
 after(() => world.close());
@@ -223,7 +223,7 @@ test("a backup that it doesn't know all of is refused", () => {
 });
 
 test("its files are for one person only, and the screen has no names", async () => {
-  const folder = mkdtempSync(join(tmpdir(), "opencozy-old-"));
+  const folder = temporary("old");
   const { rows, mine } = family();
   writeFileSync(join(folder, "backup.sql"), dump({ ...rows, tv_prompt: mine([{ state: "pending" }]) }));
   const run = (...args) => new Promise((resolve) => {
