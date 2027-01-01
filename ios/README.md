@@ -286,21 +286,26 @@ Parents get a notification a week before and on the last day, and see the date i
 | The second schedule | A minute later, and not before 16 minutes after the start | Yes |
 | Use of the locked apps | After one step of use past the end at most: 2 minutes for a window of half an hour, 4 for an hour | Yes |
 | The hourly rounds | At the next full hour | Yes |
-| The notification "iPad time is over" | A few seconds after the end, once. Or as soon as a parent ends time, and then again every five minutes until the device says that it has locked. Needs internet, and the permission to show notifications | Yes |
+| The notification "iPad time is over" | A few seconds after the end, once. Or as soon as a parent ends time, and then again every five minutes until the device says that it has locked. Needs internet, and the permission to show notifications | Not proven yet |
 | OpenCozy itself | A second after the end while it runs, when it is opened, and when the server wakes it | No |
 
-The first four all need iOS to call the monitor. The notification is the only one that works without it and without the app.
+The first four all need iOS to call the monitor. The notification would be the only one that works without it and without the app.
 
-**The notification extension** only locks. It never sets a schedule and never opens anything. The notification says when time was over, by the server's clock. The extension writes that down (`timeOver` in the App Group), and from then on a window that the server gave before it doesn't count, also if the app is just storing one. Time that was given since, the 30 minutes that a parent opened behind the PIN, and **One more minute** run on. The notification is shown in every case.
+**The notification extension** only tries to lock. It never sets a schedule and never opens anything. The notification says when time was over, by the server's clock. The extension writes that down (`timeOver` in the App Group), and from then on a window that the server gave before it doesn't count, also if the app is just storing one. Time that was given since, the 30 minutes that a parent opened behind the PIN, and **One more minute** run on. The notification is shown in every case.
+
+iOS wouldn't say so if it didn't let this extension lock. So the try is only noted (`triedLock`), and the app looks before anything else whether the apps are shielded (`checkTriedLock`). If they aren't, the device counts as open since the end of its time, and parents hear that it locked late, as without the notification. If the monitor is called first, it locks for sure, and nobody hears how long it was open. In both cases new time still waits for a call from iOS. If new time begins at the very moment in which a notification locks, the apps can stay locked until OpenCozy or the monitor looks next.
 
 **What only a real device can show:**
 
-- whether iOS lets the notification extension lock at all. Apple documents that it starts for a swiped-away app, but not that it may use ManagedSettings. If it can't, nothing else changes;
+- whether iOS lets the notification extension lock at all. Apple documents that it starts for a swiped-away app, but not that it may use ManagedSettings. If it can't, the other ways are all there is, and a late lock is reported as before;
+- whether the app reads right what another process has shielded. If it read nothing, parents could hear of a late lock that wasn't one;
 - whether the calls for use come after the end, and how late. If iOS sends all of them right after the schedule was set, as some developers report, none is left for the end;
 - whether iOS takes 20 such steps when very many apps are chosen;
 - which of the schedules iOS forgets, and when.
 
-**Parent setup → Status** answers these. It says how many schedules iOS still holds (12 hourly ones, and 3 while time runs) and whether notifications may be shown. **What the lock did** lists when something looked at the lock, what it was and what came of it. To try one way, swipe OpenCozy away, let time end, and look there. The list stays on the device and names no app and no child.
+**Parent setup → Status** answers these. It says how many schedules iOS still holds (12 hourly ones, and 3 while time runs) and whether notifications may be shown. **What the lock did** lists when something looked at the lock, which of the schedules it was, and what came of it. "Was locked" again and again is written once, until something else happens. The list stays on the device and names no app and no child.
+
+To try it, swipe OpenCozy away and let time end. First look whether the apps are locked, **before** you open OpenCozy, because that locks too. Then read the list. "Notification: tried to lock" says only that the notification came. The next line of OpenCozy itself tells whether it worked: "was locked" if it did, "locked" if OpenCozy had to do it. If a schedule comes between the two, the list can't tell.
 
 ### Open without time (child's device)
 
@@ -311,7 +316,7 @@ Parents see in **Manage → Devices** and under **Screen time** whether each dev
 | No connection | The time it was last told runs to its end, never longer |
 | A missed push, after a parent ended time | The same. The server wakes the device again and again until it has locked, and parents see that they are waiting for it. Most of these are shown too, because iOS gives no silent one to an app that was swiped away |
 | OpenCozy closed, callbacks lost | [The other ways to lock](#the-ways-it-locks-again-childs-device) |
-| iOS doesn't call the monitor at all | It doesn't open: each time waits for a first call. If the calls stop while it is open, the notification at the end is left, or somebody who opens OpenCozy |
+| iOS doesn't call the monitor at all | It doesn't open: each time waits for a first call. If the calls stop while it is open, what is left is the notification at the end, if iOS lets it lock, or somebody who opens OpenCozy |
 | A restart, a changed clock or time zone | Whatever runs next locks. The clock can't be set by hand |
 | Screen Time permission taken away | Apple lifts every lock at once and doesn't tell the app. The app notices when it is opened or woken, and parents get a notification after ten minutes. A closed app that isn't woken can't say it: after three days parents hear that the device is silent |
 | The permission given back | Apple has voided the chosen apps, so the old choice may lock nothing. The app asks a parent to choose them again, and parents see it until then. **Still open:** if both happened while OpenCozy wasn't running, it can't know |
@@ -352,8 +357,8 @@ Beside that, the new server tells the child, in plain words without names:
 | When | The device also wakes the app |
 | --- | --- |
 | A parent answered **Ask for more time**: until when, or not now | yes |
-| A parent ended iPad time. Again without a sound, in place of the first, until the device has locked | yes, and it locks before it is shown |
-| iPad time ran out. Without a sound | yes, and it locks before it is shown |
+| A parent ended iPad time. Again without a sound, in place of the first, until the device has locked | yes, and it tries to lock before it is shown |
+| iPad time ran out. Without a sound | yes, and it tries to lock before it is shown |
 | A parent canceled time saved for later | yes |
 | A TV is on that the child could start with their own time | no |
 | 5 minutes of TV time are left, once for each time of watching | no |
