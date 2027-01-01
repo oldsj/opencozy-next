@@ -19,6 +19,7 @@ pub struct Store {
     empty: Cell<bool>,
     /// Since this copy of the code runs. Whatever has waited that long finds out here.
     erased: Cell<bool>,
+    read: Cell<u64>,
 }
 
 impl Store {
@@ -50,7 +51,13 @@ impl Store {
             ready: true,
             empty: Cell::new(false),
             erased: Cell::new(false),
+            read: Cell::new(0),
         }
+    }
+
+    /// How many rows this copy of the object has read so far, as Cloudflare counts them for its daily limit.
+    pub const fn rows_read(&self) -> u64 {
+        self.read.get()
     }
 
     pub const fn is_empty(&self) -> bool {
@@ -108,7 +115,9 @@ impl Store {
         }
         // SQLite refuses values that a statement doesn't use.
         let values = sql.contains("?1").then(|| vec![values.to_string().into()]);
-        let rows = self.storage.sql().exec(sql, values)?.to_array::<Row>()?;
+        let cursor = self.storage.sql().exec(sql, values)?;
+        let rows = cursor.to_array::<Row>()?;
+        self.read.set(self.read.get() + cursor.rows_read() as u64);
         Ok(rows.into_iter().map(|row| row.json).collect())
     }
 

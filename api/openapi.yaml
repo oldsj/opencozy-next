@@ -92,8 +92,8 @@ tags:
     description: What the house fetches each night, for a copy outside the server
   - name: help
     description: AI help for parents - questions about the family's day, off until every parent says yes
-  - name: mcp
-    description: The assistant's Model Context Protocol endpoint
+  - name: claude
+    description: A parent's own Claude - who said yes to it, and the meals and chores it proposes
 paths:
   /auth/logout:
     post:
@@ -1381,6 +1381,173 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HelpQuestion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        default:
+          $ref: '#/components/responses/Error'
+  /claude:
+    get:
+      operationId: getClaude
+      summary: Whether a parent's own Claude may read and propose, and who said yes
+      description: |
+        It has nothing to do with AI help: neither needs the other, and each has a yes of its own.
+        `available` is false on a server that has no sign-in for Claude. Then nobody's Claude gets in, and the pages
+        don't show any of this.
+        In Claude, a parent adds a connector with the address `/mcp` on this host.
+      tags:
+        - claude
+      x-actors:
+        - adult
+        - phone
+      responses:
+        '200':
+          description: How it stands
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Claude'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /claude/answer:
+    put:
+      operationId: answerClaude
+      summary: Say yes or no to it, for oneself
+      description: |
+        It is on while every parent's last answer is yes to these terms, so one parent's no turns it off for the whole
+        family, from Claude's next message on, and puts away every proposal that waits. A no always counts. For a yes,
+        `terms` is what the page showed: 409 `other_terms` if other terms count now. 422 `not_available` for a yes
+        while `available` is false.
+      tags:
+        - claude
+      x-actors:
+        - adult
+        - phone
+      x-command: true
+      x-body-limit: 256
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaudeAnswer'
+            example:
+              'yes': true
+              terms: 1
+      responses:
+        '200':
+          description: Noted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Claude'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        default:
+          $ref: '#/components/responses/Error'
+  /claude/proposals:
+    get:
+      operationId: listClaudeProposals
+      summary: What waits for a parent's yes
+      description: |
+        For every parent, whoever's Claude it was. At most five wait at a time. One is gone from here once all of it is
+        added, a parent has put it away, seven days are over, or its last day is. Empty while it is off.
+      tags:
+        - claude
+      x-actors:
+        - adult
+        - phone
+      responses:
+        '200':
+          description: The oldest first
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaudeProposalList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/Error'
+  /claude/proposals/{proposalId}:
+    delete:
+      operationId: putAwayClaudeProposal
+      summary: Put a proposal away, for every parent
+      description: What was added from it stays. 404 when it doesn't wait any more.
+      tags:
+        - claude
+      x-actors:
+        - adult
+        - phone
+      x-command: true
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ProposalId'
+      responses:
+        '204':
+          description: Put away
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        default:
+          $ref: '#/components/responses/Error'
+  /claude/proposals/{proposalId}/entries/{entryId}/add:
+    post:
+      operationId: addClaudeEntry
+      summary: Add one entry, exactly as it was shown
+      description: |
+        Plans the meal or makes the chore as the caller, with the rules of setMeal and createChore. Everything is looked
+        at once more at that moment: 409 `already_added` the second time, and 409 with the entry's `problem` as its code
+        if it can't be added now. 404 when the proposal doesn't wait any more.
+      tags:
+        - claude
+      x-actors:
+        - adult
+        - phone
+      x-command: true
+      x-body-limit: 1
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ProposalId'
+        - name: entryId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '204':
+          description: Added
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -6612,67 +6779,6 @@ paths:
           $ref: '#/components/responses/UnprocessableEntity'
         default:
           $ref: '#/components/responses/Error'
-  /mcp:
-    post:
-      operationId: callMcp
-      summary: Model Context Protocol (Streamable HTTP, stateless, JSON answers)
-      description: |
-        One JSON-RPC message per request: `initialize`, `tools/list`, `tools/call`, `ping`, or a notification (answered 202 with no body). Only an assistant credential (`oca_` bearer) may call it; cookies never do. `tools/list` shows only the tools the credential's scopes allow. Each tool runs one operation of this API as the credential's adult, with that operation's rules: a tool that changes something takes a `requestId` (a UUID, sent as its Idempotency-Key), so a retry with the same `requestId` and arguments gets the recorded answer. A tool's error is a result with `isError` and `structuredContent.error {code, status, message}`. There are no sessions and no event stream; GET and DELETE are 405. Rate limited per address and per credential.
-      tags:
-        - mcp
-      x-actors:
-        - assistant
-      x-scopes: []
-      x-body-limit: 65536
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              description: A JSON-RPC 2.0 request or notification
-              type: object
-              required:
-                - jsonrpc
-                - method
-              properties:
-                jsonrpc:
-                  type: string
-                  const: '2.0'
-                id:
-                  oneOf:
-                    - type: string
-                      maxLength: 128
-                    - type: integer
-                method:
-                  type: string
-                  maxLength: 64
-                params:
-                  type: object
-            example:
-              jsonrpc: '2.0'
-              id: 1
-              method: tools/list
-      responses:
-        '200':
-          description: The JSON-RPC response
-          content:
-            application/json:
-              schema:
-                type: object
-        '202':
-          description: A notification, accepted
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '413':
-          $ref: '#/components/responses/TooLarge'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        default:
-          $ref: '#/components/responses/Error'
 components:
   securitySchemes:
     session:
@@ -7486,6 +7592,155 @@ components:
           minLength: 1
           maxLength: 500
           pattern: \S
+    ClaudeLastAsked:
+      type: object
+      description: When a parent's Claude last used one of its tools here. Missing when none did in the last 30 days.
+      required:
+        - at
+        - name
+      properties:
+        at:
+          type: string
+          format: date-time
+        name:
+          type: string
+          description: The parent whose Claude it was
+    Claude:
+      type: object
+      required:
+        - available
+        - 'on'
+        - terms
+        - waitsFor
+      properties:
+        available:
+          type: boolean
+        'on':
+          type: boolean
+          description: Every parent said yes to these terms, and it is available
+        terms:
+          type: integer
+          description: Which words on the page count now
+        yours:
+          type: string
+          description: |
+            The caller's own answer. `old` is a yes to other terms, which doesn't count. Missing when they never answered.
+          enum:
+            - 'yes'
+            - 'no'
+            - old
+        waitsFor:
+          type: array
+          description: The names of the parents whose yes is missing
+          maxItems: 20
+          items:
+            type: string
+        since:
+          type: string
+          format: date-time
+          description: When the last yes came that turned it on. Missing while it is off.
+        lastAsked:
+          $ref: '#/components/schemas/ClaudeLastAsked'
+    ClaudeAnswer:
+      type: object
+      additionalProperties: false
+      required:
+        - 'yes'
+        - terms
+      properties:
+        'yes':
+          type: boolean
+        terms:
+          type: integer
+          minimum: 1
+          maximum: 1000
+    ClaudeEntryProblem:
+      type: string
+      description: |
+        Why it can't be added as things are now. Missing when it can. `slot_taken`: that day has a meal there by now.
+        `already_there`: this child has a chore with that title on that day, or on one of those weekdays.
+        `child_gone`: the child was archived or deleted. `day_over`: its day is.
+      enum:
+        - slot_taken
+        - already_there
+        - child_gone
+        - day_over
+    ClaudeEntry:
+      type: object
+      description: |
+        One thing to add with one tap. It has the fields of HelpSuggestion, so both are drawn the same way: `meal` has a
+        `date` and a `slot`; `chore` has a `childId`, `points`, and either `days` or a `date`. This server checked them.
+
+        `title` is the only text in here that Claude wrote, and what it wrote can come from an invitation or a page that
+        it read. Show it as plain text, in quotes, as Claude's words. Never in a heading, in a button or in a sentence of the
+        app's own.
+      required:
+        - id
+        - kind
+        - title
+        - added
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        kind:
+          type: string
+          enum:
+            - meal
+            - chore
+        title:
+          type: string
+          description: Claude's words, not the app's
+        date:
+          type: string
+          format: date
+        slot:
+          $ref: '#/components/schemas/MealSlot'
+        childId:
+          $ref: '#/components/schemas/Id'
+        points:
+          type: integer
+        days:
+          $ref: '#/components/schemas/Days'
+        added:
+          type: boolean
+        problem:
+          $ref: '#/components/schemas/ClaudeEntryProblem'
+    ClaudeProposal:
+      type: object
+      required:
+        - id
+        - at
+        - until
+        - name
+        - entries
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        at:
+          type: string
+          format: date-time
+        until:
+          type: string
+          format: date-time
+          description: When it goes away by itself
+        name:
+          type: string
+          description: The parent whose Claude proposed it
+        entries:
+          type: array
+          maxItems: 21
+          items:
+            $ref: '#/components/schemas/ClaudeEntry'
+    ClaudeProposalList:
+      type: object
+      required:
+        - proposals
+      properties:
+        proposals:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/ClaudeProposal'
     ViewCards:
       type: array
       description: From top to bottom
@@ -10746,6 +11001,12 @@ components:
         minLength: 1
         maxLength: 128
         pattern: ^[!-~]+$
+    ProposalId:
+      name: proposalId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
     ItemId:
       name: itemId
       in: path

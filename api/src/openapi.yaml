@@ -92,8 +92,8 @@ tags:
     description: What the house fetches each night, for a copy outside the server
   - name: help
     description: AI help for parents - questions about the family's day, off until every parent says yes
-  - name: mcp
-    description: The assistant's Model Context Protocol endpoint
+  - name: claude
+    description: A parent's own Claude - who said yes to it, and the meals and chores it proposes
 
 # One line per path; the operations live in the domain files.
 paths:
@@ -147,6 +147,16 @@ paths:
     $ref: help.yaml#/questions
   /help/questions/{questionId}/suggestions/{suggestionId}/add:
     $ref: help.yaml#/addSuggestion
+  /claude:
+    $ref: claude.yaml#/claude
+  /claude/answer:
+    $ref: claude.yaml#/answer
+  /claude/proposals:
+    $ref: claude.yaml#/proposals
+  /claude/proposals/{proposalId}:
+    $ref: claude.yaml#/proposal
+  /claude/proposals/{proposalId}/entries/{entryId}/add:
+    $ref: claude.yaml#/addEntry
   /views:
     $ref: views.yaml#/views
   /views/{viewId}:
@@ -339,8 +349,6 @@ paths:
     $ref: tvs.yaml#/attempts
   /tv/power:
     $ref: tvs.yaml#/power
-  /mcp:
-    $ref: mcp.yaml#/mcp
 
 components:
   securitySchemes:

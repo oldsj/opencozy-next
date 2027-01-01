@@ -14,7 +14,7 @@ import { signed } from "../operator/signed.js";
 import { address } from "./things/displays.mjs";
 import { temporary } from "./temp.mjs";
 
-export { token } from "./outside/access.mjs";
+export { claudeToken, token } from "./outside/access.mjs";
 
 // Wrangler would look up where this machine is and keep the answer in a file. Nothing here needs it.
 process.env.CLOUDFLARE_CF_FETCH_ENABLED = "false";
@@ -54,7 +54,7 @@ export const here = {
   config: {
     ...shipped,
     main: "crates/worker/build-local/index.js",
-    vars: { HOST: new URL(SITE).host, ACCESS_TEAM: access.team, ACCESS_AUDIENCE: access.audience, ...ai.vars, ...apple.vars, ...google.vars },
+    vars: { HOST: new URL(SITE).host, ACCESS_TEAM: access.team, ACCESS_AUDIENCE: access.audience, ACCESS_CLAUDE_AUDIENCE: access.claudeAudience, ...ai.vars, ...apple.vars, ...google.vars },
   },
   secrets: { ADDRESS_KEY: randomBytes(32).toString("hex"), SEAL_KEY: randomBytes(32).toString("base64"), OBJECT_KEY: randomBytes(32).toString("base64"), APNS_KEY: apple.key, GOOGLE_CLIENT_SECRET: google.secret },
 };
@@ -147,6 +147,10 @@ export async function start({ config, secrets, site = SITE, beside = [] } = here
   world.signIn = (signed, { path = "/signin", cookie, network = address() } = {}) =>
     world.send("GET", path, { headers: { "CF-Connecting-IP": network, ...(signed && { "Cf-Access-Jwt-Assertion": signed }), ...(cookie && { Cookie: cookie }) } });
 
+  /** One message of the protocol from a parent's own Claude, as it comes on from Access with this token. */
+  world.claude = (signed, method, params, { headers, ...more } = {}) =>
+    world.send("POST", "/mcp", { body: { jsonrpc: "2.0", id: 1, method, params }, ...more, headers: { ...(signed && { "Cf-Access-Jwt-Assertion": signed }), ...headers } });
+
   /** Waits for the runtime, which starts again by itself after a crash. What was asked just then may never be answered. */
   world.back = async () => {
     for (const end = Date.now() + 20_000; ; await wait(20)) {
@@ -196,6 +200,13 @@ async function family(world, { name, adults, children, zone = "America/New_York"
   home.seal = (purpose, place, text) => local({ Seal: { purpose, place, text, open: false } });
   home.open = (purpose, place, text) => local({ Seal: { purpose, place, text, open: true } });
   home.rows = (sql) => local({ Rows: sql });
+  /** What a tool tells the Claude of the first parent, or of the one with this address: an object, or why not as a text. */
+  home.claude = async (name, args = {}, email = adults[0][1]) => {
+    const { status, body, text } = await world.claude(access.claudeToken(email), "tools/call", { name, arguments: args });
+    if (status !== 200 || !body.result) throw new Error(`${name}: ${status} ${text}`);
+    const [{ text: told }] = body.result.content;
+    return body.result.isError ? told : JSON.parse(told);
+  };
   /** Everything the family has, without what a refused request may write. */
   home.everything = async () => {
     const all = {};

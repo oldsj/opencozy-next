@@ -4,6 +4,8 @@ import { generateKeyPairSync, sign } from "node:crypto";
 
 export const team = "made-up";
 export const audience = "made-up-audience";
+/** Of the application in front of /mcp, where a parent signs in for their own Claude. */
+export const claudeAudience = "made-up-claude-audience";
 export const address = `https://${team}.cloudflareaccess.com`;
 
 export const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -29,6 +31,9 @@ export function token(email, { claims = {}, header = {}, key = privateKey } = {}
   const signed = `${part({ alg: "RS256", kid: "one", ...header })}.${part({ ...good, ...claims })}`;
   return `${signed}.${sign("sha256", signed, key).toString("base64url")}`;
 }
+
+/** The one that comes with each message from a parent's own Claude. */
+export const claudeToken = (email, { claims, ...more } = {}) => token(email, { claims: { aud: [claudeAudience], ...claims }, ...more });
 
 /** What Access answers for a page behind it to whoever shows no token that it takes. */
 export const loginPage = () => Response.redirect(`${address}/cdn-cgi/access/login/operator.example.test`);

@@ -7,6 +7,7 @@ import { Button, ChoiceGroup, EmptyState, List, ListRow, Notice, PageHeader, poi
 import { $api, errorMessage, idempotencyKey, type InboxItem } from '../api/client';
 import { useFamilyTime } from '../offline/clock';
 import { EditSheet, useOpenEditor } from '../edits';
+import { useProposals } from './claude/proposals';
 import { timeChoices } from './screen-time-logic';
 import { TV_REFRESH_MS } from './tv';
 import { TvsAsking } from './tvs';
@@ -30,6 +31,7 @@ export function InboxPage() {
   const queryClient = useQueryClient();
   // As often as the TVs page: a TV asking "Who's watching?" is waiting to go online.
   const inbox = $api.useQuery('get', '/inbox', {}, { refetchInterval: TV_REFRESH_MS });
+  const proposals = useProposals();
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['get', '/inbox'] });
   const approve = $api.useMutation('post', '/inbox/{itemId}/approve', { onSettled: refresh });
   const reject = $api.useMutation('post', '/inbox/{itemId}/reject', { onSettled: refresh });
@@ -52,7 +54,9 @@ export function InboxPage() {
 
   const header = (
     <>
-      <PageHeader title="Inbox" description="Approve what the children finished. Oldest first." />
+      <PageHeader title="Inbox" description={proposals.waiting
+        ? items.length ? 'Children’s requests come first. Check Claude’s suggestions before adding them.' : 'Check Claude’s suggestions before adding them.'
+        : 'Approve what the children finished. Oldest first.'} />
       {error && <Notice tone="error">{errorMessage(error)}</Notice>}
     </>
   );
@@ -107,7 +111,11 @@ export function InboxPage() {
       </List>
     </Section>
   ) : (
-    inbox.isSuccess && !inbox.data.tvs.tvs.length && <EmptyState variant="surface" icon={Inbox} title="Nothing waiting" description="When a child finishes a chore or routine, or asks for more iPad time, it shows here." />
+    inbox.isSuccess && !inbox.data.tvs.tvs.length && proposals.empty && (
+      <EmptyState variant="surface" icon={Inbox} title="Nothing waiting" description={proposals.on
+        ? 'Requests from the children and suggestions from Claude will show here.'
+        : 'When a child finishes a chore or routine, or asks for more iPad time, it shows here.'} />
+    )
   );
   const detail = (
     <EditSheet
@@ -134,7 +142,7 @@ export function InboxPage() {
     </EditSheet>
   );
   return (
-    <TwoColumns secondary={tvs}>
+    <TwoColumns keepPlace secondary={<>{tvs}{proposals.content}</>}>
       {header}
       {waiting}
       {detail}

@@ -5,6 +5,9 @@ mod backup;
 mod bank;
 mod calendar;
 mod chores;
+pub mod claude;
+mod claude_proposals;
+pub mod claude_tools;
 mod commands;
 mod credentials;
 pub mod devices;
@@ -80,6 +83,7 @@ const AREAS: &[Area] = &[
     ("bank", bank::STEPS),
     ("calendar", calendar::STEPS),
     ("chores", chores::STEPS),
+    ("claude", claude::STEPS),
     ("commands", commands::STEPS),
     ("credentials", credentials::STEPS),
     ("devices", devices::STEPS),
@@ -144,6 +148,7 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
         Wanted::CalendarChange(wanted) => calendar::change(change, caller, wanted),
         Wanted::ChildrenChange(wanted) => people::change_children(change, caller, wanted),
         Wanted::ChoresChange(wanted) => chores::change(change, caller, wanted),
+        Wanted::ClaudeChange(wanted) => claude::change(change, caller, &wanted),
         Wanted::CredentialsChange(wanted) => keys::change(change, caller, wanted),
         Wanted::DevicesChange(wanted) => devices::change(change, caller, wanted),
         Wanted::DisplaysChange(wanted) => displays::change(change, caller, wanted),
@@ -165,11 +170,8 @@ fn change(change: &Change, caller: &Caller, wanted: Wanted) -> Result<Answer, Fa
 }
 
 /// What the contract has and nobody has written yet: 501 `not_ready`. Whoever writes one takes its
-/// line out. The list is empty at the end of step 9 of the plan.
-pub const NOT_READY: &[Operation] = &[
-    // mcp
-    Operation::CallMcp,
-];
+/// line out. Nothing waits now.
+pub const NOT_READY: &[Operation] = &[];
 
 /// Everything that the Worker asks of a household.
 #[derive(Serialize, Deserialize)]
@@ -197,6 +199,11 @@ pub enum Call {
     Claim(String),
     /// The session behind this door ends: `Answer`.
     SignOut(String),
+    /// A message from the Claude of the parent with this address: `claude::Reply`.
+    Claude {
+        address: String,
+        wish: claude_tools::Wish,
+    },
     /// What only the operator asks: `Answer`.
     Operator(operator::Call),
     /// Another object of this family takes this one's place: `Answer`. The operator can't ask it.
@@ -292,6 +299,11 @@ impl DurableObject for Household {
                 objects::answer(
                     now.and_then(|now| displays::claim(&Look::new(&self.store, &now), &door)),
                 )
+            }
+            Call::Claude { address, wish } => {
+                let reply = claude::answer(self, &address, &wish);
+                self.settle().await;
+                objects::answer(reply)
             }
             Call::SignOut(door) => {
                 objects::answer(self.once(|change| sessions::sign_out(change, &door)).await)
@@ -483,6 +495,10 @@ impl Household {
             // Whether Google is set up is in the settings.
             ("GET", Wanted::CalendarRead(CalendarRead::ListGoogleConnections)) => {
                 self.change(&now, google::list)
+            }
+            // So is a parent's own Claude, and what it proposed is sealed.
+            ("GET", Wanted::ClaudeRead(wanted)) => {
+                self.change(&now, |work| claude::read(work, &caller, &wanted))
             }
             // So is AI help, and what was asked there is sealed.
             ("GET", Wanted::HelpRead(wanted)) => {

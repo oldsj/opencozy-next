@@ -1,6 +1,5 @@
 //! The checks that the generated types run whenever they are read from JSON.
 use serde::{Deserialize, Deserializer};
-use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -110,30 +109,6 @@ pub(crate) fn pattern(name: &str, it: &str, pattern: &'static str) -> Result<(),
     match fits {
         Some(true) => Ok(()),
         _ => wrong(name, format_args!("it has to match {pattern}")),
-    }
-}
-
-pub(crate) fn exactly(name: &str, it: &str, word: &str) -> Result<(), Invalid> {
-    match it == word {
-        true => Ok(()),
-        false => wrong(name, format_args!("only {word}")),
-    }
-}
-
-pub(crate) enum Kind {
-    Text(usize),
-    Whole,
-}
-
-pub(crate) fn either(name: &str, it: &Value, kinds: &[Kind]) -> Result<(), Invalid> {
-    let fits = |kind: &Kind| match (kind, it) {
-        (Kind::Text(most), Value::String(text)) => text.chars().count() <= *most,
-        (Kind::Whole, Value::Number(number)) => number.is_i64(),
-        _ => false,
-    };
-    match kinds.iter().any(fits) {
-        true => Ok(()),
-        false => wrong(name, "not one of the kinds it can be"),
     }
 }
 

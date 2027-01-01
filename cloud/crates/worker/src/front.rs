@@ -181,7 +181,7 @@ pub fn forget_ways() {
     KNOWN.with_borrow_mut(HashMap::clear);
 }
 
-async fn body(request: &mut Request, limit: usize) -> Result<String, Fault> {
+pub async fn body(request: &mut Request, limit: usize) -> Result<String, Fault> {
     let body = match request.stream() {
         Ok(stream) => read(stream, limit).await?,
         Err(_) => Some(Vec::new()), // there is none
