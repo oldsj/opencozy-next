@@ -295,6 +295,8 @@ paths:
     $ref: tiles.yaml#/tiles
   /home/tiles/{tileId}:
     $ref: tiles.yaml#/tile
+  /house/line:
+    $ref: live.yaml#/houseLine
   /house/tiles:
     $ref: tiles.yaml#/houseTiles
   /house/calendar:

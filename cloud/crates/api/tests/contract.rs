@@ -258,8 +258,13 @@ fn a_house_key_can_do_nothing_else() {
         for operation in Operation::ALL {
             let rule = operation.rule();
             let harmless = [Operation::GetOwnCredential, Operation::GetStarted];
-            let allowed =
-                rule.is_public() || harmless.contains(operation) || own.contains(operation);
+            // It tells what another operation would, and the household opens it only to who may ask that
+            // (`household/line.rs`, tested in `test/line.test.mjs`).
+            let line = [Operation::OpenHouseLine];
+            let allowed = rule.is_public()
+                || harmless.contains(operation)
+                || line.contains(operation)
+                || own.contains(operation);
             let expected = if allowed {
                 Ok(())
             } else {

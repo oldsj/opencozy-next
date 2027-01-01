@@ -2129,6 +2129,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/house/line": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the house may let through, told at once (WebSocket)
+         * @description One WebSocket that the house keeps open, in place of asking `GET /tv/allowances` and
+         *     `GET /games/allowances` every few seconds. The credential needs `tv:gate` or `games:gate`, and the
+         *     line tells it only what it may fetch there.
+         *
+         *     **The server** always sends the whole state, as one JSON text:
+         *
+         *         {"serverTime": "2026-12-24T17:00:00Z", "tvs": [{"key": "tv-1", "secondsRemaining": 300}], "games": [{"childId": "...", "secondsRemaining": 300}]}
+         *
+         *     `tvs` holds the `allowances` of the first operation and is there only with `tv:gate`, `games` those of the
+         *     second and only with `games:gate`. The numbers are the ones that the operation would answer at
+         *     that moment, and what isn't in its list may not go through. A state comes when the line opens, after
+         *     each `renew`, and by itself whenever something changed that could make it another one. No names.
+         *
+         *     **The house** sends the text `renew` right after the line has opened and then about every 25 seconds. With
+         *     `tv:gate` that counts as asking `GET /tv/allowances` does, so it keeps a child's session going. What the
+         *     server sends by itself doesn't count. The text `ping` is answered with `pong` and says only that the
+         *     connection works.
+         *
+         *     **An old state never gives more time.** The house counts a state's seconds down from its `serverTime`, not from
+         *     when it arrives, because a connection can hold messages back. If its own clock may be wrong, it compares with
+         *     the first state on this line. After 60 seconds without a new state nothing may go through any more,
+         *     whatever the last one said. A state with an earlier `serverTime` than the last one is thrown away, and while the
+         *     line is open so is every answer of the two operations. A house whose `renew` isn't answered within 10 seconds
+         *     closes the line.
+         *
+         *     **The line closes** with 1008 when its credential is removed, when the same credential opens another one, when
+         *     the household goes back to the time before its start, when the server can't tell the state, and when the house
+         *     sends anything else, or `renew` less than 5 seconds after the last one. It closes with 1012 when the
+         *     household moves. Nothing is said after that. The house then does the same each time: it asks the two
+         *     operations, and opens the line again after a while.
+         *
+         *     It doesn't open for a request with an `Origin` or a cookie (403 `cross_origin`), because no page has
+         *     business here, before the household's start (409 `not_started`), and while the household has 8 lines of
+         *     other credentials (429 `too_many_lines`).
+         */
+        get: operations["openHouseLine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/house/tiles": {
         parameters: {
             query?: never;
@@ -9375,6 +9428,38 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["UnprocessableEntity"];
+            default: components["responses"]["Error"];
+        };
+    };
+    openHouseLine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Switched to the WebSocket protocol */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            /** @description Not a WebSocket upgrade request */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
             default: components["responses"]["Error"];
         };
     };
