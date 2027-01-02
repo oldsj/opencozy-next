@@ -38,6 +38,7 @@ it('a custom service cannot stand in for one with a child data restriction', () 
   expect(addressProblem('https://api.openai.com/v1')).toBeTruthy();
   expect(addressProblem('https://API.OpenAI.com.:443/')).toBeTruthy();
   expect(addressProblem('https://generativelanguage.googleapis.com/v1')).toBeTruthy();
+  expect(addressProblem('https://us-central1-aiplatform.googleapis.com/v1')).toBeTruthy();
   expect(addressProblem('https://api.example.test/v1')).toBeUndefined();
 });
 
