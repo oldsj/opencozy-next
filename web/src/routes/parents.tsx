@@ -24,14 +24,14 @@ export function ParentsPage() {
   const [removing, setRemoving] = useState<Adult | null>(null);
   const [withMade, setWithMade] = useState(true);
 
-  // What the one who is being removed has paired, made or added. Their assistants and own displays go with them anyway.
+  // What the one who is being removed has paired, made or added. Their own displays go with them anyway.
   const asks = { enabled: removing !== null };
   const walls = $api.useQuery('get', '/displays', {}, asks);
   const devices = $api.useQuery('get', '/devices', {}, asks);
   const keys = $api.useQuery('get', '/credentials', {}, asks);
   const calendars = $api.useQuery('get', '/calendars', {}, asks);
   const theirs = <T extends { madeBy?: { id: string } }>(list: T[] = []) => list.filter((one) => one.madeBy?.id === removing?.id);
-  const theirKeys = theirs(keys.data?.items).filter((c) => c.kind === 'service');
+  const theirKeys = theirs(keys.data?.items);
   const theirDevices = theirs(devices.data?.devices);
   const made = [
     ...theirs(walls.data).filter((d) => !d.owner).map((d) => `${d.name} (wall display)`),

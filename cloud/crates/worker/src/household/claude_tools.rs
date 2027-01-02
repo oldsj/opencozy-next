@@ -6,7 +6,6 @@
 //! parent's name or address, a key, the name of a device, a TV or a room, the network, and who is at home.
 use super::{
     bank,
-    credentials::Caller,
     help_family::{self as family, Wants},
     people, screen_time, tvs,
     work::Look,
@@ -302,7 +301,7 @@ fn proposed(kind: &str, entries: &[impl Serialize]) -> Result<Wish, &'static str
 }
 
 /// What a tool answers that only looks, or why it can't.
-pub fn told(look: &Look, caller: &Caller, ask: &Ask) -> Result<Result<Value, &'static str>, Fault> {
+pub fn told(look: &Look, ask: &Ask) -> Result<Result<Value, &'static str>, Fault> {
     let today = look.now.today();
     let wants = match ask {
         Ask::Day(date) => Wants::exactly(HelpPart::Day, *date, None, &[], today),
@@ -315,7 +314,7 @@ pub fn told(look: &Look, caller: &Caller, ask: &Ask) -> Result<Result<Value, &'s
         Ok(wants) => wants,
         Err(why) => return Ok(Err(why)),
     };
-    let seen = family::family(look, caller, &wants, MOST_BYTES)?;
+    let seen = family::family(look, &wants, MOST_BYTES)?;
     let mut told = seen.shown;
     if let (Some(told), Some(left)) = (told.as_object_mut(), seen.left_out.as_object())
         && !left.is_empty()

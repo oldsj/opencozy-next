@@ -10,15 +10,15 @@ info:
 
     **Who may call what** is declared on each operation, and the declaration is the check:
     `x-actors` lists the actor kinds allowed (`public` for none needed), `x-scopes` the scopes a
-    service or assistant credential needs, `x-display-scopes` the scopes a wall display needs,
+    service credential needs, `x-display-scopes` the scopes a wall display needs,
     `x-child-param` the path parameter naming a child, `x-recent-auth` an adult sign-in within 10
     minutes (otherwise 403 `reauthentication_required`: go through `/signin` again), and
     `x-body-limit` the body cap in bytes (default 64 KiB). An operation without `x-actors` doesn't
     build.
 
     Credentials: the adult web session is the `__Host-session` cookie, a wall display the
-    `__Host-display` cookie; parent phones (`ocp_`), service credentials (`ocz_`) and assistants
-    (`oca_`) send `Authorization: Bearer`. Every authentication failure is the same 401.
+    `__Host-display` cookie; parent phones (`ocp_`) and service credentials (`ocz_`) send
+    `Authorization: Bearer`. Every authentication failure is the same 401.
     Cross-site state-changing requests with cookies are refused.
 
     **Signing in** is `GET /signin`, a page address outside `/api` and so not an operation here.
@@ -69,7 +69,7 @@ tags:
   - name: children
     description: Children of the household
   - name: credentials
-    description: Service and assistant credentials
+    description: Service credentials
   - name: live
     description: Live updates over a WebSocket
   - name: meals
@@ -176,7 +176,6 @@ paths:
         - device-web
         - display
         - service
-        - assistant
       x-scopes: []
       x-display-scopes: []
       responses:
@@ -209,7 +208,6 @@ paths:
         - phone
         - display
         - service
-        - assistant
       x-scopes:
         - household:read
       x-display-scopes:
@@ -421,7 +419,7 @@ paths:
       operationId: updateAdult
       summary: Change a parent's name or address
       description: |
-        A new address ends all their sessions, phones, assistants and own displays at once, and deletes the views
+        A new address ends all their sessions, phones and own displays at once, and deletes the views
         that are only theirs. From then on only the new address gets in. 409 `address_unavailable` as for addAdult. Nobody changes their own address, so one
         parent who can sign in always stays: 409 `own_account`.
       tags:
@@ -465,7 +463,7 @@ paths:
       operationId: removeAdult
       summary: Remove a parent
       description: |
-        Ends all their sessions, phones, assistants and own displays at once, and what they have offered to a new
+        Ends all their sessions, phones and own displays at once, and what they have offered to a new
         device. The views that are only theirs are deleted. What they did stays in the history. Nobody removes themselves, so the last one always stays: 409
         `own_account`.
       tags:
@@ -506,7 +504,6 @@ paths:
         - phone
         - display
         - service
-        - assistant
       x-scopes:
         - children:read
       x-display-scopes:
@@ -604,7 +601,6 @@ paths:
         - phone
         - display
         - service
-        - assistant
       x-scopes:
         - children:read
       x-display-scopes:
@@ -686,7 +682,7 @@ paths:
   /credentials:
     get:
       operationId: listCredentials
-      summary: The household's live service and assistant credentials
+      summary: The household's live service credentials
       tags:
         - credentials
       x-actors:
@@ -713,8 +709,8 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createCredential
-      summary: Issue a service or assistant credential
-      description: 'Needs a sign-in within the last 10 minutes. The secret is in this response only. A service has one permission, so that each caller in the house has a key of its own: 400 `one_permission` for more. An assistant acts for every child, as its adult does.'
+      summary: Issue a service credential
+      description: 'Needs a sign-in within the last 10 minutes. The secret is in this response only. A service has one permission, so that each caller in the house has a key of its own: 400 `one_permission` for more.'
       tags:
         - credentials
       x-actors:
@@ -741,14 +737,13 @@ paths:
                   type: string
                   enum:
                     - service
-                    - assistant
                 name:
                   type: string
                   minLength: 1
                   maxLength: 80
                   pattern: \S
                 scopes:
-                  description: One for a service, any number for an assistant
+                  description: Exactly one. Each key has one permission
                   type: array
                   minItems: 1
                   maxItems: 32
@@ -843,12 +838,11 @@ paths:
   /credential:
     get:
       operationId: getOwnCredential
-      summary: The calling service or assistant credential
+      summary: The calling service credential
       tags:
         - credentials
       x-actors:
         - service
-        - assistant
       x-scopes: []
       responses:
         '200':
@@ -2510,9 +2504,6 @@ paths:
         - phone
         - display
         - device-web
-        - assistant
-      x-scopes:
-        - today:read
       x-display-scopes:
         - today
       responses:
@@ -2548,9 +2539,6 @@ paths:
         - phone
         - display
         - device-web
-        - assistant
-      x-scopes:
-        - today:complete
       x-display-scopes:
         - today
       x-command: true
@@ -2603,9 +2591,6 @@ paths:
         - phone
         - display
         - device-web
-        - assistant
-      x-scopes:
-        - today:complete
       x-display-scopes:
         - today
       x-command: true
@@ -2656,9 +2641,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - points:read
       x-child-param: childId
       parameters:
         - name: childId
@@ -2812,9 +2794,6 @@ paths:
         - phone
         - display
         - device-web
-        - assistant
-      x-scopes:
-        - rewards:read
       x-display-scopes:
         - today
       responses:
@@ -3033,9 +3012,6 @@ paths:
         - rewards
       x-actors:
         - adult
-        - assistant
-      x-scopes:
-        - rewards:read
       parameters:
         - name: status
           in: query
@@ -3191,9 +3167,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - inbox:read
       responses:
         '200':
           description: The inbox
@@ -3214,9 +3187,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - inbox:decide
       x-command: true
       x-body-limit: 64
       parameters:
@@ -3260,9 +3230,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - inbox:decide
       x-command: true
       x-body-limit: 1024
       parameters:
@@ -3315,9 +3282,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - inbox:decide
       x-command: true
       x-body-limit: 64
       parameters:
@@ -3386,7 +3350,6 @@ paths:
         - device
         - device-web
         - service
-        - assistant
       x-scopes:
         - screentime:read
       x-child-param: childId
@@ -3472,9 +3435,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - screentime:grant
       x-child-param: childId
       x-command: true
       x-body-limit: 256
@@ -3536,9 +3496,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - screentime:grant
       x-child-param: childId
       x-command: true
       x-body-limit: 256
@@ -4365,9 +4322,6 @@ paths:
         - adult
         - phone
         - display
-        - assistant
-      x-scopes:
-        - meals:read
       x-display-scopes:
         - meals
       parameters:
@@ -4668,9 +4622,6 @@ paths:
         - adult
         - phone
         - display
-        - assistant
-      x-scopes:
-        - calendar:read
       x-display-scopes:
         - calendar
       parameters:
@@ -5962,9 +5913,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - tv:read
       responses:
         '200':
           description: The TVs, by name
@@ -5986,9 +5934,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - tv:manage
       x-command: true
       x-body-limit: 2048
       parameters:
@@ -6063,9 +6008,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - tv:read
       responses:
         '200':
           description: The latest 50 of each, newest first
@@ -6089,9 +6031,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - tv:control
       x-command: true
       x-body-limit: 4096
       parameters:
@@ -6138,9 +6077,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - tv:control
       x-command: true
       x-body-limit: 4096
       parameters:
@@ -6186,9 +6122,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - tv:control
       x-command: true
       x-body-limit: 4096
       parameters:
@@ -6229,9 +6162,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - tv:manage
       x-command: true
       x-body-limit: 2048
       parameters:
@@ -6286,9 +6216,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - tv:manage
       x-command: true
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -6316,9 +6243,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - tv:control
       x-command: true
       x-body-limit: 256
       parameters:
@@ -6366,9 +6290,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - tv:control
       x-command: true
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -6474,9 +6395,6 @@ paths:
       x-actors:
         - adult
         - phone
-        - assistant
-      x-scopes:
-        - tv:control
       x-command: true
       x-body-limit: 256
       parameters:
@@ -7083,7 +7001,6 @@ components:
           type: string
           enum:
             - service
-            - assistant
         name:
           type: string
         scopes:
@@ -10573,7 +10490,6 @@ components:
         - tvName
         - until
         - byName
-        - viaAssistant
         - endedSessionId
       properties:
         id:
@@ -10600,8 +10516,6 @@ components:
           type:
             - string
             - 'null'
-        viaAssistant:
-          type: boolean
         endedSessionId:
           oneOf:
             - $ref: '#/components/schemas/Id'

@@ -944,7 +944,7 @@ impl Step {
         if let (Some(wants), Some(all)) = (wants, message.as_object_mut()) {
             let sent = Value::from(all.clone()).to_string();
             let room = service.room(INSTRUCTIONS, &sent, &shape);
-            let seen = family::family(change, caller, wants, room)?;
+            let seen = family::family(change, wants, room)?;
             all.insert("family".into(), seen.shown);
             all.insert("leftOut".into(), seen.left_out);
             children = seen.children;

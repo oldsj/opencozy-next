@@ -3,8 +3,7 @@ rewards:
     operationId: listRewards
     summary: The rewards children can spend points on
     tags: [rewards]
-    x-actors: [adult, phone, display, device-web, assistant]
-    x-scopes: [rewards:read]
+    x-actors: [adult, phone, display, device-web]
     x-display-scopes: [today]
     responses:
       '200':
@@ -197,8 +196,7 @@ adultRedemptions:
     operationId: listRedemptions
     summary: Rewards asked for, newest first (at most 200)
     tags: [rewards]
-    x-actors: [adult, assistant]
-    x-scopes: [rewards:read]
+    x-actors: [adult]
     parameters:
       - name: status
         in: query

@@ -8,14 +8,13 @@ use std::fmt::Write;
 const METHODS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
 
 /// Everybody who can call; `api::access::Kind` has the same names.
-const KINDS: [&str; 7] = [
+const KINDS: [&str; 6] = [
     "adult",
     "phone",
     "display",
     "device",
     "device-web",
     "service",
-    "assistant",
 ];
 
 /// What an operation's body may weigh when it doesn't say, and the most that it can say.
@@ -276,8 +275,8 @@ fn rule(
     let may = |who: &str| actors.iter().any(|actor| actor == who);
 
     let scopes = list("x-scopes")?;
-    if scopes.is_some() != (may("service") || may("assistant")) {
-        return Err("x-scopes goes with service and assistant, always".into());
+    if scopes.is_some() != may("service") {
+        return Err("x-scopes goes with service, always".into());
     }
     let display_scopes = list("x-display-scopes")?;
     if display_scopes.is_some() != may("display") {

@@ -12,7 +12,7 @@ started:
       import, and everything else answers 409 `not_started`. A client that knows both servers uses the old one until it
       hears true, and goes back when it hears false. Any other answer, or none, changes nothing.
     tags: [household]
-    x-actors: [adult, phone, device, device-web, display, service, assistant]
+    x-actors: [adult, phone, device, device-web, display, service]
     x-scopes: []
     x-display-scopes: []
     responses:

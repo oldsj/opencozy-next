@@ -225,7 +225,7 @@ async function family(world, { name, adults, children, zone = "America/New_York"
     const [id, secret] = await local({
       Issue: {
         kind,
-        adult: ["adult", "phone", "assistant"].includes(kind) ? adult : null,
+        adult: ["adult", "phone"].includes(kind) ? adult : null,
         device: device ?? null,
         children: ["device", "device-web"].includes(kind) ? (children ?? [made.children[0]]) : children,
         scopes: kind === "display" ? scopes.filter((scope) => !scope.includes(":")) : scopes, // the others are for programs

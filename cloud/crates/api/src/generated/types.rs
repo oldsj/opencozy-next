@@ -891,7 +891,7 @@ pub struct CreateCredentialBody {
     pub child_ids: Option<Vec<Uuid>>,
     pub kind: CreateCredentialBodyKind,
     pub name: String,
-    /// One for a service, any number for an assistant
+    /// Exactly one. Each key has one permission
     pub scopes: Vec<String>,
 }
 
@@ -921,8 +921,6 @@ impl Limits for CreateCredentialBody {
 pub enum CreateCredentialBodyKind {
     #[serde(rename = "service")]
     Service,
-    #[serde(rename = "assistant")]
-    Assistant,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -975,8 +973,6 @@ pub struct Credential {
 pub enum CredentialKind {
     #[serde(rename = "service")]
     Service,
-    #[serde(rename = "assistant")]
-    Assistant,
 }
 
 /// Banked time with some left
@@ -4656,8 +4652,6 @@ pub struct TvOpening {
     pub tv_name: String,
     #[serde(deserialize_with = "or_null")]
     pub until: Option<Timestamp>,
-    #[serde(rename = "viaAssistant")]
-    pub via_assistant: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

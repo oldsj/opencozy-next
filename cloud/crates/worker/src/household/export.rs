@@ -83,8 +83,7 @@ const FAMILY: &[List] = &[
     (
         "tvsOpenedByParents",
         "SELECT json_patch('{}', json_object('at', strftime('%FT%TZ', tv_opening.at, 'unixepoch'), 'action', tv_opening.action,
-            'tvName', tv.name, 'until', strftime('%FT%TZ', tv_opening.until, 'unixepoch'), 'by', adult.name,
-            'viaAssistant', json(iif(tv_opening.assistant, 'true', 'false')))) AS json
+            'tvName', tv.name, 'until', strftime('%FT%TZ', tv_opening.until, 'unixepoch'), 'by', adult.name)) AS json
          FROM tv_opening JOIN tv ON tv.id = tv_opening.tv LEFT JOIN adult ON adult.id = tv_opening.adult
          ORDER BY tv_opening.at, tv_opening.rowid",
     ),

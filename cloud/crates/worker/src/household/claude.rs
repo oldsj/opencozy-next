@@ -133,9 +133,7 @@ fn reply(change: &Change, adult: Uuid, wish: &Wish) -> Result<Reply, Fault> {
     }
     let told = match wish {
         Wish::Nothing => Ok(Value::Null),
-        Wish::Look(ask) => {
-            tools::told(change, &Caller::for_claude(adult), ask)?.map_err(str::to_owned)
-        }
+        Wish::Look(ask) => tools::told(change, ask)?.map_err(str::to_owned),
         Wish::Propose(entries) => proposals::propose(change, adult, entries)?,
         Wish::Proposals => Ok(proposals::became(change, adult)?),
     };

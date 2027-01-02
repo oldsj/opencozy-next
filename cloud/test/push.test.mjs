@@ -33,8 +33,9 @@ async function family(adults = ["Olive", "Ash"], children = ["Robin"]) {
     return (await adult.get("/inbox")).body.items.at(-1).id;
   };
   home.approve = async (item) => assert.equal((await adult.post(`/inbox/${item}/approve`)).status, 200);
-  /** Every notification was sent or given up. */
-  home.quiet = () => until(async () => (await home.rows("SELECT json_quote(key) AS json FROM job WHERE kind = 'send_push'")).length === 0);
+  /** Every notification was sent or given up, and no other job is due or at work that could still make one. */
+  const busy = "kind = 'send_push' OR tries > 0 OR due <= unixepoch() + (SELECT seconds FROM clock)";
+  home.quiet = () => until(async () => (await home.rows(`SELECT json_quote(kind) AS json FROM job WHERE ${busy}`)).length === 0);
   return Object.assign(home, { adult });
 }
 

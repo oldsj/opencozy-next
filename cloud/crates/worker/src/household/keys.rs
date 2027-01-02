@@ -1,5 +1,4 @@
-//! Keys for programs: the house's, each for one thing, and those of assistants, which act for a
-//! parent. A key is shown once and works until a parent removes it.
+//! Keys for the house's programs, each for one thing. A key is shown once and works until a parent removes it.
 use super::{
     credentials::{self, Caller, New},
     learning, people,
@@ -13,13 +12,18 @@ use api::{
     Operation,
     access::Kind,
     requests::{CredentialsChange, CredentialsRead},
-    types::{
-        CreateCredentialAnswer, CreateCredentialBody, CreateCredentialBodyKind, Credential,
-        ListCredentialsAnswer,
-    },
+    types::{CreateCredentialAnswer, CreateCredentialBody, Credential, ListCredentialsAnswer},
 };
 use serde_json::json;
 use uuid::Uuid;
+
+/// The keys are in `credential`. This runs after the steps of all others, because SQLite deletes there only
+/// once every table exists that one of them refers to.
+pub const STEPS: &[&str] = &["
+    -- There were keys that let a program act as a parent. They are gone, and the Directory hears it with the next door.
+    INSERT INTO door_change (door, open) SELECT door, 0 FROM credential WHERE kind = 'assistant';
+    DELETE FROM credential WHERE kind = 'assistant';
+"];
 
 pub fn read(look: &Look, caller: &Caller, wanted: CredentialsRead) -> Result<Answer, Fault> {
     match wanted {
@@ -42,8 +46,7 @@ pub fn change(
         CredentialsChange::CreateCredential { body } => create(change, caller, &body),
         CredentialsChange::RevokeCredential { credential_id } => {
             let key = key(change, credential_id)?;
-            let kinds = [Kind::Service, Kind::Assistant];
-            credentials::remove(change, &kinds, &key.id.to_string())?;
+            credentials::remove(change, &[Kind::Service], &key.id.to_string())?;
             nothing()
         }
     }
@@ -59,7 +62,7 @@ fn keys(look: &Look, only: Option<Uuid>) -> Result<Vec<Credential>, Fault> {
             json((SELECT json_group_array(rule) FROM key_rule WHERE key_rule.credential = credential.id)),
             'madeBy', json((SELECT json_object('id', adult.id, 'name', adult.name) FROM adult WHERE adult.id = maker)),
             'createdAt', strftime('%FT%TZ', created, 'unixepoch'))) AS json
-         FROM credential WHERE kind IN ('service', 'assistant') AND id = coalesce(?1->>'only', id)
+         FROM credential WHERE kind = 'service' AND id = coalesce(?1->>'only', id)
          ORDER BY created, rowid",
         json!({"only": only}),
     )
@@ -70,20 +73,18 @@ fn key(look: &Look, id: Uuid) -> Result<Credential, Fault> {
 }
 
 fn create(change: &Change, caller: &Caller, body: &CreateCredentialBody) -> Result<Answer, Fault> {
-    let kind = match body.kind {
-        CreateCredentialBodyKind::Service => Kind::Service,
-        CreateCredentialBodyKind::Assistant => Kind::Assistant,
-    };
     let known = |scope: &String| {
         let mut rules = Operation::ALL.iter().map(|operation| operation.rule());
-        rules.any(|rule| rule.actors.contains(&kind) && rule.scopes.contains(&scope.as_str()))
+        rules.any(|rule| {
+            rule.actors.contains(&Kind::Service) && rule.scopes.contains(&scope.as_str())
+        })
     };
     if !body.scopes.iter().all(known) {
         let words = "This kind of key can't have that permission.";
         return refuse(400, "unknown_scope", words);
     }
     // Whoever finds the router's key can't also say that a TV is off.
-    if kind == Kind::Service && body.scopes.len() > 1 {
+    if body.scopes.len() > 1 {
         let words = "A key for the house does one thing. Make another one for the rest.";
         return refuse(400, "one_permission", words);
     }
@@ -107,14 +108,10 @@ fn create(change: &Change, caller: &Caller, body: &CreateCredentialBody) -> Resu
 
     let named = body.child_ids.as_deref().unwrap_or_default();
     let bad = |words: &'static str| refused(400, "invalid_children", words);
-    let children = match kind {
-        Kind::Assistant if named.is_empty() => None,
-        Kind::Assistant => {
-            return Err(bad("An assistant acts for every child, as its adult does."));
-        }
-        _ if !body.all_children => Some(named),
-        _ if named.is_empty() => None,
-        _ => return Err(bad("Give either allChildren or childIds, not both.")),
+    let children = match body.all_children {
+        false => Some(named),
+        true if named.is_empty() => None,
+        true => return Err(bad("Give either allChildren or childIds, not both.")),
     };
     if children.is_some() && body.scopes.iter().any(|scope| scope == "backup:copy") {
         return Err(bad(
@@ -128,8 +125,8 @@ fn create(change: &Change, caller: &Caller, body: &CreateCredentialBody) -> Resu
     let (id, secret) = credentials::issue(
         change,
         &New {
-            kind,
-            adult: caller.adult.filter(|_| kind == Kind::Assistant),
+            kind: Kind::Service,
+            adult: None,
             maker: caller.adult,
             device: None,
             scopes: &body.scopes,

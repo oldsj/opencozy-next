@@ -3,7 +3,7 @@ children:
     operationId: listChildren
     summary: The children the caller may act for
     tags: [children]
-    x-actors: [adult, phone, display, service, assistant]
+    x-actors: [adult, phone, display, service]
     x-scopes: [children:read]
     x-display-scopes: [today]
     parameters:
@@ -86,7 +86,7 @@ child:
     operationId: getChild
     summary: One child
     tags: [children]
-    x-actors: [adult, phone, display, service, assistant]
+    x-actors: [adult, phone, display, service]
     x-scopes: [children:read]
     x-display-scopes: [today]
     x-child-param: childId

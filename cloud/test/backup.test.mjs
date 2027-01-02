@@ -1,7 +1,7 @@
 // Backups: what comes back is what was there, only the right key opens it, nobody who was removed comes
 // back with it, and a family is never in two places.
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { after, test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
@@ -132,6 +132,44 @@ test("a family comes back as it was, in one place only, and without those who we
   await until("the old one", async () => (await adult.get("/children")).status === 200);
   assert.equal((await display.get("/household")).status, 401, "a wall that was removed at the other one");
   await assert.rejects(world.object("HOUSEHOLD", store, { SignOut: "x" }), /410/);
+});
+
+test("a key that let a program act as a parent opens nothing, where it was made and after a backup from then", async () => {
+  const home = await world.family({ name: "Aspen House", adults: [["Olive", "aspen@example.test"]], children: ["Robin"] });
+  const [adult, house] = [await home.as("adult"), await home.as("service", { scopes: ["children:read"] })];
+  const { id: tv } = await adult.made("/tvs", { name: "Den TV" });
+  const secret = `oca_${randomBytes(32).toString("base64url")}`;
+  const door = createHash("sha256").update(`bearer:${secret}`).digest("base64url");
+  const program = caller(world, { kind: "service", secret });
+  // The tables as they were, with such a key, a TV that it opened, and its door at the Directory.
+  await home.rows(`ALTER TABLE tv_opening ADD COLUMN assistant INTEGER NOT NULL DEFAULT 0 CHECK (assistant IN (0, 1));
+    INSERT INTO tv_opening (id, tv, action, at, until, adult, assistant) VALUES ('${crypto.randomUUID()}', '${tv}', 'open', 1, 2, '${home.adults[0]}', 1);
+    INSERT INTO credential (id, kind, door, adult, scopes, name, created) VALUES ('${crypto.randomUUID()}', 'assistant', '${door}', '${home.adults[0]}', '["children:read"]', 'Old', 1);
+    DELETE FROM step WHERE area = 'keys' OR (area = 'tvs' AND number = (SELECT max(number) FROM step WHERE area = 'tvs'))`);
+  assert.equal((await operator(home.store, "OpenDoors")).status, 204);
+  const leads = async () => (await directory({ Find: door })) !== "Nowhere";
+  assert.equal(await leads(), true);
+  const { body: file } = await operator(home.store, "BackUp");
+
+  const gone = async (store) => {
+    const rows = (sql) => world.object("HOUSEHOLD", store, { Local: { Rows: sql } });
+    assert.deepEqual(await rows("SELECT json_quote(id) AS json FROM credential WHERE kind = 'assistant'"), []);
+    assert.equal((await program.get("/children")).status, 401);
+    assert.deepEqual((await adult.get("/credentials")).body.items.map(({ id }) => id), [house.id]);
+    assert.deepEqual((await adult.get("/tvs/history")).body.openings.map(({ tvName }) => tvName), ["Den TV"]);
+    assert.equal((await house.get("/children")).status, 200, "the house's own key stays");
+  };
+  await home.crash(); // it starts again, with this version
+  await gone(home.store);
+  await home.as("phone"); // the next door that opens
+  await until("the Directory", async () => !(await leads()));
+
+  const store = crypto.randomUUID();
+  assert.equal((await operator(store, { Restore: file })).status, 200);
+  assert.equal((await operator(store, { TakeOver: { lost: false, parents: [] } })).status, 204);
+  await until("the new one", async () => (await adult.get("/children")).status === 200);
+  await gone(store);
+  assert.equal(await leads(), false);
 });
 
 test("a copy is erased for good, and a family's home never is", async () => {

@@ -18,7 +18,7 @@ test("nothing that a person wrote reaches the log, also when something breaks", 
   const chore = await adult.post("/chores", { childId: home.children[0], title: MARK, points: 1 });
   await adult.post(`/today/chores/${chore.body.id}/complete`);
   await adult.post(`/children/${home.children[0]}/points`, { points: -1000, reason: MARK });
-  for (const caller of [adult, await home.as("assistant", { scopes: SCOPES }), await home.as("device")]) {
+  for (const caller of [adult, await home.as("service", { scopes: SCOPES }), await home.as("device")]) {
     await each(operations, async ({ method, path }) => {
       const marked = path.replace(/\{\w+\}/g, MARK);
       const body = method === "GET" ? undefined : { name: MARK, title: MARK, [MARK]: MARK };

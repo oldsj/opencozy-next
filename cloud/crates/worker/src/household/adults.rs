@@ -156,8 +156,8 @@ fn let_in(change: &Change, address: &str) -> Result<(), Fault> {
     credentials::open_door(change, &must(door::of_address(change.env, address))?, None)
 }
 
-/// Their address leads nowhere now, and all their sessions end, on phones, in assistants and on their own
-/// wall screens too. What they have offered to a new device is no offer any more.
+/// Their address leads nowhere now, and all their sessions end, on phones and on their own wall screens
+/// too. What they have offered to a new device is no offer any more.
 ///
 /// What only they may see goes here too, and not in `remove`: after another parent has changed their address,
 /// whoever has the new one signs in as them. That is their own views, what they asked the AI service, and what their own

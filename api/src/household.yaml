@@ -3,7 +3,7 @@ household:
     operationId: getHousehold
     summary: The caller's household
     tags: [household]
-    x-actors: [adult, phone, display, service, assistant]
+    x-actors: [adult, phone, display, service]
     x-scopes: [household:read]
     x-display-scopes: [today]
     responses:

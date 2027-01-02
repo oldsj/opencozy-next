@@ -10,15 +10,15 @@ info:
 
     **Who may call what** is declared on each operation, and the declaration is the check:
     `x-actors` lists the actor kinds allowed (`public` for none needed), `x-scopes` the scopes a
-    service or assistant credential needs, `x-display-scopes` the scopes a wall display needs,
+    service credential needs, `x-display-scopes` the scopes a wall display needs,
     `x-child-param` the path parameter naming a child, `x-recent-auth` an adult sign-in within 10
     minutes (otherwise 403 `reauthentication_required`: go through `/signin` again), and
     `x-body-limit` the body cap in bytes (default 64 KiB). An operation without `x-actors` doesn't
     build.
 
     Credentials: the adult web session is the `__Host-session` cookie, a wall display the
-    `__Host-display` cookie; parent phones (`ocp_`), service credentials (`ocz_`) and assistants
-    (`oca_`) send `Authorization: Bearer`. Every authentication failure is the same 401.
+    `__Host-display` cookie; parent phones (`ocp_`) and service credentials (`ocz_`) send
+    `Authorization: Bearer`. Every authentication failure is the same 401.
     Cross-site state-changing requests with cookies are refused.
 
     **Signing in** is `GET /signin`, a page address outside `/api` and so not an operation here.
@@ -69,7 +69,7 @@ tags:
   - name: children
     description: Children of the household
   - name: credentials
-    description: Service and assistant credentials
+    description: Service credentials
   - name: live
     description: Live updates over a WebSocket
   - name: meals

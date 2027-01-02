@@ -14,8 +14,8 @@ test("a key for the house does one thing, is shown once, and ends when a parent 
   const wanted = { kind: "service", name: "Router", scopes: ["tv:gate"], allChildren: true };
   for (const [wrong, code] of [
     [{ scopes: ["tv:gate", "tv:report"] }, "one_permission"],
-    [{ scopes: ["tv:control"] }, "unknown_scope"], // only an assistant acts for a parent
-    [{ kind: "assistant" }, "unknown_scope"],
+    [{ scopes: ["tv:control"] }, "unknown_scope"], // no program acts for a parent
+    [{ kind: "assistant" }, "invalid_request"],
     [{ allChildren: false, childIds: other.children }, "invalid_children"],
   ]) {
     refused(await parent.post("/credentials", { ...wanted, ...wrong }), 400, code);

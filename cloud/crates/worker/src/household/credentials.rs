@@ -1,5 +1,5 @@
-//! Who may come in, and as what: sessions, phones, wall screens, children's devices, programs and
-//! assistants. Each has a door (`door.rs`), which the Directory has to know too.
+//! Who may come in, and as what: sessions, phones, wall screens, children's devices and programs.
+//! Each has a door (`door.rs`), which the Directory has to know too.
 use super::{
     Asked, Household, jobs,
     live::Topic,
@@ -87,7 +87,7 @@ pub struct Caller {
     /// The credential, not the person.
     pub id: Uuid,
     pub kind: Kind,
-    /// The parent, for a parent's session, a phone or an assistant.
+    /// The parent, for a parent's session or a phone.
     pub adult: Option<Uuid>,
     /// For a child's page the device that opened it, and for the app's web view the parent's phone.
     device: Option<Uuid>,
@@ -102,22 +102,6 @@ pub struct Caller {
 }
 
 impl Caller {
-    /// A parent's own Claude, which has no credential here. Only for looking: nothing is ever done as this one.
-    pub const fn for_claude(adult: Uuid) -> Self {
-        Self {
-            id: Uuid::nil(),
-            kind: Kind::Assistant,
-            adult: Some(adult),
-            device: None,
-            scopes: Vec::new(),
-            children: None,
-            signed_in: None,
-            until: None,
-            used: None,
-            wall: None,
-        }
-    }
-
     pub fn may_act_for(&self, child: Uuid) -> bool {
         self.children
             .as_ref()
@@ -146,12 +130,12 @@ impl Caller {
     /// Whether what they do counts as a parent's.
     pub const fn by(&self) -> By {
         match self.kind {
-            Kind::Adult | Kind::Phone | Kind::Assistant => By::Parent,
+            Kind::Adult | Kind::Phone => By::Parent,
             Kind::Display | Kind::Device | Kind::DeviceWeb | Kind::Service => By::Child,
         }
     }
 
-    /// A parent in person, not an assistant that acts for one.
+    /// A parent in person.
     pub const fn is_adult(&self) -> bool {
         matches!(self.kind, Kind::Adult | Kind::Phone)
     }

@@ -18,9 +18,9 @@ import {
   children as householdChildren,
   credentials,
   issued,
-  kindLabels as credentialKinds,
+  serviceKind as credentialKind,
   scopeLabels,
-  kindScopes,
+  serviceScopes,
   type Credential,
 } from './fixtures-credentials';
 import { devices, offer, platformLabels, type Device } from './fixtures-devices';
@@ -566,13 +566,13 @@ function whoFor(c: Credential): string {
   return c.childIds.map((id) => householdChildren.find((k) => k.id === id)?.name ?? id).join(', ');
 }
 
-/** Service and assistant credentials: what each can see, for whom; revoking stops it at once. */
+/** Service credentials: what each can see, for whom; revoking stops it at once. */
 export function Credentials() {
   return (
     <ManageShell nav={settingsNav('/manage/credentials')}>
       <PageHeader
         title="Connections"
-        description="Home servers, assistants and learning services. Each has its own key and sees only what you allow."
+        description="Home servers and learning services. Each has its own key and sees only what you allow."
         actions={<Button variant="primary">Add a service</Button>}
       />
       <Section title="Connected" count={credentials.length}>
@@ -583,7 +583,7 @@ export function Credentials() {
               stackOnNarrow
               title={c.name}
               meta={[
-                credentialKinds[c.kind].label,
+                credentialKind.label,
                 c.scopes.map((s) => scopeLabels[s] ?? s).join('; '),
                 whoFor(c),
                 c.awardRuleIds.length > 0 ? `awards ${c.awardRuleIds.map((id) => awardRules.find((r) => r.id === id)?.activityKey ?? id).join(', ')}` : null,
@@ -606,12 +606,11 @@ export function Credentials() {
 }
 
 /**
- * Issuing a credential: what kind, a name, what it may do and for which children. Award rules
+ * Issuing a credential: a name, what it may do and for which children. Award rules
  * appear only when "Give points for learning" is picked. Needs a sign-in within 10 minutes.
  */
-export function CredentialIssue({ learning = false, signIn = false, assistant = false }: { learning?: boolean; signIn?: boolean; assistant?: boolean }) {
-  const kind = assistant ? 'assistant' : 'service';
-  const picked = learning ? ['learning:award'] : assistant ? ['today:read', 'inbox:read'] : ['children:read'];
+export function CredentialIssue({ learning = false, signIn = false }: { learning?: boolean; signIn?: boolean }) {
+  const picked = learning ? 'learning:award' : 'children:read';
   const live = awardRules.filter((r) => !r.archived);
   return (
     <>
@@ -636,21 +635,12 @@ export function CredentialIssue({ learning = false, signIn = false, assistant = 
               {learningErrorText.recent_auth_required} <ButtonLink href="#sign-in">Sign in again</ButtonLink>
             </Notice>
           )}
-          <SegmentedControl
-            label="Kind"
-            value={kind}
-            onChange={noop}
-            options={[
-              { value: 'service', label: credentialKinds.service.label },
-              { value: 'assistant', label: credentialKinds.assistant.label },
-            ]}
-          />
-          <p className="m-0 text-muted-foreground">{credentialKinds[kind].detail}</p>
-          <Input label="Name" hint="So you recognize it later, such as Router." maxLength={80} defaultValue={learning ? 'Minecraft server' : assistant ? 'Desktop assistant' : 'Router'} required />
+          <p className="m-0 text-muted-foreground">{credentialKind.detail}</p>
+          <Input label="Name" hint="So you recognize it later, such as Router." maxLength={80} defaultValue={learning ? 'Minecraft server' : 'Router'} required />
           <Section title="It can">
             <List>
-              {kindScopes[kind].map((scope) => (
-                <ListRow key={scope} title={scopeLabels[scope] ?? scope} meta={scope} trailing={<CheckCircle checked={picked.includes(scope)} label={scopeLabels[scope] ?? scope} />} />
+              {serviceScopes.map((scope) => (
+                <ListRow key={scope} title={scopeLabels[scope] ?? scope} meta={scope} trailing={<CheckCircle checked={picked === scope} label={scopeLabels[scope] ?? scope} />} />
               ))}
             </List>
           </Section>
@@ -663,9 +653,6 @@ export function CredentialIssue({ learning = false, signIn = false, assistant = 
               </List>
             </Section>
           )}
-          {assistant ? (
-            <p className="m-0 text-muted-foreground">It acts as you, for every child. What it does shows as yours, through this assistant.</p>
-          ) : (
           <SegmentedControl
             label="For"
             value={learning ? 'some' : 'all'}
@@ -675,7 +662,6 @@ export function CredentialIssue({ learning = false, signIn = false, assistant = 
               { value: 'some', label: 'Choose children' },
             ]}
           />
-          )}
           {learning && (
             <List>
               {householdChildren
@@ -699,11 +685,6 @@ export function CredentialIssue({ learning = false, signIn = false, assistant = 
 /** A learning service: points by award rules, for chosen children. */
 export function CredentialIssueLearning() {
   return <CredentialIssue learning />;
-}
-
-/** An assistant (MCP): its own scopes, and always every child, since it acts as the adult. */
-export function CredentialIssueAssistant() {
-  return <CredentialIssue assistant />;
 }
 
 /** The last sign-in is more than 10 minutes old (recent_auth_required): sign in again, then create. */
@@ -742,7 +723,7 @@ export function CredentialRevoke() {
         open
         onCancel={noop}
         onConfirm={noop}
-        title="Revoke Kitchen assistant?"
+        title="Revoke Kitchen screen?"
         description="It stops working at once. To connect it again, add it as a new service."
         confirmLabel="Revoke"
         tone="danger"
