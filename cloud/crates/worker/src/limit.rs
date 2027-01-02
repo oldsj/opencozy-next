@@ -3,6 +3,7 @@
 use crate::{
     door,
     fault::{Fault, refuse},
+    runtime,
 };
 use worker::{Env, Request};
 
@@ -24,7 +25,7 @@ pub async fn copies(door: &str, env: &Env) -> Result<(), Fault> {
 }
 
 async fn count(limiter: &str, key: String, env: &Env) -> Result<(), Fault> {
-    if env.rate_limiter(limiter)?.limit(key).await?.success {
+    if runtime::within_limit(env, limiter, &key).await? {
         return Ok(());
     }
     refuse(429, "too_many_requests", "Too many tries. Wait a minute.")

@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createServer as createHttp2 } from "node:http2";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createTestHarness } from "wrangler";
 import { gather } from "../../first/prepare.mjs";
+import { closed } from "../build.mjs";
 import { loginPage, team, token } from "../outside/access.mjs";
 import * as apple from "../outside/apple.mjs";
 import { temporary } from "../temp.mjs";
@@ -28,7 +29,7 @@ export async function account({ change = (rule) => rule, rules = [] } = {}) {
   for (const one of [bin, temp, join(pages, "assets")]) mkdirSync(one, { recursive: true });
   writeFileSync(join(pages, "index.html"), '<!doctype html><script type="module" src="/assets/index-Ab_1.js"></script>');
   writeFileSync(join(pages, "assets/index-Ab_1.js"), "// a script\n");
-  await gather(folder, { commit: "c0ffee".repeat(7).slice(0, 40), pages });
+  await gather(folder, { commit: "c0ffee".repeat(7).slice(0, 40), pages, worker: join(cloud, dirname(closed)) });
 
   const of = {
     at, folder, temp, change, rules: [...rules],
