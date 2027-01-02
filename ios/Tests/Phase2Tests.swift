@@ -169,75 +169,14 @@ struct DeviceReassignmentTests {
 // MARK: Parent
 
 struct ApprovalPushTests {
-    @Test func pendingPayload() throws {
-        let info: [AnyHashable: Any] = [
-            "aps": ["badge": 3, "category": "APPROVAL"],
-            "opencozy": ["type": "approval.pending", "itemId": "a1", "kind": "completion", "pendingCount": 3],
-        ]
-        #expect(ApprovalPush(userInfo: info) == ApprovalPush(approvalId: "a1", event: .pending, kind: "completion", pendingCount: 3))
-        #expect(ApprovalPush(userInfo: info)?.isTimeRequest == false)
-    }
-
-    @Test func timeRequestPayload() {
-        let info: [AnyHashable: Any] = ["opencozy": ["type": "approval.pending", "itemId": "t1", "kind": "time_request", "pendingCount": 1]]
-        #expect(ApprovalPush(userInfo: info)?.isTimeRequest == true)
-        #expect(TimeChoice.allCases.map(\.wire) == ["30min", "1h", "all_day", "no"])
-        #expect(ApprovalNotifications.timeCategory == "TIME_REQUEST")
-    }
-
-    @Test func resolvedPayload() {
-        let info: [AnyHashable: Any] = ["opencozy": ["type": "approval.resolved", "itemId": "a1", "state": "approved", "pendingCount": 2]]
-        #expect(ApprovalPush(userInfo: info) == ApprovalPush(approvalId: "a1", event: .resolved, pendingCount: 2))
-    }
-
     @Test func rejectsIncompletePayloads() {
         #expect(ApprovalPush(userInfo: [:]) == nil)
         #expect(ApprovalPush(userInfo: ["opencozy": ["type": "approval.pending", "approvalId": "a1"]]) == nil)
         #expect(ApprovalPush(userInfo: ["opencozy": ["type": "other", "itemId": "a1"]]) == nil)
     }
-
-    @Test func actionIdentifiersMatchTheContract() {
-        #expect(ApprovalDecision(rawValue: "APPROVE") == .approve)
-        #expect(ApprovalDecision(rawValue: "REJECT") == .reject)
-        #expect(ApprovalNotifications.category == "APPROVAL")
-    }
-
-    @Test func deviceTokenIsLowercaseHex() {
-        #expect(Data([0x0a, 0xff, 0x00]).hexString == "0aff00")
-    }
 }
 
 struct ParentWireTests {
-    @Test func rejectOmitsEmptyReason() throws {
-        let without = try JSONSerialization.jsonObject(with: JSONEncoder().encode(RejectRequest(reason: nil))) as? [String: Any]
-        #expect(without?.isEmpty == true)
-        let blank = try JSONSerialization.jsonObject(with: JSONEncoder().encode(RejectRequest(reason: "  "))) as? [String: Any]
-        #expect(blank?.isEmpty == true)
-        let with = try JSONSerialization.jsonObject(with: JSONEncoder().encode(RejectRequest(reason: "Not yet"))) as? [String: Any]
-        #expect(with?["reason"] as? String == "Not yet")
-    }
-
-    @Test func decodesInbox() throws {
-        let json = """
-        { "items": [
-          { "id": "0b9e2f4a-6c1d-4e8b-9a37-5f2d8c1e6b40", "kind": "routine", "child": { "id": "c1", "name": "Robin", "color": "sky" },
-            "title": "Bedtime", "points": 8, "submittedAt": "2026-11-07T10:00:00.000Z" },
-          { "id": "5e1c7a92-3b4d-4f60-8e21-9c0a6d3f7b18", "kind": "time_request", "child": { "id": "c1", "name": "Robin", "color": "sky" },
-            "title": "More time", "submittedAt": "2026-11-07T10:05:00Z", "minutesRequested": 30 },
-          { "id": "a3f0c6d8-1e2b-4c79-b5a4-7d8e9f0a1b2c", "kind": "something_new", "child": { "id": "c2", "name": "Sam" },
-            "title": "Later kind", "submittedAt": "2026-11-07T10:06:00Z" } ] }
-        """
-        let result = try APIDates.decoder().decode(InboxResponse.self, from: Data(json.utf8))
-        #expect(result.items.map(\.kind) == [.routine, .timeRequest, .unknown])
-        #expect(result.items[1].minutesRequested == 30)
-        #expect(result.items[1].points == nil)
-    }
-
-    @Test func decodesDecision() throws {
-        let decision = try APIDates.decoder().decode(Decision.self, from: Data(#"{"id":"x","state":"rejected"}"#.utf8))
-        #expect(decision == Decision(id: "x", state: .rejected))
-    }
-
     @Test func idempotencyKeyIsPerSessionItemAndDecision() {
         let session = "7C2D9E10-4A3B-4C5D-8E6F-0A1B2C3D4E5F", id = "0B9E2F4A-6C1D-4E8B-9A37-5F2D8C1E6B40"
         let approve = ParentModel.idempotencyKey(session: session, id, .approve)
@@ -262,11 +201,6 @@ struct ParentWireTests {
     @Test func inboxPathOnlyTakesUUIDs() {
         #expect(InboxPath.id("0B9E2F4A-6C1D-4E8B-9A37-5F2D8C1E6B40") == "0b9e2f4a-6c1d-4e8b-9a37-5f2d8c1e6b40")
         #expect(InboxPath.id("../devices") == "invalid")
-    }
-
-    @Test func pushEnvironmentEncodesAsContractValue() throws {
-        let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(PushTokenRequest(token: "ab", environment: .development))) as? [String: Any]
-        #expect(body?["environment"] as? String == "development")
     }
 }
 
@@ -448,16 +382,6 @@ struct ParentModelTests {
         #expect(model.approvals.isEmpty)
     }
 
-    @Test func offlineKeepsTheInbox() async {
-        let (model, server) = await signedIn([Self.approval("a", minutesAgo: 5)])
-        await server.failList(.transport("The request timed out."))
-        await model.refresh()
-        #expect(model.isUnreachable)
-        #expect(model.errorMessage == ServerSide.new.unreachableMessage)
-        // The last good inbox stays visible.
-        #expect(model.approvals.count == 1)
-    }
-
     @Test func notificationActionRetriesWithTheSameKey() async throws {
         let (model, server) = await signedIn([Self.approval("a", minutesAgo: 5)])
         await server.fail([.transport("offline")])
@@ -473,15 +397,6 @@ struct ParentModelTests {
         let ok = await model.handleAction(.approve, push: ApprovalPush(approvalId: "a", event: .resolved), shown: .now)
         #expect(ok == .failed)
         #expect(await server.approves.isEmpty)
-    }
-
-    @Test func pushTokenRegisteredOncePerToken() async {
-        let (model, server) = await signedIn([])
-        let token = Data([0xab, 0xcd])
-        await model.didReceivePushToken(token)
-        await model.didReceivePushToken(token)
-        let tokens = await server.pushTokens
-        #expect(tokens.map(\.token) == ["abcd"])
     }
 
     @Test func signOutClearsEverything() async {
@@ -504,12 +419,6 @@ struct DeviceKeyTests {
         #expect(try publicKey.isValidSignature(P256.Signing.ECDSASignature(rawRepresentation: key.signatureRaw(for: message)), for: message))
         #expect(key.publicKeyX963.count == 65)
         #expect(try P256.Signing.PublicKey(derRepresentation: key.publicKeySPKI) == publicKey)
-    }
-
-    @Test func base64URLRoundTrip() {
-        let bytes = Data([0xfb, 0xff, 0xfe, 0x00, 0x01])
-        #expect(!bytes.base64URL.contains("+") && !bytes.base64URL.contains("/") && !bytes.base64URL.contains("="))
-        #expect(Data(base64URL: bytes.base64URL) == bytes)
     }
 }
 

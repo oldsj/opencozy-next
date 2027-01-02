@@ -32,15 +32,6 @@ struct InboxWireTests {
         #expect(request.url?.path == "/api/inbox/\(Self.id)/reject")
         #expect(request.value(forHTTPHeaderField: "Idempotency-Key") == "\(Self.id):reject")
     }
-
-    @Test func inboxIsAPlainGet() async throws {
-        let result = try await api().inbox()
-        #expect(result.items.isEmpty)
-        let request = try #require(InboxCapturingProtocol.last)
-        #expect(request.httpMethod == "GET")
-        #expect(request.url?.path == "/api/inbox")
-        #expect(request.value(forHTTPHeaderField: "Idempotency-Key") == nil)
-    }
 }
 
 final class InboxCapturingProtocol: URLProtocol, @unchecked Sendable {

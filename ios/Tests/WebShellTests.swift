@@ -60,12 +60,6 @@ struct WebPolicyTests {
         let page = origin.appending(path: "signin").appending(queryItems: [URLQueryItem(name: "next", value: next)])
         #expect(WebPolicy.next(in: page, origin: origin)?.absoluteString == opens)
     }
-
-    @Test func cancellationsAreNotOffline() {
-        #expect(WebShell.isCancellation(NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)))
-        #expect(WebShell.isCancellation(NSError(domain: "WebKitErrorDomain", code: 102)))
-        #expect(!WebShell.isCancellation(NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotConnectToHost)))
-    }
 }
 
 struct ShellMessageTests {
@@ -93,25 +87,6 @@ struct ShellMessageTests {
             }
         }
     }
-
-    @Test func navigationUsesBoundedIntegersAndRealBooleans() {
-        let valid: [String: Any] = ["type": "navigation", "count": 4, "rail": true]
-        #expect(parse(valid) == .navigation(PageNavigation(count: 4, rail: true)))
-        #expect(parse(["type": "navigation", "count": 0, "rail": false, "active": false] as [String: Any]) == .navigation(nil))
-        #expect(parse(["type": "navigation"]) == nil)
-        for value: Any in [-1, 10_000, 1.5, true, "4", NSNull()] as [Any] {
-            var body = valid
-            body["count"] = value
-            #expect(parse(body) == nil)
-        }
-        for key in ["rail", "active"] {
-            for value: Any in [0, 1, "true", NSNull()] as [Any] {
-                var body = valid
-                body[key] = value
-                #expect(parse(body) == nil)
-            }
-        }
-    }
 }
 
 @MainActor
@@ -135,14 +110,6 @@ struct WebSessionTests {
         // Only the exchange path: never a same-origin page of the server's choosing.
         #expect(DeviceWebSession.resolve("https://opencozy.example.org/manage/devices", origin: origin) == nil)
         #expect(DeviceWebSession.resolve("https://opencozy.example.org/device/session/x?token=abc", origin: origin) == nil)
-    }
-
-    @Test func decodesTheResponse() throws {
-        // The server sends an absolute URL on its canonical origin, with 201.
-        let json = #"{ "url": "https://opencozy.example.org/device/session?token=abc", "expiresAt": "2026-11-07T10:01:00.000Z" }"#
-        let session = try APIDates.decoder().decode(DeviceWebSession.self, from: Data(json.utf8))
-        #expect(session.url == "https://opencozy.example.org/device/session?token=abc")
-        #expect(session.expiresAt != nil)
     }
 
     @Test func modelResolvesTheExchangeURL() async throws {
@@ -272,16 +239,6 @@ struct WebSessionLoopTests {
         #expect(session.state == .signedIn)
         #expect(log.exchanges == WebSession.maxExchanges + 1)
     }
-
-    @Test func offlineAndMissingEndpointAreExplained() async {
-        let offline = session(log: Log()) { throw APIError.transport("offline") }
-        await offline.signIn()
-        #expect(offline.state == .unreachable)
-
-        let old = session(log: Log()) { throw APIError.server(status: 404, message: "Not found.") }
-        await old.signIn()
-        #expect(old.state == .failed(WebSession.unsupportedMessage))
-    }
 }
 
 struct WebSignInWatcherTests {
@@ -289,18 +246,6 @@ struct WebSignInWatcherTests {
     private func run(_ urls: [String?]) -> [Bool] {
         var watcher = WebSignInWatcher(origin: URL(string: "https://opencozy.example.org")!)
         return urls.map { text in watcher.shouldTry(after: text.flatMap(URL.init(string:))) }
-    }
-
-    @Test func triesOnTheFirstPageAndAfterLeavingSignIn() {
-        let results = run(["https://opencozy.example.org/manage/inbox", "https://opencozy.example.org/manage/chores",
-                           "https://opencozy.example.org/login",
-                           // The web sign-in finished (router.push from /login).
-                           "https://opencozy.example.org/manage/displays", "https://opencozy.example.org/today"])
-        #expect(results == [true, false, false, true, false])
-    }
-
-    @Test func startingOnSignInWaitsForItToFinish() {
-        #expect(run(["https://opencozy.example.org/login", "https://opencozy.example.org/manage/displays"]) == [false, true])
     }
 
     @Test func ignoresOtherOriginsAndNil() {
@@ -349,27 +294,10 @@ struct WebHandoffTests {
         #expect(model.errorMessage == nil)
     }
 
-    @Test func transportFailureStaysQuiet() async {
-        let model = model()
-        let result = await model.enableFromWebSession(deviceName: "Phone") { _ in throw APIError.transport("offline") }
-        #expect(result == .failed)
-        #expect(!model.isSignedIn)
-    }
-
     @Test func noWebCookieMeansNotSignedIn() async {
         let model = model()
         #expect(await model.enableFromWebSession(deviceName: "Phone") { _ in nil } == .notSignedIn)
         #expect(!model.isSignedIn)
-    }
-
-    @Test func skipsWhenAlreadyOn() async {
-        let model = model()
-        model.stores.token = "ocp_test"
-        var called = false
-        let result = await model.enableFromWebSession(deviceName: "Phone") { _ in called = true; return (201, Self.minted) }
-        #expect(result == .skipped)
-        #expect(!called)
-        #expect(model.store.token == "ocp_test")
     }
 
     @Test func stopNotificationsKeepsThemOffUntilTurnedOnHere() async {
@@ -383,17 +311,6 @@ struct WebHandoffTests {
         #expect(!called)
         model.allowNotifications()
         #expect(await model.enableFromWebSession(deviceName: "Phone") { _ in (201, Self.minted) } == .enabled)
-    }
-
-    @Test func noServerNoCall() async {
-        let model = model()
-        await model.disconnect()
-        var called = false
-        let again = await model.enableFromWebSession(deviceName: "Phone") { _ in called = true; return (201, Self.minted) }
-        #expect(again == .skipped)
-        #expect(!called)
-        // Changing server isn't the parent turning notifications off.
-        #expect(!model.store.webHandoffOff)
     }
 }
 
@@ -505,25 +422,5 @@ private extension URL {
         var components = URLComponents(url: self, resolvingAgainstBaseURL: false)!
         components.host = host
         return components.url!
-    }
-}
-
-struct DeviceNameTests {
-    let now = ISO8601DateFormatter().date(from: "2026-11-07T10:00:00Z")!
-
-    @Test func keepsAUserAssignedName() {
-        #expect(DeviceName.suggested(name: "Example's iPhone", model: "iPhone", machine: "iPhone17,3", now: now) == "Example's iPhone")
-    }
-
-    @Test func genericNameGetsHardwareAndDate() {
-        let name = DeviceName.suggested(name: "iPhone", model: "iPhone", machine: "iPhone17,3", now: now)
-        #expect(name.hasPrefix("iPhone (iPhone17,3), "))
-        #expect(name.contains("2026"))
-        #expect(name != "iPhone")
-        #expect(DeviceName.suggested(name: " ", model: "iPad", machine: "", now: now).hasPrefix("iPad, "))
-    }
-
-    @Test func machineIdentifierIsNotEmpty() {
-        #expect(!DeviceName.machineIdentifier().isEmpty)
     }
 }

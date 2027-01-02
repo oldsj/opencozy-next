@@ -17,6 +17,7 @@ test/            Tests against the built Worker
 `make cloud` at the root checks all of it, as CI does. While you work: `npm run build`, then
 `node --test --test-force-exit test/chores.test.mjs`. That needs Node 24, the Rust in `rust-toolchain.toml`,
 `cargo install worker-build@0.9.0 --locked`, and `npm ci` once.
+The build is a quick one, for the tests only (`local/build.mjs`): CI builds the Worker that would ship exactly as it ships.
 
 `make dev` starts the app with two made-up families: open http://localhost:5173/signin and choose who you are, a
 parent, the wall or a child. The first time it installs `worker-build` if that is missing, which takes a few minutes.
