@@ -12,6 +12,19 @@ extern "C" {
         this: &RawStorage,
         run: &mut dyn FnMut() -> Result<JsValue, JsValue>,
     ) -> Result<JsValue, JsValue>;
+
+    type RawLimiter;
+    #[wasm_bindgen(method, catch)]
+    async fn limit(this: &RawLimiter, what: &js_sys::Object) -> Result<JsValue, JsValue>;
+}
+
+/// Counts one more for `key`, and says whether that is still allowed. The `worker` crate's own limiter goes by the
+/// name of its JavaScript class, and workerd outside Cloudflare has another one. A missing limiter is an error, and
+/// only a clear yes is one.
+pub async fn within_limit(env: &worker::Env, limiter: &str, key: &str) -> Result<bool, JsValue> {
+    let raw: RawLimiter = js_sys::Reflect::get(env, &limiter.into())?.unchecked_into();
+    let counted = raw.limit(&object([("key", key.into())])?).await?;
+    Ok(js_sys::Reflect::get(&counted, &"success".into())? == JsValue::TRUE)
 }
 
 /// Runs `work` as one step: when it returns an error, everything it wrote is undone.

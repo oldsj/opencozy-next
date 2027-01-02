@@ -25,6 +25,10 @@ A browser is one person at a time, so take a private window for a second one. Th
 the server, stop it and start it again, which also makes the families anew.
 `make dev WEB_PORT=5183 API_PORT=8797` runs a second one beside it. Safari doesn't take the cookies on localhost.
 
+`test/workerd.test.mjs` starts the same code in plain [workerd](https://github.com/cloudflare/workerd), without Cloudflare, so that
+running it at home stays possible. That isn't offered yet: sign-in, notifications and a way to move are missing there. A proxy
+in front has to set `CF-Connecting-IP` itself and throw away what a browser sent under that name: the limits count by it.
+
 ## The path of a request
 
 1. **Worker** (`front.rs`): host, path, other sites' pages, size. It turns what the caller shows into a *door*: the

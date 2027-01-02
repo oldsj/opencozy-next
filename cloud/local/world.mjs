@@ -28,6 +28,8 @@ const outside = () => {
   const folder = new URL("outside/", import.meta.url);
   return Promise.all(readdirSync(folder).map((file) => import(new URL(file, folder))));
 };
+/** The real one. The one that replaces it goes only to those services. */
+export const reach = globalThis.fetch;
 globalThis.fetch = async (url, { method, headers, body } = {}) => {
   // By name: the harness hands over a Request of its own, and `...` copies nothing from one.
   const asked = new Request(url, { method, headers, body, duplex: "half" });
@@ -40,7 +42,7 @@ globalThis.fetch = async (url, { method, headers, body } = {}) => {
 export const challenge = (verifier) => createHash("sha256").update(verifier).digest("base64url");
 
 /** A page and a script in place of the web app's, with its real headers. */
-function page() {
+export function page() {
   const folder = temporary("page");
   mkdirSync(join(folder, "assets"));
   writeFileSync(join(folder, "index.html"), "<!doctype html><title>A page</title>");
@@ -62,8 +64,9 @@ export const here = {
 /** Whether the process at the other end was gone. Any answer, also a bad one, is something else. */
 const cutOff = (error) => ["ECONNRESET", "ECONNREFUSED", "UND_ERR_SOCKET"].includes(error?.cause?.code);
 
-/** Starts a Worker that `npm run build` has built. `site` is where a browser finds it. `beside` are other Workers. */
-export async function start({ config, secrets, site = SITE, beside = [] } = here) {
+/** Starts a Worker that `npm run build` has built. `site` is where a browser finds it. `beside` are other Workers.
+ * With a `server` it starts none and asks that one. */
+export async function start({ config, secrets, site = SITE, beside = [], server } = here) {
   const { build: _, ...built } = config;
   const direct = {
     name: "direct",
@@ -71,7 +74,7 @@ export async function start({ config, secrets, site = SITE, beside = [] } = here
     compatibility_date: config.compatibility_date,
     durable_objects: { bindings: config.durable_objects.bindings.map((one) => ({ ...one, script_name: config.name })) },
   };
-  const server = createTestHarness({
+  server ??= createTestHarness({
     root,
     workers: [{ config: { ...built, assets: { ...built.assets, directory: page() } }, secrets }, { config: direct }, ...beside],
   });
