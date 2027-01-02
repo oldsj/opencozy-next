@@ -97,6 +97,7 @@ pub enum Operation {
     RemoveHomeTile,
     GetHouseBackup,
     ReplaceHouseEvents,
+    OpenHouseLine,
     ReportHomeTiles,
     GetHouseTotals,
     GetHousehold,
@@ -263,6 +264,7 @@ impl Operation {
         Self::RemoveHomeTile,
         Self::GetHouseBackup,
         Self::ReplaceHouseEvents,
+        Self::OpenHouseLine,
         Self::ReportHomeTiles,
         Self::GetHouseTotals,
         Self::GetHousehold,
@@ -1479,6 +1481,19 @@ impl Operation {
                 command: true,
                 recorded: true,
                 body_limit: 262144,
+            },
+            Self::OpenHouseLine => &Rule {
+                id: "openHouseLine",
+                method: "GET",
+                path: "/house/line",
+                actors: &[Kind::Service],
+                scopes: &[],
+                display_scopes: &[],
+                child: None,
+                recent_sign_in: false,
+                command: false,
+                recorded: false,
+                body_limit: 65536,
             },
             Self::ReportHomeTiles => &Rule {
                 id: "reportHomeTiles",
@@ -2815,6 +2830,7 @@ pub enum LearningChange {
 /// `live`, GET.
 #[derive(Clone, Debug, PartialEq)]
 pub enum LiveRead {
+    OpenHouseLine,
     OpenLive,
 }
 
@@ -3373,6 +3389,7 @@ pub fn read(
                 body: from_body(body)?,
             })
         }
+        Operation::OpenHouseLine => Request::LiveRead(LiveRead::OpenHouseLine),
         Operation::ReportHomeTiles => Request::TilesChange(TilesChange::ReportHomeTiles {
             body: from_body(body)?,
         }),

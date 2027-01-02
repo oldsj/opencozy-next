@@ -5347,6 +5347,70 @@ paths:
           $ref: '#/components/responses/UnprocessableEntity'
         default:
           $ref: '#/components/responses/Error'
+  /house/line:
+    get:
+      operationId: openHouseLine
+      summary: What the house may let through, told at once (WebSocket)
+      description: |
+        One WebSocket that the house keeps open, in place of asking `GET /tv/allowances` and
+        `GET /games/allowances` every few seconds. The credential needs `tv:gate` or `games:gate`, and the
+        line tells it only what it may fetch there.
+
+        **The server** always sends the whole state, as one JSON text:
+
+            {"serverTime": "2026-12-24T17:00:00Z", "tvs": [{"key": "tv-1", "secondsRemaining": 300}], "games": [{"childId": "...", "secondsRemaining": 300}]}
+
+        `tvs` holds the `allowances` of the first operation and is there only with `tv:gate`, `games` those of the
+        second and only with `games:gate`. The numbers are the ones that the operation would answer at
+        that moment, and what isn't in its list may not go through. A state comes when the line opens, after
+        each `renew`, and by itself whenever something changed that could make it another one. What only the
+        time of day brings, such as open hours that begin, comes with the next `renew`. No names.
+
+        **The house** sends the text `renew` right after the line has opened and then about every 25 seconds. With
+        `tv:gate` that counts as asking `GET /tv/allowances` does, so it keeps a child's session going. What the
+        server sends by itself doesn't count. The text `ping` is answered with `pong` and says only that the
+        connection works.
+
+        **An old state never gives more time.** The house counts a state's seconds down from its `serverTime`, not from
+        when it arrives, because a connection can hold messages back. If its own clock may be wrong, it compares with
+        the first state on this line. A state with an earlier `serverTime` than the last one is thrown away, and while the
+        line is open so is every answer of the two operations. A house whose `renew` isn't answered within 10 seconds
+        closes the line and asks. When nothing answers any more, the last state counts down like an answer of the
+        two operations does, and what the house does in a longer outage is its own rule, the same as without a line.
+
+        **The line closes** with 1008 when its credential is removed, when the same credential opens another one, when
+        the household goes back to the time before its start, when the server can't tell the state, and when the house
+        sends anything else, or `renew` less than 5 seconds after the last one. It closes with 1012 when the
+        household moves. Nothing is said after that. The house then does the same each time: it asks the two
+        operations, and opens the line again after a while.
+
+        It doesn't open for a request with an `Origin` or a cookie (403 `cross_origin`), because no page has
+        business here, before the household's start (409 `not_started`), and while the household has 8 lines of
+        other credentials, or many that it has closed and that haven't ended at the other end (429 `too_many_lines`).
+      tags:
+        - live
+      x-actors:
+        - service
+      x-scopes: []
+      responses:
+        '101':
+          description: Switched to the WebSocket protocol
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '426':
+          description: Not a WebSocket upgrade request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/Error'
   /house/tiles:
     post:
       operationId: reportHomeTiles

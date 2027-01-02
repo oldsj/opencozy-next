@@ -120,11 +120,12 @@ export async function start({ config, secrets, site = SITE, beside = [] } = here
     return { status: answer.status, headers: answer.headers, text, body: text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text };
   };
 
-  /** Opens live updates. `heard` is what they said so far, `end` how they ended. */
-  world.listen = async (headers) => {
-    const { status, webSocket } = await server.fetch(`${SITE}/api/live`, { headers: { Upgrade: "websocket", ...headers } });
-    if (status !== 101) throw new Error(`live updates: ${status}`);
-    const socket = { said: [], closed: undefined, send: (text) => webSocket.send(text) };
+  /** Opens live updates, or the line of the house. `first` is what it said on opening, `heard` what it said since the last time, `end` how it ended. */
+  world.listen = async (headers, path = "/live") => {
+    const answer = await server.fetch(`${site}/api${path}`, { headers: { Upgrade: "websocket", ...headers } });
+    const { status, webSocket } = answer;
+    if (status !== 101) throw new Error(`${path}: ${status} ${(await answer.json()).error.code}`);
+    const socket = { said: [], closed: undefined, send: (text) => webSocket.send(text), close: () => webSocket.close() };
     const until = async (done) => {
       for (const end = Date.now() + 5_000; !done(); await wait(5)) if (Date.now() > end) throw new Error("nothing came");
     };
@@ -135,11 +136,12 @@ export async function start({ config, secrets, site = SITE, beside = [] } = here
     socket.heard = async () => {
       const before = pongs;
       webSocket.send("ping"); // whatever was sent before the pong has arrived with it
-      await until(() => pongs > before);
+      await until(() => pongs > before || socket.closed !== undefined);
+      if (pongs === before) throw new Error(`closed: ${socket.closed}`);
       return socket.said.splice(0);
     };
     socket.end = () => until(() => socket.closed !== undefined).then(() => socket.closed);
-    await socket.heard(); // as the wall does. On a socket that never pinged, this runtime ends a close only after ten seconds
+    socket.first = await socket.heard(); // as the wall does. On a socket that never pinged, this runtime ends a close only after ten seconds
     return socket;
   };
 
@@ -191,6 +193,8 @@ async function family(world, { name, adults, children, zone = "America/New_York"
     return local({ Pass: seconds });
   };
   home.removeAdult = (id) => local({ RemoveAdult: id });
+  /** The household goes to sleep and forgets what is in memory. Its sockets stay open. */
+  home.sleep = () => world.server.getWorker().evictDurableObject("HOUSEHOLD", { name: home.store, webSockets: "hibernate" });
   /** Ends the runtime in the middle of a change and waits for the new one, which knows only what was stored. */
   home.crash = async () => {
     const error = await local("Crash").catch((error) => error);
@@ -258,7 +262,7 @@ export function caller(world, { id, kind, secret, key, clock }) {
     return answer.body;
   };
   const cookie = COOKIES[kind] && `${COOKIES[kind]}=${secret}`;
-  const listen = () => world.listen({ ...(COOKIES[kind] && { Origin: SITE }), ...shows("GET", "/api/live") });
+  const listen = (path = "/live") => world.listen({ ...(COOKIES[kind] && { Origin: SITE }), ...shows("GET", `/api${path}`) }, path);
   return { id, kind, secret, cookie, key, send, made, listen, get: (path) => send("GET", path), post: (path, body = {}, more) => send("POST", path, body, more) };
 }
 

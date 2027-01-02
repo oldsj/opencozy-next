@@ -9,6 +9,6 @@ export async function make({ home, display }) {
 }
 
 /** The walk doesn't open a WebSocket. */
-export const refused = { openLive: 426 };
+export const refused = { openLive: 426, openHouseLine: 426 };
 
 export const bodies = { createDisplay: ({ wallCode }, body) => ({ ...body, code: wallCode }) };

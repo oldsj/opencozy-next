@@ -1,6 +1,7 @@
 //! What the house asks and reports. Its router asks every few seconds which TVs may be online, and keeps the
 //! others off. It says which ones try anyway, and the smart-home system says when one is turned on or off.
-//! Both know a TV by its key and nothing else. The router also asks whose games it may let through.
+//! Both know a TV by its key and nothing else. The router also asks whose games it may let through. It can hear
+//! the same over one open connection (`line.rs`).
 use super::{
     credentials::Caller,
     jobs::Kind,
@@ -47,33 +48,58 @@ const IDLE_S: i64 = 15 * 60;
 /// never on, and a child shouldn't pay for more.
 const LATE_OFF_S: i64 = 10 * 60;
 
-/// Which TVs may be online, and for how long. Reading, but it notes that the house asked: that keeps a
-/// child's session going.
+/// Which TVs may be online, and for how long.
 pub fn allowances(change: &Change) -> Result<Answer, Fault> {
+    ok(&TvAllowances {
+        server_time: change.time()?,
+        allowances: tvs_asked(change)?,
+    })
+}
+
+/// The same for the house that asks. Reading, but it notes that the house asked: that keeps a child's
+/// session going.
+pub fn tvs_asked(change: &Change) -> Result<Vec<TvAllowance>, Fault> {
     let mut state = State::load(change, None)?;
     let noted = state.tvs.house_asked;
-    let allowed = state.tvs.house_answer(change.now);
+    let allowed = answer(&mut state, change)?;
     if noted.is_some_and(|at| change.now.at - at < NOTE_EVERY_S) {
         state.tvs.house_asked = noted;
     } else {
         in_touch(change)?;
     }
     state.save(change, TvPromptSource::Router)?;
-    let mut allowances = Vec::new();
-    for one in allowed {
-        allowances.push(TvAllowance {
-            key: state.one(one.tv)?.0.key(),
-            seconds_remaining: one.seconds,
-        });
-    }
-    ok(&TvAllowances {
-        server_time: change.time()?,
-        allowances,
-    })
+    Ok(allowed)
+}
+
+/// What the house would hear if it asked now. Nobody did, so nothing is stored.
+pub fn tvs_now(look: &Look) -> Result<Vec<TvAllowance>, Fault> {
+    answer(&mut State::load(look, None)?, look)
+}
+
+fn answer(state: &mut State, look: &Look) -> Result<Vec<TvAllowance>, Fault> {
+    let allowed = state.tvs.house_answer(look.now).into_iter();
+    allowed
+        .map(|one| {
+            Ok(TvAllowance {
+                key: state.one(one.tv)?.0.key(),
+                seconds_remaining: one.seconds,
+            })
+        })
+        .collect()
 }
 
 /// Which children have iPad time running, and for how long the house may let their games through.
 pub fn games(look: &Look, caller: &Caller) -> Result<Answer, Fault> {
+    ok(&GetGamesAllowancesAnswer {
+        server_time: look.time()?,
+        allowances: games_now(look, caller)?,
+    })
+}
+
+pub fn games_now(
+    look: &Look,
+    caller: &Caller,
+) -> Result<Vec<GetGamesAllowancesAnswerAllowancesItem>, Fault> {
     let mut allowances = Vec::new();
     for child in people::children(look, None)? {
         if child.archived || !caller.may_act_for(child.id) {
@@ -87,10 +113,7 @@ pub fn games(look: &Look, caller: &Caller) -> Result<Answer, Fault> {
             });
         }
     }
-    ok(&GetGamesAllowancesAnswer {
-        server_time: look.time()?,
-        allowances,
-    })
+    Ok(allowances)
 }
 
 /// The house has asked: `watch` looks after it from now on, and parents who heard that it was silent

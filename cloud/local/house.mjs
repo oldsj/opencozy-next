@@ -5,6 +5,8 @@ import { APP_NAME } from "./name.mjs";
 
 /** So many seconds without a valid answer, and the house tells the parents by itself. */
 const SILENT = 300;
+/** On the line: how often it renews, how long it waits for the answer, and how often it asks while the line is down. */
+const [RENEW, ANSWER, ASK] = [25, 10, 15];
 
 /** `ask` is how its question gets to the server, and `tell` how it reaches the parents without the server. */
 export async function house(home, { ask = (router) => router.get("/tv/allowances"), tell = () => {}, clock = () => Date.now() / 1000 } = {}) {
@@ -28,7 +30,43 @@ export async function house(home, { ask = (router) => router.get("/tv/allowances
     }
     return body;
   };
+  /** Stays on the line as the contract says for `openHouseLine`, and asks only while it is down. Whenever other TVs may be online, `hears` gets them. */
+  const stay = (hears) => {
+    let [line, last, before] = [undefined, { at: 0, tvs: [] }, ""];
+    let [pause, opens, renews, asked, waits] = [5, 0, 0, 0, undefined];
+    const take = ({ serverTime, tvs }) => {
+      const at = Date.parse(serverTime) / 1000;
+      if (at >= last.at) last = { at, tvs };
+      [answered, waits] = [clock(), undefined];
+    };
+    const goOn = async () => {
+      line?.said.splice(0).forEach(take);
+      const late = waits !== undefined && clock() - waits >= ANSWER;
+      if (late) line.close();
+      if (late || line?.closed !== undefined) [line, waits, opens, pause] = [undefined, undefined, clock() + pause, Math.min(pause * 2, 30)];
+      if (!line && clock() >= opens) {
+        line = await router.listen("/house/line").catch(() => undefined);
+        line?.first.forEach(take);
+        [opens, pause, renews] = line ? [opens, 5, 0] : [clock() + pause, Math.min(pause * 2, 30), 0];
+      }
+      if (line && clock() >= renews) {
+        line.send("renew");
+        [renews, waits] = [clock() + RENEW, clock()];
+      }
+      if (!line && clock() - asked >= ASK) {
+        asked = clock();
+        await asks().then(({ serverTime, allowances }) => take({ serverTime, tvs: allowances }), () => {});
+      }
+      const gone = clock() - last.at;
+      const online = last.tvs.filter(({ secondsRemaining }) => secondsRemaining > gone).map(({ key }) => key);
+      if (online.join() !== before) hears(online);
+      before = online.join();
+      setTimeout(goOn, 500);
+    };
+    return goOn();
+  };
   return {
+    stay,
     /** Asks, as the router does every few seconds. What comes back is online for so many seconds, and nothing else is. */
     online: async () => Object.fromEntries((await asks()).allowances.map(({ key, secondsRemaining }) => [key, secondsRemaining])),
     /** A TV that is kept offline tries to go online. */

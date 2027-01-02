@@ -25,6 +25,7 @@ mod inbox;
 mod jobs;
 mod keys;
 mod learning;
+mod line;
 mod live;
 #[cfg(feature = "local")]
 mod local;
@@ -69,7 +70,7 @@ use credentials::Caller;
 pub use restore::moved;
 use rules::{Moment, Now};
 use serde::{Deserialize, Serialize};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use uuid::Uuid;
 use work::{Change, Effects, Look};
 use worker::{
@@ -179,7 +180,7 @@ pub const NOT_READY: &[Operation] = &[];
 pub enum Call {
     /// A request for `/api`: `Answer`.
     Ask(Asked),
-    /// The same for `openLive`, opened as a WebSocket: the socket, or why not as `Answer`.
+    /// The same for `openLive` and `openHouseLine`, opened as a WebSocket: the socket, or why not as `Answer`.
     Listen(Asked),
     /// Somebody came through `/signin`: their session or code, or nothing if no parent here has this address.
     Enter {
@@ -238,6 +239,8 @@ pub struct Household {
     env: Env,
     store: Store,
     effects: RefCell<Effects>,
+    /// How often this copy of the object has closed all lines of the house (`line.rs`).
+    lines_closed: Cell<u32>,
 }
 
 impl DurableObject for Household {
@@ -249,6 +252,7 @@ impl DurableObject for Household {
             env,
             store,
             effects: RefCell::default(),
+            lines_closed: Cell::default(),
         }
     }
 
@@ -323,13 +327,17 @@ impl DurableObject for Household {
             .and_then(|()| Response::empty())
     }
 
-    /// Whoever listens has nothing to say but `ping`, which doesn't get here.
+    /// Whoever listens has nothing to say but `ping`, which doesn't get here. Only the house has one more word.
     async fn websocket_message(
         &self,
         socket: WebSocket,
-        _: WebSocketIncomingMessage,
+        message: WebSocketIncomingMessage,
     ) -> WorkerResult<()> {
-        live::hang_up(&socket);
+        if line::is_one(&self.state.get_tags(&socket)) {
+            line::heard(self, &socket, &message).await;
+        } else {
+            live::hang_up(&socket);
+        }
         Ok(())
     }
 
@@ -401,6 +409,7 @@ impl Household {
         if let Ok(at) = self.at() {
             live::tell(&self.state, &effects.told, at);
         }
+        line::tell(self, &effects.told); // before anything waits: it may take time away
         if effects.jobs {
             let _ = jobs::set_alarm(self).await; // it has logged why. The next change sets it
         }
@@ -448,8 +457,13 @@ impl Household {
     }
 
     async fn listen(&self, asked: &Asked) -> Result<Response, Fault> {
+        // First for every one of them: `admit` notes that a device was seen.
         if !credentials::signature_fits(&self.store, asked, self.at()?).await? {
             return Err(sign_in_first());
+        }
+        if let Found::Operation(Operation::OpenHouseLine, _) = api::find(&asked.method, &asked.path)
+        {
+            return line::open(self, asked).await;
         }
         // Nothing waits between the check and the open socket, or the credential could end unnoticed.
         let now = self.now()?;
@@ -547,6 +561,10 @@ fn allowed(
 
 pub fn sign_in_first() -> Fault {
     refused(401, "unauthorized", "Sign in to continue.")
+}
+
+pub fn not_started() -> Fault {
+    refused(409, "not_started", "Your family hasn't moved here yet.")
 }
 
 pub fn not_ready<T>() -> Result<T, Fault> {
