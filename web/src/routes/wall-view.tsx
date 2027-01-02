@@ -67,11 +67,14 @@ export function WallView({ session, page, atHome, at, kids = [], day }: {
   const elsewhere = new Set(others.map(c => c.kind)
     .filter(isKnown).filter(kind => kind !== 'home' && allowed(kind) && !here.has(kind)));
   const family = <Layout cards={slots} fill={!page || slots.length < cards.length} />;
+  // The session identifies the display and its own pages. The house says
+  // whose account it reads. None of these come from the saved day.
+  const owner = page?.mine === true && session?.scopes.includes('home') ? session.ownerId : undefined;
   return (
     <>
       {hasLocal && local?.warning && <Notice tone="attention">{local.warning}</Notice>}
       {atHome && local ? <local.Home wall />
-        : local?.office && page ? <local.Office cards={cards} slots={slots} />
+        : local && owner && owner === local.view.plans_owner ? <local.Office key={owner} owner={owner} cards={cards} slots={slots} />
         : slots.length ? family
         : <EmptyState variant="surface" title="Nothing to show here" description="This display can’t show the cards of this page. A parent can choose another under Displays." />}
       <div hidden>{[...elsewhere].map(kind => kind !== 'today' && <div key={kind}>{show[kind]}</div>)}</div>

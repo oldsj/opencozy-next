@@ -641,7 +641,7 @@ on('get', '/device/session', () => {
 on('get', '/display/session', () => {
   const here = (card: S['ViewCard']) => !card.childId || live().some((k) => k.id === card.childId);
   const pages = pagesFor(display, views, me().adult.id).map(page => ({ ...page, cards: page.cards.filter(here) }));
-  return ok({ household, scopes: display.scopes, ...(pages.length && { pages }) });
+  return ok({ household, scopes: display.scopes, ...(display.owner && { ownerId: display.owner.id }), ...(pages.length && { pages }) });
 });
 on('get', '/today', () => ok({ householdDay: localDate(new Date()), serverTime: iso(), children: live().filter((k) => !deviceChild || k.id === deviceChild).map(todayOf) }));
 

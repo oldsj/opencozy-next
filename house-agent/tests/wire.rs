@@ -129,6 +129,7 @@ async fn check_orders(house: &TcpListener) {
     answer_at("example.test:7221", ORDER, JSON, lock, 403).await;
     for path in [
         "GET /house/changes",
+        "GET /house/plans",
         "GET /house/cameras/pond/still.jpg",
         "GET /house/cameras/pond/live",
     ] {
@@ -439,6 +440,28 @@ async fn check_groups(dir: &Path, settings: &Value, house: &TcpListener) {
     }
 }
 
+async fn check_plans(plans: &TcpListener) {
+    let read = async {
+        let body = answer("GET /house/plans", "Cookie: from-screen\r\n", "", 200).await;
+        let clean: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(clean.pointer("/data/today/0/title").unwrap(), "Draw a map");
+        assert_eq!(clean.pointer("/data/projects/0/minutes").unwrap(), 45);
+        assert!(!body.contains("extra"));
+    };
+    let serve = async {
+        let mut peer = accept(plans, "GET /plans", false).await;
+        let data = json!({"status":"ready","last_ok":"2026-01-01T15:15:00Z","age_seconds":3,
+            "stale":false,"extra":1,"data":{"start":"week","more":0,"extra":true,"overdue":[],
+            "today":[{"title":"Draw a map","minute":630,"extra":1}],
+            "projects":[{"name":"Guide","minutes":45,"goal_hours":3,"extra":1}]}});
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{data}"
+        );
+        peer.write_all(reply.as_bytes()).await.unwrap();
+    };
+    tokio::join!(read, serve);
+}
+
 async fn run() {
     let dir = Path::new("target").join(format!("guard-{}", std::process::id()));
     fs::create_dir_all("target").unwrap();
@@ -639,6 +662,7 @@ async fn run() {
         "example"
     );
     answer("GET /../key", "", "", 404).await;
+    answer("GET /house/plans", "", "", 404).await;
     check_day().await;
     drop(agent);
     let left_out = "Left out of the groups, because they aren't fans or lamps: 1. \
@@ -647,8 +671,15 @@ async fn run() {
 
     // A group that has worked doesn't stop a later start, and the doors stay.
     drop((one, two));
+    let plans = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut settings = settings;
+    settings.as_object_mut().unwrap().insert(
+        "plans".into(),
+        json!({"port":plans.local_addr().unwrap().port(),"owner":"parent-1"}),
+    );
     let again = start(&dir, &settings);
     let mut changes = accept(&house, "GET /changes", true).await;
+    check_plans(&plans).await;
     let mut screen = request("GET /house/changes", "", "").await;
     event(&mut screen, "all").await;
     let all = all.to_string().replace("\"light\"", "\"plug\"");

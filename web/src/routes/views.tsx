@@ -1,10 +1,10 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, LayoutDashboard, X } from 'lucide-react';
 import { useState, type ReactNode, type SyntheticEvent } from 'react';
 
 import { Button, ButtonPrimary, Checkbox, ConfirmDialog, EmptyState, Input, List, ListRow, Notice, PageHeader, Section, SegmentedControl, ListDetail } from '@app/design';
 
-import { $api, errorMessage, idempotencyKey, useAttempts, type Child, type Display } from '../api/client';
+import { $api, errorMessage, idempotencyKey, meQuery, useAttempts, type Child, type Display } from '../api/client';
 import { EditSheet, useOpenEditor, useDraft } from '../edits';
 import type { components } from '../api/schema.gen';
 import { useLocalHome } from '../local-home';
@@ -128,12 +128,13 @@ function ViewForm({ view, kids, children, onSave }: { view: View | undefined; ki
   const [cards, setCards] = useState<ViewCard[]>(view?.cards ?? [{ kind: 'today', size: 'full' }]);
   const local = useLocalHome();
   const [mine, setMine] = useState(view?.mine ?? false);
+  const me = useQuery(meQuery).data?.adult.id;
   useDraft({ name, cards, mine });
   const personal = cards.some(c => !cardLabels[c.kind].scope);
   const some: ViewCard[] = [
     ...knownKinds.map((kind): ViewCard => ({ kind, size: 'full' })),
     ...kids.map(({ id }): ViewCard => ({ kind: 'today', childId: id, size: 'full' })),
-    ...(mine ? local?.personalKinds ?? [] : []).map((kind): ViewCard => ({ kind, size: 'full' })),
+    ...(mine ? local?.personalKinds(me) ?? [] : []).map((kind): ViewCard => ({ kind, size: 'full' })),
     ...(local?.choices ?? []).map((houseCardId): ViewCard => ({ kind: 'house', houseCardId, size: 'half' })),
   ];
   const left = cards.length < MOST_CARDS ? some.filter((s) => !cards.some((c) => cardKey(c) === cardKey(s))) : [];

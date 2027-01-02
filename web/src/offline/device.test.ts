@@ -156,10 +156,11 @@ describe('one pairing', () => {
 
   it('keeps mixed pages and chores without saving house cards, permissions, tiles or private plans', async () => {
     server = { ...counts, who: () => json(200, {
-      household: maple, scopes: ['today', 'home'],
-      pages: [{ id: 'p1', name: 'Morning', cards: [
+      household: maple, scopes: ['today', 'home'], ownerId: 'private-parent',
+      pages: [{ id: 'p1', name: 'Morning', mine: true, cards: [
         { kind: 'today', size: 'full' }, { kind: 'house', houseCardId: 'opaque', size: 'half' },
         { kind: 'home', size: 'half' }, { kind: 'training', size: 'full' },
+        { kind: 'tasks', size: 'full' }, { kind: 'hours', size: 'full' },
       ] }],
     }) };
     const { device, queryClient } = open();
@@ -169,7 +170,7 @@ describe('one pairing', () => {
     await queryClient.query({ queryKey: ['display', 'today'], queryFn: () => 'Feed the cat', ...keep });
     expect(queryClient.getQueryData(['display', 'session'])).toMatchObject({ scopes: ['today', 'home'] });
     close();
-    expect(JSON.stringify(localStorage)).not.toMatch(/houseCardId|opaque|home|training|Deck light|gate|Camera/);
+    expect(JSON.stringify(localStorage)).not.toMatch(/houseCardId|opaque|home|training|Deck light|gate|Camera|private-parent|mine|tasks|hours/);
     server = noNetwork;
     const next = open();
     await is(next.device, 'offline');

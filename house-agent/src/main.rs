@@ -3,6 +3,7 @@ mod catalog;
 mod changes;
 mod http;
 mod orders;
+mod plans;
 mod settings;
 mod upstream;
 mod wall;
@@ -157,6 +158,7 @@ impl Agent {
                 self.camera(name, file, query, connection).await
             }
             _ if query.is_some() => Err(MISSING),
+            (&Method::GET, ["", "house", "plans"]) => self.plans().await,
             (&Method::GET, ["", "house", "changes"]) => self.subscribe(connection).await,
             (&Method::GET, ["", "api", "display", "session"]) => {
                 self.wall.lock().await.answer(Call::Session)

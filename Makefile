@@ -164,7 +164,7 @@ security: ## pnpm audit, and osv-scanner on the lockfiles of the web, the server
 	$(PNPM) audit --audit-level=moderate
 	$(GOTOOL) osv-scanner scan source -L house-agent/calendars/Cargo.lock
 	$(GOTOOL) osv-scanner scan source -L web/pnpm-lock.yaml -L cloud/Cargo.lock -L cloud/package-lock.json \
-		-L house-agent/Cargo.lock -L house-agent/cameras/package-lock.json
+		-L house-agent/Cargo.lock -L house-agent/plans/Cargo.lock -L house-agent/cameras/package-lock.json
 
 .PHONY: security-go
 security-go: ## govulncheck, and osv-scanner on the Go modules (tools included)
@@ -217,10 +217,13 @@ cloud: ## The server in cloud/ (not in `make ci`, its own workflow runs it; need
 	cd cloud && npm ci && npm test
 
 .PHONY: house-agent
-house-agent: ## The house agent (not in `make ci`, its own workflow runs it; needs rustup): format, clippy, and its tests on 127.0.0.1:7221-7224
+house-agent: ## The house agent and plans reader: format, clippy and tests on loopback
 	cd house-agent && cargo fmt --all --check
 	cd house-agent && cargo clippy --locked --workspace --all-targets -- -D warnings
 	cd house-agent && cargo test --locked --workspace
+	cd house-agent/plans && cargo fmt --all --check
+	cd house-agent/plans && cargo clippy --locked --all-targets -- -D warnings
+	cd house-agent/plans && cargo test --locked
 
 .PHONY: ci
 ci: gen-check lint design test demo security ## What CI runs for the web app, design system and contract

@@ -43,6 +43,24 @@ export interface Camera {
   moved_at: string | null;
 }
 
+export interface PlanTask {
+  title: string;
+  minute: number | null;
+}
+
+export interface PlanData {
+  overdue: PlanTask[];
+  today: PlanTask[];
+  more: number;
+  start: string;
+  projects: { name: string; minutes: number; goal_hours: number }[];
+}
+
+export type Plans =
+  | { status: 'loading' }
+  | { status: 'unknown'; last_ok: string | null; age_seconds: number | null }
+  | { status: 'ready'; last_ok: string; age_seconds: number; stale: boolean; data: PlanData };
+
 // A missing or malformed privacy flag must not start an image request.
 export function needsPin(camera: Partial<Camera>) {
   return camera.needs_pin !== false;
@@ -57,6 +75,8 @@ export type Entry = { id: string } & (
 
 export interface Snapshot {
   house: 'connected' | 'silent';
+  /** Configured by the house, independent of the device readings. */
+  plans_owner?: string | null;
   since: string | null;
   rooms: string[];
   devices: Device[];
@@ -66,6 +86,8 @@ export interface Snapshot {
 
 export type { Send } from './stream';
 type View = Snapshot & {
+  /** A nudge to read again, never the plans themselves. */
+  plansRevision?: number;
   /** Goes up each time the readings are lost. An open camera or its PIN never outlives a round. */
   round: number;
   orders: Partial<Record<string, Order>>;
@@ -196,7 +218,8 @@ export function createHouse(send: Send = here) {
     publish({ ...next, orders, stuck: moving(new Set(garages.map(d => d.name))), unknownBolts: unknownBolts(new Set(bolts)) });
   }
 
-  function forget(since: string | null, snapshot: Snapshot = view) {
+  function forget(since: string | null, latest?: Snapshot) {
+    const snapshot = latest ?? view;
     if (view.house === 'connected') round++;
     for (const job of jobs.values()) job.abort();
     jobs.clear();
@@ -206,6 +229,7 @@ export function createHouse(send: Send = here) {
     const orders = Object.fromEntries(Object.entries(view.orders).filter(([name, order]) => pads.has(name) || order?.problem));
     publish({
       ...empty, orders, rooms: snapshot.rooms, since: since ?? view.since ?? new Date().toISOString(),
+      plans_owner: latest?.plans_owner ?? null,
       devices: snapshot.devices.map(({ name, kind, room, label, door }) => ({
         name, kind, ...(room && { room }), ...(label && { label }), ...(door && { door }), state: 'unknown',
       })),
@@ -216,14 +240,16 @@ export function createHouse(send: Send = here) {
   function receive(name: string, data: string) {
     if (name === 'all') {
       const { catalog = [], ...rest } = JSON.parse(data) as Omit<Snapshot, 'catalog'> & Partial<Snapshot>;
-      const all = { ...rest, catalog };
+      const all = { plans_owner: null, ...rest, catalog };
       misses = 0;
       if (all.house === 'connected') report(all);
       else forget(all.since, all);
+    } else if (name === 'plans' && view.plans_owner) {
+      publish({ ...view, plansRevision: (view.plansRevision ?? 0) + 1 });
     } else if (name === 'house') {
       // Even 'connected' must wait for a fresh all. Never revive old readings.
       const status = JSON.parse(data) as Pick<Snapshot, 'since'>;
-      forget(status.since);
+      forget(status.since, view);
     } else if (view.house === 'connected') {
       if (name === 'device') {
         const device = JSON.parse(data) as Device;
@@ -300,6 +326,17 @@ export function createHouse(send: Send = here) {
     if (response.headers.has(houseMark)) return response;
     if (current) lost(current);
     throw new Error('Not the house');
+  }
+
+  async function plans(owner: string, signal: AbortSignal) {
+    checkTime();
+    const current = connection;
+    if (!current || !owner || view.plans_owner !== owner) throw new Error('No plans');
+    const response = await ask('/house/plans', { signal });
+    if (!response.ok) throw new Error('No plans');
+    const result = await response.json() as Plans;
+    if (connection !== current || view.plans_owner !== owner) throw new Error('No plans');
+    return result;
   }
 
   // These refusals mean that our list is old. Only a new one can end that.
@@ -418,6 +455,7 @@ export function createHouse(send: Send = here) {
 
   return {
     read: () => view,
+    plans,
     order,
     orderGroup,
     askPad,
