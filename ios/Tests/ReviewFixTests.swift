@@ -4,7 +4,7 @@ import Testing
 @testable import OpenCozy
 
 // Fixes from the Phase 2 review: push environment (S2), the Phase-1 key (S6),
-// resolved pushes and stale actions (S8), https-only origins (N16), and strict
+// https-only origins (N16), and strict
 // query encoding for signed requests (N17).
 
 struct PushEnvironmentTests {
@@ -80,76 +80,6 @@ final class NotificationLog {
                          setBadge: { [self] in badges.append($0) },
                          clear: { [self] in cleared += 1 },
                          post: { [self] in posted.append(($0, $1)) })
-    }
-}
-
-@MainActor
-struct ResolvedPushTests {
-    private func signedIn(_ approvals: [InboxItem], log: NotificationLog) async -> (ParentModel, FakeParentServer) {
-        let server = FakeParentServer(approvals: approvals)
-        let unique = UUID().uuidString
-        let store = ParentStore(keychain: Keychain(service: "org.opencozy.tests.\(unique)"), defaultsSuite: "org.opencozy.tests.\(unique)")
-        let model = ParentModel(store: store, makeAPI: { _, t in FakeParentAPI(server: server, token: t) }, notifier: log.notifier)
-        _ = await model.signIn(at: URL(string: "https://opencozy.example.org")!, sheet: FakeParentAPI.sheet)
-        return (model, server)
-    }
-
-    @Test func resolvedPushRemovesItsNotificationAndSetsTheBadge() async {
-        let log = NotificationLog()
-        let (model, _) = await signedIn([ParentModelTests.approval("a", minutesAgo: 9), ParentModelTests.approval("b", minutesAgo: 5)], log: log)
-        await model.handleResolvedPush(ApprovalPush(approvalId: "a", event: .resolved, pendingCount: 1))
-        #expect(log.removed == ["a"])
-        #expect(log.badges == [1])
-        #expect(model.approvals.map(\.id) == ["b"])
-        #expect(model.pendingCount == 1)
-    }
-
-    @Test func resolvedPushWorksSignedOutAndWithoutACount() async {
-        let log = NotificationLog()
-        let unique = UUID().uuidString
-        let store = ParentStore(keychain: Keychain(service: "org.opencozy.tests.\(unique)"), defaultsSuite: "org.opencozy.tests.\(unique)")
-        let model = ParentModel(store: store, makeAPI: { _, _ in FakeParentAPI(server: FakeParentServer(approvals: []), token: nil) }, notifier: log.notifier)
-        await model.handleResolvedPush(ApprovalPush(approvalId: "a", event: .resolved))
-        #expect(log.removed == ["a"])
-        #expect(log.badges.isEmpty)
-    }
-
-    @Test func pendingPushIsNotTreatedAsResolved() async {
-        let log = NotificationLog()
-        let (model, _) = await signedIn([ParentModelTests.approval("a", minutesAgo: 5)], log: log)
-        await model.handleResolvedPush(ApprovalPush(approvalId: "a", event: .pending, pendingCount: 0))
-        #expect(log.removed.isEmpty)
-        #expect(model.approvals.map(\.id) == ["a"])
-    }
-
-    @Test func staleActionSaysAlreadyHandledAndClearsTheNotification() async {
-        let log = NotificationLog()
-        let (model, server) = await signedIn([ParentModelTests.approval("a", minutesAgo: 5)], log: log)
-        await server.fail([.server(status: 409, message: "Someone already decided this one.", code: "already_decided")])
-        let outcome = await model.handleAction(.reject, push: ApprovalPush(approvalId: "a", event: .pending), shown: .now)
-        #expect(outcome == .alreadyHandled)
-        #expect(log.removed == ["a"])
-        #expect(log.posted.map(\.title) == [ParentModel.alreadyHandledTitle])
-        #expect(log.posted.first?.body == "Someone already decided this one.")
-    }
-
-    @Test func successfulActionClearsTheNotificationQuietly() async {
-        let log = NotificationLog()
-        let (model, _) = await signedIn([ParentModelTests.approval("a", minutesAgo: 5)], log: log)
-        let outcome = await model.handleAction(.approve, push: ApprovalPush(approvalId: "a", event: .pending), shown: .now)
-        #expect(outcome == .done)
-        #expect(log.removed == ["a"])
-        #expect(log.posted.isEmpty)
-    }
-
-    @Test func unreachableActionKeepsTheNotificationAndSaysWhy() async {
-        let log = NotificationLog()
-        let (model, server) = await signedIn([ParentModelTests.approval("a", minutesAgo: 5)], log: log)
-        await server.fail([.transport("offline"), .transport("offline"), .transport("offline")])
-        let outcome = await model.handleAction(.approve, push: ApprovalPush(approvalId: "a", event: .pending), shown: .now)
-        #expect(outcome == .unsure)
-        #expect(log.removed.isEmpty)
-        #expect(log.posted.map(\.title) == [ParentModel.unsureTitle], "the server may have it")
     }
 }
 

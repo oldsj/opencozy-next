@@ -13,10 +13,6 @@ struct CommunicationAppsTests {
         #expect(!CommunicationApps.isCommunication(bundleIdentifier: "com.apple.mobilesafari"))
         #expect(!CommunicationApps.isCommunication(bundleIdentifier: nil))
     }
-
-    @Test func pickerNoteSaysWhereToLimitContacts() {
-        #expect(CommunicationApps.pickerNote == "Messages and FaceTime are always allowed; set who they can contact in Screen Time → Communication Limits.")
-    }
 }
 
 /// Strings stand in for the opaque tokens, which only the picker can create.

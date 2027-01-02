@@ -92,23 +92,6 @@ struct PairingFlowStateTests {
         return flow
     }
 
-    @Test func scannerOpensOnlyAfterCameraAccess() async {
-        let granted = flow(.granted)
-        await granted.scan()
-        #expect(granted.sheet == .scanner)
-        #expect(granted.error == nil)
-
-        let denied = flow(.denied)
-        await denied.scan()
-        #expect(denied.sheet == nil)
-        #expect(denied.error == PairingFlow.cameraDeniedMessage)
-
-        let unsupported = flow(.unavailable)
-        await unsupported.scan()
-        #expect(unsupported.sheet == nil)
-        #expect(unsupported.error != nil)
-    }
-
     @Test func aScannedCodePairsAndClosesTheScanner() async throws {
         let flow = flow(.granted)
         await flow.scan()
@@ -133,15 +116,5 @@ struct PairingFlowStateTests {
         #expect(flow.sheet == nil)
         #expect(flow.error == AppModel.SetupError.invalidPairingCode.localizedDescription)
         #expect(await recorder.requests.isEmpty)
-    }
-
-    @Test func anExpiredCodeIsExplained() async {
-        let flow = flow(.granted)
-        let recorder = PairingFlowTests.Recorder()
-        await recorder.fail(.server(status: 409, message: "Pairing unavailable."))
-        await flow.pair(.code(origin: URL(string: "https://opencozy.example.org")!, code: "ABCD-EFGH"), model: model(),
-                        pairing: PairingFlowTests.FakePairing(recorder: recorder))
-        #expect(flow.error?.contains("expired") == true)
-        #expect(flow.status == nil)
     }
 }

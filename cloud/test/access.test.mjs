@@ -10,8 +10,12 @@ import { address } from "../local/things/displays.mjs";
 import { SITE, each, signature, start } from "../local/world.mjs";
 import { KINDS, SCOPES, notReady, operations, resolve } from "../local/contract.mjs";
 
-const world = await start();
-after(() => world.close());
+// The two long tests below are shared out among several runtimes: each uses one core.
+const worlds = await Promise.all(Array.from({ length: 4 }, () => start()));
+const [world] = worlds;
+after(() => Promise.all(worlds.map((world) => world.close())));
+/** The part of `all` that this world asks. */
+const part = (all, world) => all.filter((_, n) => n % worlds.length === worlds.indexOf(world));
 
 /** What each area has to say about its operations. */
 const bodies = Object.assign({}, ...areas.map((area) => area.bodies));
@@ -25,8 +29,8 @@ const fills = new Map();
 const needed = ({ id, path }) => areas.filter((area) => area.bodies?.[id] || area.refused?.[id] || fills.get(area).some((name) => path.includes(`{${name}}`)));
 
 /** A family with one of everything that these areas have, and callers of these kinds. */
-async function family(name, kinds = KINDS, from = areas) {
-  const home = await world.family({ name, adults: [[`${name} parent`, `${randomUUID()}@example.test`]], children: [`${name} one`, `${name} two`] });
+async function family(name, kinds = KINDS, from = areas, where = world) {
+  const home = await where.family({ name, adults: [[`${name} parent`, `${randomUUID()}@example.test`]], children: [`${name} one`, `${name} two`] });
   const [adult, display, ...all] = await Promise.all(["adult", "display", ...kinds].map((kind) => home.as(kind, { scopes: SCOPES })));
   home.callers = Object.fromEntries(all.map((caller) => [caller.kind, caller]));
   const [childId] = home.children;
@@ -43,13 +47,15 @@ const ask = (operation, caller, home, { body, ...more } = {}) => {
   const good = operation.example && (bodies[operation.id]?.(home.ids, operation.example) ?? operation.example);
   return caller.send(operation.method, `${path}${query}`, body ?? good, more);
 };
-const nobody = { send: (method, path, body, more) => world.send(method, `/api${path}`, { ...more, body }) };
+const nobodyIn = (world) => ({ send: (method, path, body, more) => world.send(method, `/api${path}`, { ...more, body }) });
+const nobody = nobodyIn(world);
 const code = (answer) => answer.body?.error?.code;
 
 const guarded = operations.filter((operation) => operation.actors.length > 0);
 
-test("nobody gets past what the contract says, and nothing of another family is there", async () => {
-  const [maple, harbor] = [await family("Maple"), await family("Harbor")];
+test("nobody gets past what the contract says, and nothing of another family is there", () => Promise.all(worlds.map(async (world) => {
+  const [maple, harbor] = [await family("Maple", KINDS, areas, world), await family("Harbor", KINDS, areas, world)];
+  const nobody = nobodyIn(world);
   const old = await maple.as("adult");
   await maple.pass(11 * 60); // a sign-in counts as recent for ten minutes
   maple.callers.adult = await maple.as("adult");
@@ -57,7 +63,7 @@ test("nobody gets past what the contract says, and nothing of another family is 
   const forOther = await Promise.all(KINDS.filter((kind) => !["adult", "phone"].includes(kind)).map((kind) => maple.as(kind, { scopes: SCOPES, children: [maple.children[1]] })));
   const before = await maple.everything();
 
-  await each(guarded, async (operation) => {
+  await each(part(guarded, world), async (operation) => {
     const expect = async (caller, status, why, more) => {
       const answer = await ask(operation, caller, maple, more);
       assert.deepEqual([answer.status, code(answer)], [status, why], `${operation.id} as ${caller.kind}: ${answer.text}`);
@@ -88,7 +94,7 @@ test("nobody gets past what the contract says, and nothing of another family is 
     }
     // Harbor's own callers, with the IDs of Maple's things.
     // This one signs out the parent whom the others are asking as, so it gets a family of its own.
-    const others = operation.id === "logoutOthers" ? await family("Harbor", [], []) : harbor;
+    const others = operation.id === "logoutOthers" ? await family("Harbor", [], [], world) : harbor;
     for (const kind of operation.actors) {
       const caller = await others.as(kind, { scopes: SCOPES }); // some of these sign the caller out
       const answer = await ask(operation, caller, maple);
@@ -97,19 +103,19 @@ test("nobody gets past what the contract says, and nothing of another family is 
     }
   });
   assert.deepEqual(await maple.everything(), before, "a refused request changed something");
-});
+})));
 
-test("whoever may do something can, and only within the limits", async () => {
-  const shared = await family("Shared");
+test("whoever may do something can, and only within the limits", () => Promise.all(worlds.map(async (world) => {
+  const shared = await family("Shared", KINDS, areas, world);
   const asked = guarded.flatMap((operation) => operation.actors.map((kind) => [operation, kind]));
-  await each(asked, async ([operation, kind]) => {
+  await each(part(asked, world), async ([operation, kind]) => {
     const what = `${operation.id} as ${kind}`;
     if (notReady.has(operation.id)) {
       const answer = await ask(operation, shared.callers[kind], shared);
       return assert.deepEqual([answer.status, code(answer)], [501, "not_ready"], what);
     }
     // Some of these end the caller's session or archive something, so only those who just read can share a family.
-    const home = operation.method === "GET" ? shared : await family("Own", [kind], needed(operation));
+    const home = operation.method === "GET" ? shared : await family("Own", [kind], needed(operation), world);
     const caller = home.callers[kind];
     const wrong = overLimit(operation);
     if (wrong) {
@@ -125,7 +131,7 @@ test("whoever may do something can, and only within the limits", async () => {
     const hint = home === shared || needed(operation).length > 0 ? "" : ". Its family had nothing in it. The area whose things it needs has to have it in `bodies`";
     assert.ok(good.includes(answer.status), `${what}: ${answer.status} ${answer.text}${hint}`);
   });
-});
+})));
 
 /** The example with one value over its limit, or with one the contract doesn't have. */
 function overLimit({ example, schema }) {

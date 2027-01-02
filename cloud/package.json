@@ -4,9 +4,9 @@
   "type": "module",
   "engines": { "node": ">=24" },
   "scripts": {
-    "build": "cd crates/worker && worker-build --release && worker-build --release --out-dir build-local . --features local",
+    "build": "node local/build.mjs",
     "dev": "cd crates/worker && worker-build --dev --out-dir build-local . --features local && cd ../.. && node local/dev.mjs",
-    "test": "npm run build && node --test --test-force-exit --test-concurrency=4"
+    "test": "npm run build && node --test --test-force-exit --test-concurrency=$([ \"$CI\" ] && echo 4 || echo 8)"
   },
   "dependencies": {
     "jose": "6.3.1"

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { each, here, shipped, start, token } from "../local/world.mjs";
+import { closed as built } from "../local/build.mjs";
 import { SCOPES, operations } from "../local/contract.mjs";
 
 const world = await start();
@@ -84,17 +85,16 @@ test("the Worker that would ship is closed, and has nothing that is only for tes
   assert.deepEqual(shipped.r2_buckets, [{ binding: "BACKUPS", bucket_name: "opencozy-backups" }]);
   assert.deepEqual(shipped.assets.run_worker_first, ["/api/*", "/mcp", "/signin", "/.well-known/*"]);
   assert.equal(shipped.build.command, "worker-build --release");
-  const { scripts, devDependencies } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.match(scripts.build, /worker-build --release && /);
+  const { devDependencies } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   for (const version of Object.values(devDependencies)) assert.match(version, /^\d+\.\d+\.\d+$/);
 
-  const closed = await start({ config: shipped });
+  const closed = await start({ config: { ...shipped, main: built } });
   try {
     for (const path of ["/signin", "/api/auth/me", "/api/nothing"]) assert.equal((await closed.signIn(token("olive@example.test"), { path })).status, 421);
   } finally {
     await closed.close();
   }
-  const set = await start({ config: { ...shipped, vars: here.config.vars }, secrets: here.secrets });
+  const set = await start({ config: { ...shipped, main: built, vars: here.config.vars }, secrets: here.secrets });
   try {
     await assert.rejects(set.family({ name: "Maple House", adults: [["Olive", "olive@example.test"]], children: [] }), /answered 500/);
     assert.equal((await set.signIn(token("olive@example.test"))).headers.get("Location"), "/login?error=no_adult");
